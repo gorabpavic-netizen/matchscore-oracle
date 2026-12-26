@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## ScoreOracle architecture
+- Keep deterministic football mathematics in `src/lib/calculationEngine.ts` and small numerical tests beside it; calculation must work without APIs.
+- Use canonical mass-preserving Dixon–Coles factors and bounded rho; ensemble distributions must normalize before fusion.
+- Register generated PWA workers only through `src/lib/offline.ts`, which refuses development, iframe and Lovable preview contexts.
