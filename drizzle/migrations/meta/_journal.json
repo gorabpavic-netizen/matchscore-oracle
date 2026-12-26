@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798299745742,
+      "tag": "0000_score_oracle_private_cache",
+      "breakpoints": true
+    }
+  ]
+}
