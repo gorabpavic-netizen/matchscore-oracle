@@ -1,40 +1,57 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { fetchFootball, loadFixtures, loadTeamStats } from "./football.server";
-const request = z.object({
-  apiKey: z.string().min(10).max(200),
-  leagueId: z.number().int().min(1).max(1000),
-  season: z.number().int().min(2000).max(2100),
-});
-export const getOdds = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator(request)
-  .handler(async ({ data, context }) => loadFixtures(data, context.supabase, context.userId));
-export const getTeamStats = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator(request.extend({ teamId: z.number().int().positive() }))
-  .handler(async ({ data, context }) => loadTeamStats(data, context.supabase, context.userId));
+import {
+  checkConnection,
+  findLeagueOdds,
+  findMatches,
+  findMatchOdds,
+  findResults,
+} from "./football.server";
+
+// These hold no secret and read no stored data: each call only forwards the visitor's own key to
+// API-Football, so they need no sign-in.
+const apiKey = z
+  .string()
+  .trim()
+  .regex(/^[\w-]{10,200}$/);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const timezone = z
+  .string()
+  .max(60)
+  .regex(/^[A-Za-z0-9_+/-]+$/);
+
 export const testFootballConnection = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ apiKey: z.string().min(10).max(200) }))
-  .handler(async ({ data }) => {
-    try {
-      const response = await fetchFootball("status", {}, data.apiKey);
-      const status = z
-        .object({
-          response: z.object({
-            requests: z.object({ current: z.number(), limit_day: z.number() }),
-          }),
-        })
-        .parse(response);
-      return {
-        ok: true,
-        used: status.response.requests.current,
-        limit: status.response.requests.limit_day,
-      };
-    } catch {
-      return { ok: false, used: 0, limit: 0 };
-    }
-  });
-export const getActualResults=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(z.object({apiKey:z.string().min(10).max(200),ids:z.array(z.number().int().positive()).min(1).max(20)})).handler(async({data,context})=>{try{const reserved=await context.supabase.rpc('reserve_football_request');if(reserved.error||reserved.data>95)throw new Error('Quota reached');const body=z.object({response:z.array(z.object({fixture:z.object({id:z.number(),status:z.object({short:z.string()})}),goals:z.object({home:z.number().nullable(),away:z.number().nullable()})}))}).parse(await fetchFootball('fixtures',{ids:data.ids.join('-')},data.apiKey));return {results:body.response.flatMap(f=>['FT','AET','PEN'].includes(f.fixture.status.short)&&f.goals.home!==null&&f.goals.away!==null?[{id:String(f.fixture.id),score:`${f.goals.home}-${f.goals.away}`}]:[]),error:''};}catch{return {results:[],error:'Results unavailable or daily quota reached.'};}});
+  .inputValidator(z.object({ apiKey }))
+  .handler(async ({ data }) => checkConnection(data.apiKey));
+
+export const getMatches = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      apiKey,
+      leagueId: z.number().int().min(0).max(5000),
+      date,
+      days: z.number().int().min(1).max(7),
+      timezone,
+    }),
+  )
+  .handler(async ({ data }) => findMatches(data));
+
+export const getLeagueOdds = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      apiKey,
+      leagueId: z.number().int().min(1).max(5000),
+      season: z.number().int().min(2000).max(2100),
+      date: date.nullable(),
+      timezone,
+    }),
+  )
+  .handler(async ({ data }) => findLeagueOdds(data));
+
+export const getMatchOdds = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ apiKey, fixtureId: z.number().int().positive() }))
+  .handler(async ({ data }) => findMatchOdds(data.apiKey, data.fixtureId));
+
+export const getActualResults = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ apiKey, ids: z.array(z.number().int().positive()).min(1).max(20) }))
+  .handler(async ({ data }) => findResults(data.apiKey, data.ids));

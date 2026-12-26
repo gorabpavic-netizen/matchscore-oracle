@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -12,6 +12,7 @@ import {
   Settings2,
   History,
   Check,
+  BookmarkPlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -22,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  ALL_LEAGUES,
   LEAGUES,
   accuracy,
   exportCsv,
@@ -31,8 +33,18 @@ import {
   type Fixture,
   type Preferences,
 } from "@/lib/appData";
-import { getOdds, getTeamStats, testFootballConnection } from "@/lib/football.functions";
+import { calculatePrediction } from "@/lib/calculationEngine";
+import { testFootballConnection } from "@/lib/football.functions";
+import { addDays, type FootballProblem } from "@/lib/footballData";
+import { useMatches } from "@/lib/useMatches";
+import { useActualResults } from "@/lib/useActualResults";
 import { downloadBlob } from "@/lib/downloads";
+const percent = (n: number) => `${Math.round(n * 100)}%`;
+/** Calendar day where the visitor is, not in UTC. */
+function today(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
 type Props = {
   tab: string;
   entries: Entry[];
@@ -47,86 +59,139 @@ type Props = {
   remove: (id: string) => void;
   onFixture: (f: Fixture) => void;
   onEntry: (e: Entry) => void;
+  onTab: (tab: string) => void;
 };
 export function WorkspaceTabs(p: Props) {
   const t = (en: string, hr: string) => (p.prefs.lang === "hr" ? hr : en);
   const [league, setLeague] = useState(p.prefs.league);
-  const [season, setSeason] = useState(new Date().getUTCFullYear());
-  const [fixtures, setFixtures] = useState<Fixture[]>([]);
-  const [stamp, setStamp] = useState<string | null>(null);
-  const [warning, setWarning] = useState("");
+  const [date, setDate] = useState(today);
+  const [week, setWeek] = useState(false);
   const [status, setStatus] = useState("");
+  const [keyWorks, setKeyWorks] = useState(false);
   const [usage, setUsage] = useState<{ used: number; limit: number } | null>(null);
   const [filter, setFilter] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [compare, setCompare] = useState<string[]>([]);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const oddsCall = useServerFn(getOdds),
-    statsCall = useServerFn(getTeamStats),
-    testCall = useServerFn(testFootballConnection);
-  const load = useMutation({
-    mutationFn: oddsCall,
-    onSuccess: (r) => {
-      setFixtures(r.fixtures);
-      setStamp(r.updatedAt);
-      setWarning(r.warning);
-      try {
-        localStorage.setItem(
-          `scoreoracle-fixtures-${league}-${season}`,
-          JSON.stringify({ fixtures: r.fixtures, stamp: r.updatedAt }),
-        );
-      } catch {
-        toast.error(t("Match cache could not be saved.", "Utakmice nisu spremljene."));
-      }
-    },
-    onError: () =>
-      setWarning(
-        t(
-          "Connection unavailable. Check your API key and connection.",
-          "Veza nije dostupna. Provjerite API ključ i internet.",
+  const testCall = useServerFn(testFootballConnection);
+  const matches = useMatches(p.apiKey, {
+    leagueId: league,
+    date,
+    days: week && league !== ALL_LEAGUES ? 7 : 1,
+  });
+  const { fixtures, stamp } = matches;
+  const results = useActualResults(p.apiKey, p.entries, p.setEntries);
+  const predictions = useMemo(
+    () =>
+      new Map(
+        fixtures.flatMap((f) =>
+          f.odds
+            ? [[f.id, calculatePrediction(f.odds, { estimated: Boolean(f.estimated) })] as const]
+            : [],
         ),
       ),
-  });
+    [fixtures],
+  );
+  const explain = (problem: FootballProblem, allowed = "") =>
+    ({
+      "": "",
+      key: t(
+        "API-Football does not accept this key. Copy it again from your API-Football dashboard.",
+        "API-Football ne prihvaća ovaj ključ. Kopirajte ga ponovno iz svog API-Football računa.",
+      ),
+      plan: allowed
+        ? t(
+            `Your API-Football plan only covers ${allowed}. Pick another day or upgrade the plan.`,
+            `Vaš API-Football paket pokriva samo razdoblje ${allowed}. Odaberite drugi dan ili veći paket.`,
+          )
+        : t(
+            "Your API-Football plan does not include this. Try today or tomorrow.",
+            "Vaš API-Football paket ovo ne uključuje. Pokušajte s današnjim ili sutrašnjim danom.",
+          ),
+      daily: t(
+        "Today's API-Football requests are used up. They reset at midnight UTC.",
+        "Današnji API-Football zahtjevi su potrošeni. Obnavljaju se u ponoć po UTC-u.",
+      ),
+      rate: t(
+        "Too many requests in one minute. Wait a minute, then continue.",
+        "Previše zahtjeva u jednoj minuti. Pričekajte minutu pa nastavite.",
+      ),
+      suspended: t(
+        "API-Football has suspended this account. Check it in your API-Football dashboard.",
+        "API-Football je obustavio ovaj račun. Provjerite ga na API-Football stranici.",
+      ),
+      offline: t(
+        "API-Football could not be reached. Check your connection and try again.",
+        "API-Football trenutačno nije dostupan. Provjerite internet i pokušajte ponovno.",
+      ),
+    })[problem];
   const test = useMutation({
     mutationFn: testCall,
     onSuccess: (r) => {
       setStatus(
-        r.ok
-          ? t("Connection successful", "Veza uspješna")
-          : t(
-              "Connection failed — check key and plan.",
-              "Veza nije uspjela — provjerite ključ i paket.",
-            ),
+        r.problem ? explain(r.problem, r.allowed) : t("Connection successful", "Veza uspješna"),
       );
-      if (r.ok) setUsage({ used: r.used, limit: r.limit });
+      setKeyWorks(!r.problem);
+      if (!r.problem) setUsage({ used: r.used, limit: r.limit });
     },
     onError: () => setStatus(t("Connection failed", "Veza nije uspjela")),
   });
-  const stats = useMutation({
-    mutationFn: statsCall,
-    onSuccess: (r) => toast.info(JSON.stringify(r.stats) + " · " + r.warning),
-    onError: () => toast.error(t("Team stats unavailable", "Statistika nije dostupna")),
-  });
+  const { load } = matches;
+  // Opening the tab with a key is enough: matches load by themselves unless fresh ones are saved.
   useEffect(() => {
-    try {
-      const saved = JSON.parse(
-        localStorage.getItem(`scoreoracle-fixtures-${league}-${season}`) ?? "null",
-      ) as { fixtures: Fixture[]; stamp: string } | null;
-      setFixtures(saved?.fixtures ?? []);
-      setStamp(saved?.stamp ?? null);
-    } catch {
-      setFixtures([]);
-      setStamp(null);
-    }
-  }, [league, season]);
+    if (p.tab === "matches" && navigator.onLine) void load(false);
+  }, [p.tab, load]);
   useEffect(() => {
     if (!p.prefs.autoRefresh || p.tab !== "matches" || !p.apiKey) return;
     const timer = setInterval(() => {
-      if (navigator.onLine) load.mutate({ data: { apiKey: p.apiKey, leagueId: league, season } });
+      if (navigator.onLine) void load(true);
     }, 1800000);
     return () => clearInterval(timer);
-  }, [p.prefs.autoRefresh, p.tab, p.apiKey, league, season]);
+  }, [p.prefs.autoRefresh, p.tab, p.apiKey, load]);
+  const resultsChecked = useRef(false);
+  const refreshResults = results.refresh;
+  useEffect(() => {
+    if (p.tab !== "history" || !p.apiKey || !results.waiting || resultsChecked.current) return;
+    if (!navigator.onLine) return;
+    resultsChecked.current = true;
+    void refreshResults();
+  }, [p.tab, p.apiKey, results.waiting, refreshResults]);
+  const saveAll = () => {
+    const known = new Set(p.entries.map((e) => e.matchId));
+    const added = fixtures.flatMap((f): Entry[] => {
+      const result = predictions.get(f.id);
+      // A prediction saved after kick-off would flatter the accuracy figures.
+      if (!f.odds || !result || known.has(f.id) || Date.parse(f.kickoff) <= Date.now()) return [];
+      return [
+        {
+          id: crypto.randomUUID(),
+          time: new Date().toISOString(),
+          odds: f.odds,
+          options: f.estimated ? { estimated: true } : {},
+          result,
+          favorite: false,
+          homeTeam: f.home,
+          awayTeam: f.away,
+          league: f.league,
+          matchId: f.id,
+          kickoff: f.kickoff,
+        },
+      ];
+    });
+    if (added.length) p.setEntries((list) => [...added, ...list]);
+    toast.info(
+      added.length
+        ? t(
+            `${added.length} predictions saved to History.`,
+            `Spremljeno prognoza: ${added.length}.`,
+          )
+        : t(
+            "Nothing new to save. Only matches that have not started count.",
+            "Nema novih prognoza za spremanje. Broje se samo utakmice koje još nisu počele.",
+          ),
+    );
+  };
   const pick = (
     label: string,
     value: string,
@@ -160,6 +225,10 @@ export function WorkspaceTabs(p: Props) {
       />
     </label>
   );
+  const leagueOptions = [
+    { value: String(ALL_LEAGUES), label: t("All leagues", "Sve lige") },
+    ...LEAGUES.map((l) => ({ value: String(l.id), label: l.name })),
+  ];
   if (p.tab === "settings")
     return (
       <section className="panel tab-panel">
@@ -172,7 +241,7 @@ export function WorkspaceTabs(p: Props) {
             <p>{t("Your workspace. Your preferences.", "Vaš prostor. Vaše postavke.")}</p>
           </div>
           <span className="analysis-badge">
-            {p.sync === "synced" ? "CLOUD" : t("LOCAL / PENDING", "LOKALNO / ČEKA")}
+            {p.sync === "synced" ? "CLOUD" : t("ON THIS DEVICE", "NA OVOM UREĐAJU")}
           </span>
         </div>
         <div className="settings-grid">
@@ -184,14 +253,18 @@ export function WorkspaceTabs(p: Props) {
                 type="password"
                 autoComplete="off"
                 value={p.apiKey}
-                onChange={(e) => p.setApiKey(e.target.value)}
+                onChange={(e) => {
+                  p.setApiKey(e.target.value.trim());
+                  setStatus("");
+                  setKeyWorks(false);
+                }}
                 placeholder={t("Paste your personal API key", "Unesite osobni API ključ")}
               />
             </label>
             <p className="muted-copy">
               {t(
-                "Key stays in memory for this session, never in saved history. Requests go securely through the server to API-Football. Free plans may not include current seasons.",
-                "Ključ ostaje samo u memoriji ove sesije, nikada u povijesti. Zahtjevi sigurno idu preko poslužitelja u API-Football. Besplatni paketi možda ne podržavaju aktualne sezone.",
+                "The key is kept until you close this tab and is never saved to history. Free plans load matches day by day; loading a whole week needs a paid plan.",
+                "Ključ se čuva dok ne zatvorite karticu i nikada se ne sprema u povijest. Besplatni paket učitava utakmice dan po dan; cijeli tjedan traži plaćeni paket.",
               )}
             </p>
             <button
@@ -203,6 +276,12 @@ export function WorkspaceTabs(p: Props) {
               {t("Test connection", "Testiraj vezu")}
             </button>
             {status && <p role="status">{status}</p>}
+            {keyWorks && (
+              <button className="primary-button" onClick={() => p.onTab("matches")}>
+                {t("Open matches", "Otvori utakmice")}
+                <ArrowRight size={15} />
+              </button>
+            )}
             <p className="quota">
               ⚡ {usage ? `${usage.used}/${usage.limit}` : "— / —"}{" "}
               {t("requests used today", "zahtjeva danas")}
@@ -219,7 +298,7 @@ export function WorkspaceTabs(p: Props) {
               t("Default league", "Zadana liga"),
               String(p.prefs.league),
               (v) => p.setPrefs((x) => ({ ...x, league: Number(v) })),
-              LEAGUES.map((l) => ({ value: String(l.id), label: l.name })),
+              leagueOptions,
             )}
             {pick(
               t("Alternative scores", "Alternativni rezultati"),
@@ -255,8 +334,8 @@ export function WorkspaceTabs(p: Props) {
             <h3>{t("Data management", "Upravljanje podacima")}</h3>
             <p className="muted-copy">
               {t(
-                "Private device account. Export backups before clearing browser data; this account cannot be recovered on another device.",
-                "Privatni račun uređaja. Izvezite sigurnosnu kopiju prije brisanja podataka preglednika; račun nije obnovljiv na drugom uređaju.",
+                "Your history is kept in this browser. Export a backup before clearing browser data or changing device.",
+                "Povijest se čuva u ovom pregledniku. Izvezite sigurnosnu kopiju prije brisanja podataka preglednika ili promjene uređaja.",
               )}
             </p>
             <div className="button-row">
@@ -301,31 +380,18 @@ export function WorkspaceTabs(p: Props) {
               </label>
               <button
                 className="subtle-button"
-                onClick={async () => {
+                onClick={() => {
                   if (
                     !confirm(
                       t(
-                        "Clear match caches? History and favorites stay.",
-                        "Obrisati predmemoriju utakmica? Povijest i favoriti ostaju.",
+                        "Clear saved matches? History and favorites stay.",
+                        "Obrisati spremljene utakmice? Povijest i favoriti ostaju.",
                       ),
                     )
                   )
                     return;
-                  for (const k of Object.keys(localStorage))
-                    if (k.startsWith("scoreoracle-fixtures-")) localStorage.removeItem(k);
-                  const { supabase } = await import("@/integrations/supabase/client");
-                  const a = await supabase.from("odds_cache").delete().neq("cache_key", "");
-                  const b = await supabase.from("team_stats_cache").delete().gt("team_id", 0);
-                  setFixtures([]);
-                  setStamp(null);
-                  toast.info(
-                    a.error || b.error
-                      ? t(
-                          "Local caches cleared; cloud cleanup pending.",
-                          "Lokalna predmemorija obrisana; oblak čeka.",
-                        )
-                      : t("Caches cleared.", "Predmemorija obrisana."),
-                  );
+                  matches.clear();
+                  toast.info(t("Saved matches cleared.", "Spremljene utakmice obrisane."));
                 }}
               >
                 <Trash2 size={15} />
@@ -347,7 +413,7 @@ export function WorkspaceTabs(p: Props) {
     const age = stamp ? (Date.now() - Date.parse(stamp)) / 60000 : Infinity;
     const badge =
       age < 5
-        ? t("Live", "Uživo")
+        ? t("Just updated", "Upravo osvježeno")
         : age < 60
           ? t("Cached", "Spremljeno")
           : t("Offline / stale", "Offline / zastarjelo");
@@ -371,41 +437,101 @@ export function WorkspaceTabs(p: Props) {
         </div>
         <div className="tab-body">
           <div className="fixture-controls">
-            {pick(
-              t("League", "Liga"),
-              String(league),
-              (v) => setLeague(Number(v)),
-              LEAGUES.map((l) => ({ value: String(l.id), label: l.name })),
-            )}
+            {pick(t("League", "Liga"), String(league), (v) => setLeague(Number(v)), leagueOptions)}
             <label className="setting-field">
-              {t("Season starts in", "Početak sezone")}
+              {t("Day", "Dan")}
               <input
-                aria-label={t("Season starts in", "Početak sezone")}
-                type="number"
-                min="2000"
-                max="2100"
-                value={season}
-                onChange={(e) => setSeason(Number(e.target.value))}
+                aria-label={t("Day", "Dan")}
+                type="date"
+                value={date}
+                onChange={(e) => {
+                  if (e.target.value) setDate(e.target.value);
+                }}
               />
             </label>
             <button
               className="primary-button"
-              disabled={!p.apiKey || load.isPending || season < 2000 || season > 2100}
-              onClick={() => load.mutate({ data: { apiKey: p.apiKey, leagueId: league, season } })}
+              disabled={!p.apiKey || matches.phase !== "idle"}
+              onClick={() => void load(true)}
             >
               <RefreshCw size={15} />
-              {load.isPending ? t("Loading…", "Učitavam…") : t("Load matches", "Učitaj utakmice")}
+              {matches.phase === "matches"
+                ? t("Loading matches…", "Učitavam utakmice…")
+                : matches.phase === "odds"
+                  ? t("Predicting…", "Računam prognoze…")
+                  : t("Load matches", "Učitaj utakmice")}
             </button>
           </div>
+          <div className="button-row">
+            {[
+              { value: today(), label: t("Today", "Danas") },
+              { value: addDays(today(), 1), label: t("Tomorrow", "Sutra") },
+            ].map((d) => (
+              <button
+                key={d.value}
+                className="subtle-button"
+                aria-pressed={date === d.value}
+                onClick={() => setDate(d.value)}
+              >
+                {date === d.value && <Check size={14} />}
+                {d.label}
+              </button>
+            ))}
+            {predictions.size > 0 && (
+              <button className="subtle-button" onClick={saveAll}>
+                <BookmarkPlus size={15} />
+                {t("Save all predictions to History", "Spremi sve prognoze u Povijest")}
+              </button>
+            )}
+          </div>
+          {league !== ALL_LEAGUES &&
+            switcher(
+              t(
+                "Whole week from that day (paid plan)",
+                "Cijeli tjedan od tog dana (plaćeni paket)",
+              ),
+              week,
+              setWeek,
+            )}
           {!p.apiKey && (
+            <div className="notice">
+              <p>
+                {t(
+                  "Paste your API-Football key in Settings and matches load here with predicted scores.",
+                  "Zalijepite API-Football ključ u Postavke i utakmice će se ovdje učitati s predviđenim rezultatima.",
+                )}
+              </p>
+              <button className="subtle-button" onClick={() => p.onTab("settings")}>
+                {t("Enter key", "Unesi ključ")}
+                <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
+          {matches.problem.problem && (
+            <p className="notice" role="alert">
+              {explain(matches.problem.problem, matches.problem.allowed)}
+            </p>
+          )}
+          {matches.shortened && (
             <p className="notice">
               {t(
-                "Add an API-Football key in Settings to load real fixtures. No invented fixtures are shown.",
-                "Dodajte API-Football ključ u Postavkama za stvarne utakmice. Izmišljene utakmice se ne prikazuju.",
+                "Your plan cannot load a whole week, so only the chosen day is shown.",
+                "Vaš paket ne može učitati cijeli tjedan, pa je prikazan samo odabrani dan.",
               )}
             </p>
           )}
-          {warning && <p className="notice">{warning}</p>}
+          {matches.missing > 0 && matches.phase === "idle" && p.apiKey && (
+            <button className="subtle-button" onClick={() => void matches.loadMissing()}>
+              <RefreshCw size={15} />
+              {t("Load remaining predictions", "Učitaj preostale prognoze")} ({matches.missing})
+            </button>
+          )}
+          {matches.quota.dayLeft !== null && (
+            <p className="quota">
+              {t("API-Football requests left today", "Preostalo API-Football zahtjeva danas")}:{" "}
+              {matches.quota.dayLeft}
+            </p>
+          )}
           {age > 240 && stamp && (
             <p className="notice">
               {t(
@@ -422,66 +548,92 @@ export function WorkspaceTabs(p: Props) {
           {!visible.length ? (
             <div className="empty-history">
               <Search size={32} />
-              <h3>{t("Your next match starts here.", "Vaša sljedeća utakmica počinje ovdje.")}</h3>
+              <h3>
+                {stamp && !favoritesOnly
+                  ? t("No matches on this day.", "Tog dana nema utakmica.")
+                  : t("Your next match starts here.", "Vaša sljedeća utakmica počinje ovdje.")}
+              </h3>
               <p>
                 {t(
-                  "Load a league or open your saved favorites.",
-                  "Učitajte ligu ili otvorite spremljene favorite.",
+                  "Choose another day or league, then load matches.",
+                  "Odaberite drugi dan ili ligu pa učitajte utakmice.",
                 )}
               </p>
             </div>
           ) : (
-            visible.map((f) => (
-              <article className="fixture-card" key={f.id}>
-                <button
-                  className="icon-button"
-                  aria-label={`${t("Favorite", "Favorit")} ${f.home} ${f.away}`}
-                  onClick={() =>
-                    p.setFavorites((x) =>
-                      x.includes(f.id) ? x.filter((id) => id !== f.id) : [...x, f.id],
-                    )
-                  }
-                >
-                  <Star fill={p.favorites.includes(f.id) ? "currentColor" : "none"} size={20} />
-                </button>
-                <div>
-                  <h3>
-                    {f.home} <span>vs</span> {f.away}
-                  </h3>
-                  <p>
-                    {f.league} ·{" "}
-                    {new Date(f.kickoff).toLocaleString(p.prefs.lang === "hr" ? "hr-HR" : "en-GB")}
-                  </p>
-                  <strong>
-                    {f.odds
-                      ? `${f.odds.home.toFixed(2)} / ${f.odds.draw.toFixed(2)} / ${f.odds.away.toFixed(2)}`
-                      : t(
-                          "Odds not available — enter manually",
-                          "Kvote nisu dostupne — unesite ručno",
-                        )}
-                  </strong>
-                </div>
-                <div className="fixture-actions">
-                  <button className="subtle-button" onClick={() => p.onFixture(f)}>
-                    {t("Use in calculator", "U kalkulator")}
-                    <ArrowRight size={15} />
+            visible.map((f) => {
+              const prediction = predictions.get(f.id);
+              return (
+                <article className="fixture-card" key={f.id}>
+                  <button
+                    className="icon-button"
+                    aria-label={`${t("Favorite", "Favorit")} ${f.home} ${f.away}`}
+                    onClick={() =>
+                      p.setFavorites((x) =>
+                        x.includes(f.id) ? x.filter((id) => id !== f.id) : [...x, f.id],
+                      )
+                    }
+                  >
+                    <Star fill={p.favorites.includes(f.id) ? "currentColor" : "none"} size={20} />
                   </button>
-                  {f.homeId && p.apiKey && (
-                    <button
-                      className="subtle-button"
-                      disabled={stats.isPending}
-                      onClick={() =>
-                        stats.mutate({
-                          data: { apiKey: p.apiKey, leagueId: league, season, teamId: f.homeId! },
-                        })
-                      }
-                    >
-                      {t("Home team stats", "Statistika domaćina")}
+                  <div>
+                    <h3>
+                      {f.home} <span>vs</span> {f.away}
+                    </h3>
+                    <p>
+                      {f.league} ·{" "}
+                      {new Date(f.kickoff).toLocaleString(
+                        p.prefs.lang === "hr" ? "hr-HR" : "en-GB",
+                      )}
+                    </p>
+                    {prediction && f.odds ? (
+                      <>
+                        <p className="fixture-prediction">
+                          <span>{t("Predicted score", "Predviđeni rezultat")}</span>
+                          <b>
+                            {prediction.predictedScore.home}–{prediction.predictedScore.away}
+                          </b>
+                          {f.actual && (
+                            <span>
+                              {t("Final", "Stvarno")}: {f.actual.replace("-", "–")}
+                            </span>
+                          )}
+                        </p>
+                        <p>
+                          1 {percent(prediction.homeWin)} · X {percent(prediction.draw)} · 2{" "}
+                          {percent(prediction.awayWin)} · {t("Over", "Više")} 2.5{" "}
+                          {percent(prediction.over25)}
+                        </p>
+                        <p>
+                          {f.estimated
+                            ? t(
+                                "No bookmaker odds — estimated from team results",
+                                "Nema kvota kladionica — procjena iz rezultata timova",
+                              )
+                            : `${t("Odds", "Kvote")} ${f.odds.home.toFixed(2)} / ${f.odds.draw.toFixed(2)} / ${f.odds.away.toFixed(2)}`}
+                        </p>
+                      </>
+                    ) : (
+                      <p>
+                        {f.actual && `${t("Final", "Stvarno")}: ${f.actual.replace("-", "–")} · `}
+                        {matches.phase === "odds" && !f.checked && !f.actual
+                          ? t("Prediction is loading…", "Prognoza se učitava…")
+                          : t(
+                              "No odds available — enter them manually",
+                              "Kvote nisu dostupne — unesite ih ručno",
+                            )}
+                      </p>
+                    )}
+                  </div>
+                  <div className="fixture-actions">
+                    <button className="subtle-button" onClick={() => p.onFixture(f)}>
+                      {t("Use in calculator", "U kalkulator")}
+                      <ArrowRight size={15} />
                     </button>
-                  )}
-                </div>
-              </article>
-            ))
+                  </div>
+                </article>
+              );
+            })
           )}
         </div>
       </section>
@@ -505,15 +657,15 @@ export function WorkspaceTabs(p: Props) {
           </h2>
           <p>
             {t(
-              "Saved on your device. Synced privately when online.",
-              "Spremljeno na uređaj. Privatna sinkronizacija kada ste online.",
+              "Real results arrive on their own for matches picked from the match browser.",
+              "Stvarni rezultati stižu sami za utakmice odabrane iz pregleda utakmica.",
             )}
           </p>
         </div>
         <span className="analysis-badge">
           {p.sync === "synced"
             ? t("CLOUD SYNCED", "SPREMLJENO U OBLAK")
-            : t("LOCAL / PENDING", "LOKALNO / ČEKA")}
+            : t("ON THIS DEVICE", "NA OVOM UREĐAJU")}
         </span>
       </div>
       <div className="tab-body">
@@ -534,10 +686,38 @@ export function WorkspaceTabs(p: Props) {
             </strong>
           </div>
           <div>
-            <small>{t("Current streak", "Aktualni niz")}</small>
-            <strong>🔥 {statsSummary.streak}</strong>
+            <small>{t("Correct outcome (1X2)", "Pogođen ishod (1X2)")}</small>
+            <strong>
+              {statsSummary.outcomes} / {statsSummary.count}
+            </strong>
           </div>
         </div>
+        {results.waiting > 0 && (
+          <div className="notice">
+            <p>
+              {t("Matches waiting for a real result", "Utakmice koje čekaju stvarni rezultat")}:{" "}
+              {results.waiting}
+              {!p.apiKey &&
+                ` · ${t("add your API-Football key in Settings", "dodajte API-Football ključ u Postavkama")}`}
+            </p>
+            <button
+              className="subtle-button"
+              disabled={!p.apiKey || results.busy}
+              onClick={() => void refreshResults()}
+            >
+              <RefreshCw size={15} />
+              {results.busy
+                ? t("Fetching results…", "Dohvaćam rezultate…")
+                : t("Fetch real results", "Dohvati stvarne rezultate")}
+            </button>
+          </div>
+        )}
+        {results.report && (
+          <p className="notice" role="status">
+            {t("Results filled in", "Upisano rezultata")}: {results.report.found}
+            {results.report.problem && ` · ${explain(results.report.problem)}`}
+          </p>
+        )}
         <div className="history-filters">
           {pick(
             t("League filter", "Filtriraj ligu"),
@@ -663,6 +843,7 @@ export function WorkspaceTabs(p: Props) {
               </div>
               <div className="actual-row">
                 <ActualResult
+                  key={e.actual ?? ""}
                   entry={e}
                   hr={p.prefs.lang === "hr"}
                   save={(value) =>

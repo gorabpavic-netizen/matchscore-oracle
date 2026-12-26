@@ -9,6 +9,15 @@ import {
   type Entry,
   type Preferences,
 } from "./appData";
+const CLOUD_URL = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
+/** Cloud copies are optional: without anonymous accounts history simply stays on the device. */
+async function anonymousAccountsAllowed(): Promise<boolean> {
+  const response = await fetch(`${CLOUD_URL}/auth/v1/settings`, {
+    headers: { apikey: String(import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ?? "") },
+  });
+  const settings = (await response.json()) as { external?: { anonymous_users?: boolean } };
+  return settings.external?.anonymous_users === true;
+}
 export function useOracleStorage() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
@@ -22,11 +31,21 @@ export function useOracleStorage() {
   useEffect(() => {
     try {
       const raw = JSON.parse(localStorage.getItem("scoreoracle-history-v2") ?? "[]") as unknown[];
-      setEntries(raw.map(hydrateEntry));
+      // One damaged record must not take the rest of the history with it.
+      setEntries(
+        raw.flatMap((value) => {
+          try {
+            return [hydrateEntry(value)];
+          } catch {
+            return [];
+          }
+        }),
+      );
+      const spoken = /^(hr|bs|sr)/i.test(navigator.language) ? { lang: "hr" as const } : {};
       const stored = JSON.parse(
         localStorage.getItem("scoreoracle-preferences") ?? "{}",
       ) as Partial<Preferences>;
-      setPrefs({ ...DEFAULT_PREFERENCES, ...stored });
+      setPrefs({ ...DEFAULT_PREFERENCES, ...spoken, ...stored });
       setFavorites(JSON.parse(localStorage.getItem("scoreoracle-favorites") ?? "[]") as string[]);
       deleted.current = JSON.parse(localStorage.getItem("scoreoracle-deleted") ?? "[]") as string[];
     } catch {
@@ -34,18 +53,19 @@ export function useOracleStorage() {
     }
     setReady(true);
     async function connect() {
-      if (active.current || !navigator.onLine) return;
+      if (active.current || !navigator.onLine || !CLOUD_URL) return;
       active.current = true;
       try {
         let session = (await supabase.auth.getSession()).data.session;
         if (!session) {
+          if (!(await anonymousAccountsAllowed())) return;
           const auth = await supabase.auth.signInAnonymously();
           if (auth.error) throw auth.error;
           session = auth.data.session;
         }
         if (!session) throw new Error("No session");
         user.current = session.user.id;
-        let rows: unknown[] = [];
+        const rows: unknown[] = [];
         let offset = 0;
         for (;;) {
           const r = await supabase
@@ -112,33 +132,29 @@ export function useOracleStorage() {
           deleted.current = deleted.current.filter((x) => x !== id);
         }
         for (let start = 0; start < entries.length; start += 50) {
-          const rows = entries
-            .slice(start, start + 50)
-            .map((e) => ({
-              id: e.id,
-              user_id: owner,
-              home_team: e.homeTeam ?? "Home",
-              away_team: e.awayTeam ?? "Away",
-              league: e.league ?? "",
-              predicted_score: `${e.result.predictedScore.home}-${e.result.predictedScore.away}`,
-              confidence: e.result.confidence,
-              input_odds: { ...e, result: undefined } as unknown as NonNullable<Json>,
-              full_analysis: e.result as unknown as NonNullable<Json>,
-              actual_result: e.actual ?? null,
-              match_id: e.matchId ?? null,
-              created_at: e.time,
-            }));
+          const rows = entries.slice(start, start + 50).map((e) => ({
+            id: e.id,
+            user_id: owner,
+            home_team: e.homeTeam ?? "Home",
+            away_team: e.awayTeam ?? "Away",
+            league: e.league ?? "",
+            predicted_score: `${e.result.predictedScore.home}-${e.result.predictedScore.away}`,
+            confidence: e.result.confidence,
+            input_odds: { ...e, result: undefined } as unknown as NonNullable<Json>,
+            full_analysis: e.result as unknown as NonNullable<Json>,
+            actual_result: e.actual ?? null,
+            match_id: e.matchId ?? null,
+            created_at: e.time,
+          }));
           const r = await supabase.from("predictions").upsert(rows);
           if (r.error) throw r.error;
         }
-        const r = await supabase
-          .from("user_preferences")
-          .upsert({
-            user_id: owner,
-            settings: prefs as unknown as NonNullable<Json>,
-            favorites,
-            updated_at: new Date().toISOString(),
-          });
+        const r = await supabase.from("user_preferences").upsert({
+          user_id: owner,
+          settings: prefs as unknown as NonNullable<Json>,
+          favorites,
+          updated_at: new Date().toISOString(),
+        });
         if (r.error) throw r.error;
         localStorage.setItem("scoreoracle-deleted", JSON.stringify(deleted.current));
         if (!cancelled) setSync("synced");

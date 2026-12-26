@@ -1,257 +1,179 @@
-import { z } from "zod";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, Json } from "@/integrations/supabase/types";
-import { LEAGUES, type Fixture, type Entry } from "./appData";
+import {
+  addDays,
+  readEstimate,
+  readFailure,
+  readFixtures,
+  readOdds,
+  readPages,
+  readResults,
+  seasonOf,
+  type Failure,
+  type Quota,
+} from "./footballData";
+import type { Fixture } from "./appData";
 import type { Odds } from "./calculationEngine";
-export async function fetchFootball(
+
+const NO_FAILURE: Failure = { problem: "", allowed: "" };
+type Answer = { body: unknown; failure: Failure | null; quota: Quota };
+
+/** Never throws: every outcome comes back as data. The key is only forwarded, never logged. */
+async function ask(
   endpoint: string,
   params: Record<string, string>,
-  key: string,
-): Promise<unknown> {
+  apiKey: string,
+): Promise<Answer> {
   const url = new URL(`https://v3.football.api-sports.io/${endpoint}`);
-  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-  const response = await fetch(url, {
-    headers: { "x-apisports-key": key },
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!response.ok) throw new Error("Football provider unavailable");
-  const body: unknown = await response.json();
-  const errors = z
-    .object({
-      errors: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]).optional(),
-    })
-    .parse(body).errors;
-  if (errors && Object.keys(errors).length) throw new Error("Football provider rejected request");
-  return body;
-}
-const fixtureSchema = z.object({
-  fixture: z.object({ id: z.number(), date: z.string(), status: z.object({ short: z.string() }) }),
-  teams: z.object({
-    home: z.object({ id: z.number(), name: z.string() }),
-    away: z.object({ id: z.number(), name: z.string() }),
-  }),
-  goals: z.object({ home: z.number().nullable(), away: z.number().nullable() }),
-});
-const oddsSchema = z.object({
-  fixture: z.object({ id: z.number() }),
-  bookmakers: z.array(
-    z.object({
-      bets: z.array(
-        z.object({
-          name: z.string(),
-          values: z.array(z.object({ value: z.string(), odd: z.string() })),
-        }),
-      ),
-    }),
-  ),
-});
-async function keyHash(key: string) {
-  return Array.from(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
-  )
-    .map((x) => x.toString(16).padStart(2, "0"))
-    .join("");
-}
-async function reserve(db: SupabaseClient<Database>) {
-  const r = await db.rpc("reserve_football_request");
-  if (r.error || r.data > 95) throw new Error("Daily quota reached");
-}
-export async function loadFixtures(
-  data: { apiKey: string; leagueId: number; season: number },
-  db: SupabaseClient<Database>,
-  userId: string,
-) {
-  const cacheKey = `${data.leagueId}_${data.season}_${await keyHash(data.apiKey)}`;
-  const cached = await db
-    .from("odds_cache")
-    .select("data,updated_at")
-    .eq("cache_key", cacheKey)
-    .eq("user_id", userId)
-    .maybeSingle();
-  const parsed = z
-    .array(
-      z.object({
-        id: z.string(),
-        home: z.string(),
-        away: z.string(),
-        league: z.string(),
-        kickoff: z.string(),
-        odds: z
-          .object({ home: z.number(), draw: z.number(), away: z.number() })
-          .passthrough()
-          .nullable(),
-        homeId: z.number().optional(),
-        awayId: z.number().optional(),
-        actual: z.string().optional(),
-      }),
-    )
-    .safeParse(cached.data?.data);
-  const previous: Fixture[] = parsed.success ? parsed.data : [];
-  const timestamp = cached.data?.updated_at ?? null;
-  if (timestamp && Date.now() - Date.parse(timestamp) < 30 * 60 * 1000)
-    return { fixtures: previous, updatedAt: timestamp, warning: "", source: "cached" };
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   try {
-    await reserve(db);
-    const raw = z
-      .object({ response: z.array(fixtureSchema) })
-      .parse(
-        await fetchFootball(
-          "fixtures",
-          { league: String(data.leagueId), season: String(data.season), next: "20" },
-          data.apiKey,
-        ),
-      );
-    const odds = new Map<number, Odds>();
-    let warning = "";
-    try {
-      await reserve(db);
-      const response = z
-        .object({
-          response: z.array(oddsSchema),
-          paging: z.object({ current: z.number(), total: z.number() }).optional(),
-        })
-        .parse(
-          await fetchFootball(
-            "odds",
-            { league: String(data.leagueId), season: String(data.season) },
-            data.apiKey,
-          ),
-        );
-      for (const f of response.response) {
-        const bets = f.bookmakers[0]?.bets ?? [];
-        const market = bets.find((b) => b.name === "Match Winner");
-        const value = (name: string) => Number(market?.values.find((v) => v.value === name)?.odd);
-        const home = value("Home"),
-          draw = value("Draw"),
-          away = value("Away");
-        if ([home, draw, away].every((v) => Number.isFinite(v) && v >= 1.01)) {
-          const result: Odds = { home, draw, away };
-          for (const [marketName, yes, no, key1, key2] of [
-            ["Both Teams Score", "Yes", "No", "bttsYes", "bttsNo"],
-            ["Goals Over/Under", "Over 2.5", "Under 2.5", "over25", "under25"],
-          ] as const) {
-            const b = bets.find((b) => b.name === marketName);
-            const a = Number(b?.values.find((v) => v.value === yes)?.odd),
-              c = Number(b?.values.find((v) => v.value === no)?.odd);
-            if (a >= 1.01 && c >= 1.01) {
-              result[key1] = a;
-              result[key2] = c;
-            }
-          }
-          odds.set(f.fixture.id, result);
-        }
-      }
-      if ((response.paging?.total ?? 1) > 1)
-        warning = "Only the first odds page is loaded; missing odds can be entered manually.";
-    } catch {
-      warning = "Fixtures loaded; odds unavailable. Enter odds manually.";
-    }
-    const fixtures: Fixture[] = raw.response.map((f) => ({
-      id: String(f.fixture.id),
-      home: f.teams.home.name,
-      away: f.teams.away.name,
-      league: LEAGUES.find((l) => l.id === data.leagueId)?.name ?? "",
-      kickoff: f.fixture.date,
-      homeId: f.teams.home.id,
-      awayId: f.teams.away.id,
-      odds: odds.get(f.fixture.id) ?? null,
-      ...(["FT", "AET", "PEN"].includes(f.fixture.status.short) &&
-      f.goals.home !== null &&
-      f.goals.away !== null
-        ? { actual: `${f.goals.home}-${f.goals.away}` }
-        : {}),
-    }));
-    const updatedAt = new Date().toISOString();
-    const save = await db
-      .from("odds_cache")
-      .upsert(
-        {
-          user_id: userId,
-          cache_key: cacheKey,
-          data: fixtures as unknown as NonNullable<Json>,
-          updated_at: updatedAt,
-        },
-        { onConflict: "user_id,cache_key" },
-      );
-    if (save.error) warning += " Cloud cache could not be saved.";
-    return { fixtures, updatedAt, warning, source: "live" };
-  } catch {
+    const response = await fetch(url, {
+      headers: { "x-apisports-key": apiKey },
+      signal: AbortSignal.timeout(12000),
+    });
+    const left = (name: string) => {
+      const value = response.headers.get(name);
+      return value === null || !Number.isFinite(Number(value)) ? null : Number(value);
+    };
+    const body: unknown = await response.json().catch(() => null);
+    const failure = readFailure(response.status, body);
+    if (failure) console.warn("API-Football refused", endpoint, response.status, failure.problem);
     return {
-      fixtures: previous,
-      updatedAt: timestamp,
-      warning: "Provider unavailable or daily quota reached. Showing saved data.",
-      source: "offline",
+      body,
+      failure,
+      quota: {
+        dayLeft: left("x-ratelimit-requests-remaining"),
+        minuteLeft: left("x-ratelimit-remaining"),
+      },
+    };
+  } catch (error) {
+    console.error("API-Football unreachable", endpoint, error instanceof Error ? error.name : "");
+    return {
+      body: null,
+      failure: { problem: "offline", allowed: "" },
+      quota: { dayLeft: null, minuteLeft: null },
     };
   }
 }
-export async function loadTeamStats(
-  data: { apiKey: string; leagueId: number; season: number; teamId: number },
-  db: SupabaseClient<Database>,
-  userId: string,
-) {
-  const old = await db
-    .from("team_stats_cache")
-    .select("stats,updated_at")
-    .eq("user_id", userId)
-    .eq("team_id", data.teamId)
-    .eq("league_id", data.leagueId)
-    .eq("season", data.season)
-    .maybeSingle();
-  if (old.data && Date.now() - Date.parse(old.data.updated_at) < 21600000)
-    return { stats: old.data.stats, warning: "" };
-  try {
-    await reserve(db);
-    const raw = z
-      .object({
-        response: z.object({
-          form: z.string().nullable().optional(),
-          goals: z.object({
-            for: z.object({ average: z.object({ total: z.string() }) }),
-            against: z.object({ average: z.object({ total: z.string() }) }),
-          }),
-        }),
-      })
-      .parse(
-        await fetchFootball(
-          "teams/statistics",
-          { team: String(data.teamId), league: String(data.leagueId), season: String(data.season) },
-          data.apiKey,
-        ),
-      );
-    const stats = {
-      xg_per_game: null,
-      xga_per_game: null,
-      shots_on_target_avg: null,
-      form_last5: raw.response.form?.slice(-5) ?? "",
-      key_injuries: null,
-      goals_for_avg: Number(raw.response.goals.for.average.total),
-      goals_against_avg: Number(raw.response.goals.against.average.total),
-    };
-    const saved = await db
-      .from("team_stats_cache")
-      .upsert(
-        {
-          user_id: userId,
-          team_id: data.teamId,
-          league_id: data.leagueId,
-          season: data.season,
-          stats,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id,team_id,league_id,season" },
-      );
-    return {
-      stats,
-      warning: saved.error
-        ? "Statistics loaded, but cloud cache failed."
-        : "xG, shots and injuries are not supplied by this endpoint.",
-    };
-  } catch {
-    return {
-      stats: old.data?.stats ?? null,
-      warning: "Statistics unavailable; showing saved statistics when available.",
-    };
-  }
+
+export async function checkConnection(apiKey: string) {
+  const { body, failure } = await ask("status", {}, apiKey);
+  if (failure) return { ...failure, used: 0, limit: 0 };
+  const requests = (
+    body as { response?: { requests?: { current?: number; limit_day?: number } } } | null
+  )?.response?.requests;
+  if (!requests) return { problem: "key" as const, allowed: "", used: 0, limit: 0 };
+  return { ...NO_FAILURE, used: requests.current ?? 0, limit: requests.limit_day ?? 0 };
 }
-// Prediction sync uses the browser client under RLS. No service key is needed.
-export type SavedEntry = Entry;
+
+export async function findMatches(input: {
+  apiKey: string;
+  leagueId: number;
+  date: string;
+  days: number;
+  timezone: string;
+}) {
+  const { apiKey, leagueId, date, timezone } = input;
+  let shortened = false;
+  if (leagueId && input.days > 1) {
+    const week = await ask(
+      "fixtures",
+      {
+        league: String(leagueId),
+        season: String(seasonOf(date)),
+        from: date,
+        to: addDays(date, input.days - 1),
+        timezone,
+      },
+      apiKey,
+    );
+    if (week.failure?.problem !== "plan")
+      return {
+        fixtures: week.failure ? [] : readFixtures(week.body, leagueId),
+        ...(week.failure ?? NO_FAILURE),
+        quota: week.quota,
+        shortened,
+      };
+    shortened = true;
+  }
+  // A plain date works on every plan; league and season filters need a paid one.
+  const day = await ask("fixtures", { date, timezone }, apiKey);
+  return {
+    fixtures: day.failure ? ([] as Fixture[]) : readFixtures(day.body, leagueId),
+    ...(day.failure ?? NO_FAILURE),
+    quota: day.quota,
+    shortened,
+  };
+}
+
+const MAX_ODDS_PAGES = 4;
+export async function findLeagueOdds(input: {
+  apiKey: string;
+  leagueId: number;
+  season: number;
+  date: string | null;
+  timezone: string;
+}) {
+  const odds: Record<string, Odds> = {};
+  let answer: Answer | null = null;
+  for (let page = 1; page <= MAX_ODDS_PAGES; page++) {
+    answer = await ask(
+      "odds",
+      {
+        league: String(input.leagueId),
+        season: String(input.season),
+        ...(input.date ? { date: input.date, timezone: input.timezone } : {}),
+        ...(page > 1 ? { page: String(page) } : {}),
+      },
+      input.apiKey,
+    );
+    if (answer.failure) break;
+    Object.assign(odds, readOdds(answer.body));
+    if (page >= readPages(answer.body)) break;
+  }
+  return {
+    odds,
+    ...(answer?.failure ?? NO_FAILURE),
+    quota: answer?.quota ?? { dayLeft: null, minuteLeft: null },
+  };
+}
+
+export async function findMatchOdds(apiKey: string, fixtureId: number) {
+  const market = await ask("odds", { fixture: String(fixtureId) }, apiKey);
+  const odds = market.failure ? null : (readOdds(market.body)[String(fixtureId)] ?? null);
+  if (odds || (market.failure && market.failure.problem !== "plan"))
+    return {
+      odds,
+      estimated: false,
+      ...(market.failure ?? NO_FAILURE),
+      quota: market.quota,
+    };
+  const form = await ask("predictions", { fixture: String(fixtureId) }, apiKey);
+  return {
+    odds: form.failure ? null : readEstimate(form.body),
+    estimated: true,
+    ...(form.failure ?? NO_FAILURE),
+    quota: form.quota,
+  };
+}
+
+const MAX_SINGLE_RESULTS = 8;
+export async function findResults(apiKey: string, ids: number[]) {
+  const all = await ask("fixtures", { ids: ids.join("-") }, apiKey);
+  if (all.failure?.problem !== "plan")
+    return {
+      results: all.failure ? [] : readResults(all.body),
+      ...(all.failure ?? NO_FAILURE),
+      quota: all.quota,
+      checked: all.failure ? 0 : ids.length,
+    };
+  // Free plans cannot ask for several matches at once.
+  const results: { id: string; score: string }[] = [];
+  let last = all;
+  let checked = 0;
+  for (const id of ids.slice(0, MAX_SINGLE_RESULTS)) {
+    last = await ask("fixtures", { id: String(id) }, apiKey);
+    if (last.failure) break;
+    checked++;
+    results.push(...readResults(last.body));
+  }
+  return { results, ...(last.failure ?? NO_FAILURE), quota: last.quota, checked };
+}

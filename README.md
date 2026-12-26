@@ -1,4 +1,6 @@
-# Welcome to your Lovable project
+# ScoreOracle
+
+Kalkulator točnog rezultata s utakmicama i kvotama iz API-Footballa. Upute: [UPGRADE-NOTES.md](UPGRADE-NOTES.md).
 
 This project was built with [Lovable](https://lovable.dev).
 

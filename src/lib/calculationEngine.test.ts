@@ -6,6 +6,8 @@ import {
   bayesianFusion,
   calculatePrediction,
   valueBet,
+  oddsFromAverages,
+  type Odds,
 } from "./calculationEngine";
 const odds = {
   home: 2.1,
@@ -19,7 +21,7 @@ const odds = {
 describe("ScoreOracle engine", () => {
   it("removes the bookmaker margin", () => {
     const p = removeMargin([2, 4, 4]);
-    expect(p).toEqual([0.5, 0.25, 0.25]);
+    [0.5, 0.25, 0.25].forEach((expected, i) => expect(p[i]).toBeCloseTo(expected, 12));
     expect(removeMargin([2.1, 3.4, 3.25]).reduce((a, b) => a + b)).toBeCloseTo(1, 12);
   });
   it("rejects invalid and out-of-range odds", () => {
@@ -60,17 +62,57 @@ describe("ScoreOracle engine", () => {
     expect(p[0]).toBeGreaterThan(0.5);
     expect(p.reduce((a, b) => a + b)).toBeCloseTo(1, 12);
   });
-  it("returns ONE concrete most-likely score and 49 heatmap cells with complete mass accounting", () => {
+  it("returns ONE concrete score and 49 heatmap cells with complete mass accounting", () => {
     const p = calculatePrediction(odds);
-    expect(p.predictedScore).toEqual(
-      p.matrix.reduce((best, c) => (c.probability > best.probability ? c : best), p.matrix[0]!),
-    );
+    expect(p.matrix).toContainEqual(p.predictedScore);
     expect(p.topScores).toHaveLength(10);
     expect(p.matrix).toHaveLength(49);
     expect(p.matrix.reduce((s, c) => s + c.probability, 0) + p.tailMass).toBeCloseTo(1, 12);
     expect(p.homeWin + p.draw + p.awayWin).toBeCloseTo(1, 12);
     expect(p.lambdaHome).toBeGreaterThan(p.lambdaAway);
     expect(p.predictedScore.probability).toBeGreaterThan(0);
+  });
+  it("names the favourite's win when one side is clearly stronger, not 1-1", () => {
+    const strong = calculatePrediction({
+      home: 1.4,
+      draw: 4.8,
+      away: 7.5,
+      over25: 1.75,
+      under25: 2.1,
+    });
+    expect(strong.predictedScore.home).toBeGreaterThan(strong.predictedScore.away);
+    const away = calculatePrediction({ home: 6, draw: 4.4, away: 1.5, over25: 1.8, under25: 2 });
+    expect(away.predictedScore.away).toBeGreaterThan(away.predictedScore.home);
+  });
+  it("takes relatively more margin off longshots than off favourites", () => {
+    const [favourite = 0, , longshot = 0] = removeMargin([1.4, 4.8, 7.5]);
+    const total = 1 / 1.4 + 1 / 4.8 + 1 / 7.5;
+    expect(favourite).toBeGreaterThan(1 / 1.4 / total);
+    expect(longshot).toBeLessThan(1 / 7.5 / total);
+  });
+  it("matches the market's own 1X2 chances when only odds are given", () => {
+    const p = calculatePrediction(odds);
+    const [home = 0, draw = 0] = removeMargin([odds.home, odds.draw, odds.away]);
+    expect(p.homeWin).toBeCloseTo(home, 1);
+    expect(p.draw).toBeCloseTo(draw, 1);
+  });
+  it("prices the stronger team as favourite when only goal averages are known", () => {
+    const fair = oddsFromAverages({
+      homeFor: 2.4,
+      homeAgainst: 0.7,
+      awayFor: 0.8,
+      awayAgainst: 1.9,
+      homePlayed: 10,
+      awayPlayed: 10,
+    });
+    expect(fair.home).toBeLessThan(fair.away);
+    const p = calculatePrediction(fair, { estimated: true });
+    expect(p.confidence).toBeLessThanOrEqual(35);
+    expect(p.warnings).toHaveLength(1);
+  });
+  it("accepts optional markets left empty", () => {
+    const p = calculatePrediction({ ...odds, over15: undefined } as unknown as Odds);
+    expect(p.homeWin).toBeGreaterThan(0);
   });
   it("uses extra totals to adjust expected goals", () => {
     const low = calculatePrediction({ ...odds, over15: 4, under15: 1.2 });

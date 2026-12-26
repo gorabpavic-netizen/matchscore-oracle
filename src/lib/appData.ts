@@ -16,8 +16,16 @@ export type Entry = {
   awayTeam?: string;
   league?: string;
   matchId?: string;
+  /** ISO start time; tells when the real result can be fetched. */
+  kickoff?: string;
   actual?: string | undefined;
 };
+/** Two hours after kick-off covers both halves, the break and added time. */
+const MATCH_MS = 2 * 60 * 60 * 1000;
+export function awaitingResult(e: Entry, now: number): boolean {
+  if (e.actual || !/^\d+$/.test(e.matchId ?? "")) return false;
+  return Date.parse(e.kickoff ?? e.time) + MATCH_MS <= now;
+}
 export type Fixture = {
   id: string;
   home: string;
@@ -25,8 +33,13 @@ export type Fixture = {
   league: string;
   kickoff: string;
   odds: Odds | null;
-  homeId?: number | undefined;
-  awayId?: number | undefined;
+  leagueId?: number | undefined;
+  season?: number | undefined;
+  status?: string | undefined;
+  /** Odds derived from team averages, not from bookmakers. */
+  estimated?: boolean | undefined;
+  /** Already looked up; nobody has prices or statistics for it. */
+  checked?: boolean | undefined;
   actual?: string | undefined;
 };
 export const LEAGUES = [
@@ -43,6 +56,8 @@ export const LEAGUES = [
   { id: 203, name: "Turkish Süper Lig" },
   { id: 144, name: "Belgian Pro League" },
 ];
+/** League 0 in the match browser and preferences. */
+export const ALL_LEAGUES = 0;
 export type Preferences = {
   lang: "en" | "hr";
   light: boolean;
@@ -61,7 +76,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   heatmap: true,
   comparison: true,
   autoRefresh: false,
-  league: 39,
+  league: ALL_LEAGUES,
 };
 export function accuracy(entries: Entry[]) {
   const settled = entries.filter((e) => e.actual).sort((a, b) => b.time.localeCompare(a.time));
@@ -73,7 +88,17 @@ export function accuracy(entries: Entry[]) {
     if (!correct(e)) break;
     streak++;
   }
-  return { count: last.length, correct: last.filter(correct).length, streak };
+  const outcome = (e: Entry) => {
+    const [home = 0, away = 0] = (e.actual ?? "").split("-").map(Number);
+    const { home: h, away: a } = e.result.predictedScore;
+    return Math.sign(home - away) === Math.sign(h - a);
+  };
+  return {
+    count: last.length,
+    correct: last.filter(correct).length,
+    outcomes: last.filter(outcome).length,
+    streak,
+  };
 }
 const oddsSchema = z
   .object({
@@ -98,12 +123,14 @@ export const entrySchema = z.object({
   options: z.object({
     stats: statsSchema.optional(),
     context: z.record(z.string(), z.boolean()).optional(),
+    estimated: z.boolean().optional(),
   }),
   favorite: z.boolean(),
   homeTeam: z.string().max(100).optional(),
   awayTeam: z.string().max(100).optional(),
   league: z.string().max(100).optional(),
   matchId: z.string().max(100).optional(),
+  kickoff: z.string().max(40).optional(),
   actual: z
     .string()
     .regex(/^\d{1,2}-\d{1,2}$/)

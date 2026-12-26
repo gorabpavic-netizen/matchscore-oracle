@@ -42,6 +42,7 @@ import {
   valueBet,
   parseH2H,
   adjustedLambdas,
+  WARNINGS,
   type Odds,
   type Prediction,
   type AdvancedStats,
@@ -64,13 +65,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Turn football odds into a complete score analysis with Poisson, Dixon–Coles and Bayesian ensemble models. Calculate privately, even offline.",
+          "Turn football odds into a complete score analysis with Poisson, Dixon–Coles and ensemble models. Calculate privately, even offline.",
       },
       { property: "og:title", content: "ScoreOracle — Read the odds. Find the score." },
       {
         property: "og:description",
         content:
-          "An offline-first football correct score calculator with six statistical modeling methods.",
+          "An offline-first football correct score calculator that combines several statistical models.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -79,6 +80,8 @@ export const Route = createFileRoute("/")({
   component: ScoreOracle,
 });
 const routeApi = getRouteApi("/");
+/** Cleared by the browser when the tab closes. */
+const KEY_STORAGE = "scoreoracle-api-key";
 const DEFAULTS: Odds = {
   home: 2.1,
   draw: 3.4,
@@ -174,7 +177,17 @@ function ScoreOracle() {
   const [awayTeam, setAwayTeam] = useState("");
   const [matchLeague, setMatchLeague] = useState("");
   const [matchId, setMatchId] = useState("");
+  const [kickoff, setKickoff] = useState("");
+  const [estimated, setEstimated] = useState(false);
   const [apiKey, setApiKey] = useState("");
+  function rememberKey(value: string) {
+    setApiKey(value);
+    try {
+      sessionStorage.setItem(KEY_STORAGE, value);
+    } catch {
+      // Blocked storage: the key then lasts until the page reloads.
+    }
+  }
   const [resultOdds, setResultOdds] = useState<Odds>(DEFAULTS);
   const [fab, setFab] = useState(false);
   function openEntry(e: Entry) {
@@ -196,6 +209,8 @@ function ScoreOracle() {
     setAwayTeam(e.awayTeam ?? "");
     setMatchLeague(e.league ?? "");
     setMatchId(e.matchId ?? "");
+    setKickoff(e.kickoff ?? "");
+    setEstimated(Boolean(e.options.estimated));
     void navigate({ search: {} });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -210,13 +225,26 @@ function ScoreOracle() {
     setStatsInputs({});
     setH2hText("");
     setContext({});
-    setExample(true);
+    setKickoff(f.kickoff);
+    setEstimated(Boolean(f.estimated));
+    setSelected(null);
+    if (f.odds) {
+      setResult(calculatePrediction(f.odds, { estimated: Boolean(f.estimated) }));
+      setResultOdds(f.odds);
+      setExample(false);
+    } else setExample(true);
     void navigate({ search: {} });
+    window.scrollTo({ top: 0 });
     toast.info(
-      t(
-        "Match selected. Check the odds, then calculate.",
-        "Utakmica odabrana. Provjerite kvote pa izračunajte.",
-      ),
+      f.odds
+        ? t(
+            "Prediction ready. Add details and calculate again to save it.",
+            "Prognoza je spremna. Dodajte podatke i izračunajte ponovno za spremanje.",
+          )
+        : t(
+            "Enter the odds for this match, then calculate.",
+            "Unesite kvote za ovu utakmicu pa izračunajte.",
+          ),
     );
   }
   useEffect(() => {
@@ -227,6 +255,11 @@ function ScoreOracle() {
   useEffect(() => {
     setReady(true);
     setOnline(navigator.onLine);
+    try {
+      setApiKey(sessionStorage.getItem(KEY_STORAGE) ?? "");
+    } catch {
+      // Blocked storage: start without a key.
+    }
     void registerOffline();
     const onOnline = () => setOnline(true),
       onOffline = () => setOnline(false);
@@ -252,7 +285,7 @@ function ScoreOracle() {
         throw new Error(
           t(
             "Enter 1X2 odds between 1.01 and 100. Optional markets can stay blank.",
-            "Unesite kvote od 1.01 do 100 u sva obavezna polja.",
+            "Unesite kvote 1, X i 2 od 1.01 do 100. Ostala polja mogu biti prazna.",
           ),
         );
       values[key] = v;
@@ -276,7 +309,7 @@ function ScoreOracle() {
     for (const key of ["homeXg", "awayXg", "homeXga", "awayXga", "homeShots", "awayShots"] as const)
       if (statsInputs[key]?.trim()) stats[key] = Number(statsInputs[key]);
     if (h2hText.trim()) stats.h2h = h2hText;
-    const options = { stats, context };
+    const options: ModelOptions = { stats, context, ...(estimated ? { estimated } : {}) };
     adjustedLambdas(1, 1, options);
     return options;
   }
@@ -312,6 +345,7 @@ function ScoreOracle() {
           awayTeam: awayTeam || t("Away", "Gost"),
           league: matchLeague,
           matchId,
+          ...(kickoff ? { kickoff } : {}),
         },
         ...prev,
       ]);
@@ -343,7 +377,7 @@ function ScoreOracle() {
     }
   }
   function predictionText() {
-    return `⚽ ScoreOracle${example ? " · Example analysis" : ""}\n${`${result.predictedScore?.home}–${result.predictedScore?.away} — ${pct(result.predictedScore?.probability ?? 0)}`}\nExpected goals: ${result.lambdaHome.toFixed(2)} – ${result.lambdaAway.toFixed(2)}\nBTTS: ${pct(result.btts)} | Over 2.5: ${pct(result.over25)}\nStatistical estimates, not guarantees. No betting advice.`;
+    return `⚽ ScoreOracle${example ? " · Example analysis" : ""}\n${`${result.predictedScore?.home}–${result.predictedScore?.away} — ${pct(result.predictedScore?.probability ?? 0)}`}\nExpected goals: ${result.expectedHome.toFixed(2)} – ${result.expectedAway.toFixed(2)}\nBTTS: ${pct(result.btts)} | Over 2.5: ${pct(result.over25)}\nStatistical estimates, not guarantees. No betting advice.`;
   }
   async function share() {
     try {
@@ -393,6 +427,18 @@ function ScoreOracle() {
         ? t("Medium", "Srednja")
         : t("Low", "Niska");
   const isFavorite = history.some((e) => e.id === selected && e.favorite);
+  /** Prices typed by hand are real market odds again. */
+  function changeOdds(next: (p: Record<string, string>) => Record<string, string>) {
+    setInputs(next);
+    setEstimated(false);
+  }
+  /** Typing other teams detaches the form from the match picked earlier. */
+  function renameTeam(set: (v: string) => void, value: string) {
+    set(value);
+    setMatchId("");
+    setKickoff("");
+    setMatchLeague("");
+  }
   function field(key: string, label: string, desc?: string) {
     return (
       <label className="odds-field" key={key}>
@@ -403,7 +449,7 @@ function ScoreOracle() {
             type="button"
             aria-label={`${t("Decrease", "Smanji")} ${label}`}
             onClick={() =>
-              setInputs((p) => ({
+              changeOdds((p) => ({
                 ...p,
                 [key]: Math.max(1.01, Number(p[key] || 2) - 0.1).toFixed(2),
               }))
@@ -420,7 +466,7 @@ function ScoreOracle() {
             step="0.01"
             placeholder="2.00"
             value={inputs[key] ?? ""}
-            onChange={(e) => setInputs((p) => ({ ...p, [key]: e.target.value }))}
+            onChange={(e) => changeOdds((p) => ({ ...p, [key]: e.target.value }))}
             className={
               inputs[key] && (Number(inputs[key]) < 1.01 || Number(inputs[key]) > 100)
                 ? "invalid"
@@ -431,7 +477,7 @@ function ScoreOracle() {
             type="button"
             aria-label={`${t("Increase", "Povećaj")} ${label}`}
             onClick={() =>
-              setInputs((p) => ({
+              changeOdds((p) => ({
                 ...p,
                 [key]: Math.min(100, Number(p[key] || 2) + 0.1).toFixed(2),
               }))
@@ -556,7 +602,8 @@ function ScoreOracle() {
             favorites={storage.favorites}
             setFavorites={storage.setFavorites}
             apiKey={apiKey}
-            setApiKey={setApiKey}
+            setApiKey={rememberKey}
+            onTab={(next) => void navigate({ search: { tab: next } })}
             sync={storage.sync}
             remove={storage.remove}
             onFixture={openFixture}
@@ -604,7 +651,7 @@ function ScoreOracle() {
                         }
                         key={i}
                         onClick={() =>
-                          setInputs(
+                          changeOdds(() =>
                             Object.fromEntries(
                               Object.entries(p.odds).map(([k, v]) => [k, v.toFixed(2)]),
                             ),
@@ -631,7 +678,7 @@ function ScoreOracle() {
                         placeholder={t("Team name", "Naziv tima")}
                         value={homeTeam}
                         maxLength={100}
-                        onChange={(e) => setHomeTeam(e.target.value)}
+                        onChange={(e) => renameTeam(setHomeTeam, e.target.value)}
                       />
                     </label>
                     <label>
@@ -641,7 +688,7 @@ function ScoreOracle() {
                         placeholder={t("Team name", "Naziv tima")}
                         value={awayTeam}
                         maxLength={100}
-                        onChange={(e) => setAwayTeam(e.target.value)}
+                        onChange={(e) => renameTeam(setAwayTeam, e.target.value)}
                       />
                     </label>
                   </div>
@@ -764,8 +811,8 @@ function ScoreOracle() {
                     <div className="advanced-section">
                       <p>
                         {t(
-                          "Add season averages. xG carries 60% of expected goals; market odds carry 40%. Leave blanks for odds-only estimation.",
-                          "Dodajte sezonske prosjeke. xG ima 60%, tržišne kvote 40%. Prazna polja koriste samo kvote.",
+                          "Add season averages. They form a separate xG model with about 17% of the final say, because odds proved more accurate. Leave blank to use odds only.",
+                          "Dodajte sezonske prosjeke. Oni čine zaseban xG model s oko 17% utjecaja, jer su se kvote pokazale točnijima. Prazna polja koriste samo kvote.",
                         )}
                       </p>
                       <div className="fields-two">
@@ -958,8 +1005,8 @@ function ScoreOracle() {
                   <p className="input-note">
                     <ShieldCheck size={12} />
                     {t(
-                      "Calculations run on your device. History syncs privately.",
-                      "Izračun na uređaju. Privatna sinkronizacija povijesti.",
+                      "Calculations and history stay on your device.",
+                      "Izračun i povijest ostaju na vašem uređaju.",
                     )}
                   </p>
                 </form>
@@ -972,8 +1019,8 @@ function ScoreOracle() {
                   <h3>{t("More than a simple Poisson model.", "Više od Poissonova modela.")}</h3>
                   <p>
                     {t(
-                      "Dixon–Coles correction meets Bayesian fusion for a more balanced score distribution.",
-                      "Dixon–Coles korekcija i Bayesova fuzija za uravnoteženu distribuciju rezultata.",
+                      "Several score models are matched to the odds, then combined. Checked on 9,131 real matches.",
+                      "Više modela usklađuje se s kvotama i zatim spaja. Provjereno na 9.131 stvarnoj utakmici.",
                     )}
                   </p>
                   <button onClick={() => setMethods(!methods)}>
@@ -1001,8 +1048,8 @@ function ScoreOracle() {
                     </h2>
                     <p>
                       {t(
-                        "One concrete score. The most likely match result.",
-                        "Jedan konkretan rezultat. Najvjerojatniji ishod.",
+                        "One concrete score, weighed together with the likeliest outcome.",
+                        "Jedan konkretan rezultat, usklađen s vjerojatnim ishodom.",
                       )}
                     </p>
                   </div>
@@ -1034,7 +1081,7 @@ function ScoreOracle() {
                         <div className="winning-left">
                           <span className="top-pick">
                             <Trophy size={12} />
-                            {t("MOST LIKELY SCORE", "NAJVJEROJATNIJI REZULTAT")}
+                            {t("PREDICTED SCORE", "PREDVIĐENI REZULTAT")}
                           </span>
                           <div className="big-score">
                             {top.home}
@@ -1068,9 +1115,9 @@ function ScoreOracle() {
                             {t("EXPECTED GOALS", "OČEKIVANI GOLOVI")}
                           </span>
                           <strong>
-                            {result.lambdaHome.toFixed(2)}
+                            {result.expectedHome.toFixed(2)}
                             <small> – </small>
-                            {result.lambdaAway.toFixed(2)}
+                            {result.expectedAway.toFixed(2)}
                           </strong>
                           <small>{t("Home / Away", "Domaćin / Gost")}</small>
                         </div>
@@ -1087,7 +1134,7 @@ function ScoreOracle() {
                         <div>
                           <span>
                             <Activity size={13} />
-                            {t("MODEL AGREEMENT", "SLAGANJE MODELA")}
+                            {t("DATA QUALITY", "KVALITETA PODATAKA")}
                           </span>
                           <strong className="text-primary">
                             {confidenceLabel}
@@ -1156,12 +1203,7 @@ function ScoreOracle() {
                       {result.warnings.map((w) => (
                         <p className="warning-note" key={w}>
                           <CircleHelp size={14} />
-                          {t(
-                            w,
-                            w.startsWith("xGA")
-                              ? "xGA i udarci su pomoćni podaci, bez neprovjerenog utjecaja na golove."
-                              : "Tržišta ili prilagođeni podaci se ne slažu. Budite oprezni s prognozom.",
-                          )}
+                          {t(w, Object.values(WARNINGS).find((x) => x.en === w)?.hr ?? w)}
                         </p>
                       ))}
                     </>

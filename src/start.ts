@@ -32,6 +32,7 @@ const csrfMiddleware = createCsrfMiddleware({
 // user-managed Supabase project is connected, no middleware here sets Authorization, and the
 // project did not intentionally replace it.
 export const startInstance = createStart(() => ({
-  functionMiddleware: [attachSupabaseAuth],
+  // Without a Cloud connection there is no session to attach; reading one would fail every call.
+  functionMiddleware: import.meta.env["VITE_SUPABASE_URL"] ? [attachSupabaseAuth] : [],
   requestMiddleware: [errorMiddleware, csrfMiddleware],
 }));

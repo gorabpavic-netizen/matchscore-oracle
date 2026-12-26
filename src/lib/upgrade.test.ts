@@ -1,6 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { calculatePrediction, adjustedLambdas, confidenceMetrics } from "./calculationEngine";
-import { accuracy, exportCsv, importCsv, mergeEntries, type Entry } from "./appData";
+import {
+  accuracy,
+  awaitingResult,
+  exportCsv,
+  importCsv,
+  mergeEntries,
+  type Entry,
+} from "./appData";
 const odds = { home: 2.1, draw: 3.4, away: 3.25 };
 function entry(): Entry {
   return {
@@ -17,7 +24,7 @@ describe("upgrade product rules", () => {
   it("calculates using only required 1X2 odds", () => {
     const p = calculatePrediction(odds);
     expect(p.matrix).toHaveLength(49);
-    expect(p.matrix.reduce((s, c) => s + c.probability, 0)).toBeCloseTo(1, 12);
+    expect(p.matrix.reduce((s, c) => s + c.probability, 0) + p.tailMass).toBeCloseTo(1, 12);
   });
   it("uses four models without xG and redistributes weights", () => {
     const p = calculatePrediction(odds);
@@ -75,6 +82,19 @@ describe("upgrade product rules", () => {
   });
   it("merges imports by ID without duplicates", () =>
     expect(mergeEntries([entry()], [entry()])).toHaveLength(1));
+  it("counts a correct outcome even when the exact score is missed", () => {
+    const e = { ...entry(), odds: { home: 1.3, draw: 5.5, away: 10 } };
+    const strong = { ...e, result: calculatePrediction(e.odds), actual: "9-0" };
+    expect(accuracy([strong])).toMatchObject({ count: 1, correct: 0, outcomes: 1 });
+  });
+  it("asks for a real result only once a picked match should be over", () => {
+    const kickoff = "2026-12-26T15:00:00Z";
+    const e = { ...entry(), matchId: "1234", kickoff };
+    expect(awaitingResult(e, Date.parse("2026-12-26T16:00:00Z"))).toBe(false);
+    expect(awaitingResult(e, Date.parse("2026-12-26T17:30:00Z"))).toBe(true);
+    expect(awaitingResult({ ...e, actual: "1-0" }, Date.parse("2026-12-27T00:00:00Z"))).toBe(false);
+    expect(awaitingResult(entry(), Date.parse("2027-01-01T00:00:00Z"))).toBe(false);
+  });
   it("counts only settled predictions and consecutive exact scores", () => {
     const e = entry();
     const correct = {
@@ -87,6 +107,6 @@ describe("upgrade product rules", () => {
         { ...e, id: "other", time: "2026-12-25T00:00:00.000Z", actual: "20-20" },
         { ...e, id: "pending" },
       ]),
-    ).toEqual({ count: 2, correct: 1, streak: 1 });
+    ).toMatchObject({ count: 2, correct: 1, streak: 1 });
   });
 });

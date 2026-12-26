@@ -2587,3 +2587,18 @@ footer {
     gap: 4px;
   }
 }
+.fixture-prediction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.fixture-card .fixture-prediction b {
+  color: var(--primary);
+  font-size: 24px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.notice p {
+  margin-bottom: 10px;
+}

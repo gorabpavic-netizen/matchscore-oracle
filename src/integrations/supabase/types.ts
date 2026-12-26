@@ -14,53 +14,6 @@ export type Database = {
   }
   public: {
     Tables: {
-      api_usage: {
-        Row: {
-          count: number
-          date: string
-          id: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          count?: number
-          date?: string
-          id?: string
-          user_id: string
-        }
-        Update: {
-          count?: number
-          date?: string
-          id?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
-      odds_cache: {
-        Row: {
-          cache_key: string
-          data: NonNullable<Json>
-          id: string
-          updated_at: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          cache_key: string
-          data: NonNullable<Json>
-          id?: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          cache_key?: string
-          data?: NonNullable<Json>
-          id?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       predictions: {
         Row: {
           actual_result: string | null
@@ -107,37 +60,6 @@ export type Database = {
         }
         Relationships: []
       }
-      team_stats_cache: {
-        Row: {
-          id: string
-          league_id: number
-          season: number
-          stats: NonNullable<Json>
-          team_id: number
-          updated_at: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          id?: string
-          league_id: number
-          season: number
-          stats: NonNullable<Json>
-          team_id: number
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          id?: string
-          league_id?: number
-          season?: number
-          stats?: NonNullable<Json>
-          team_id?: number
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       user_preferences: {
         Row: {
           favorites: NonNullable<Json>
@@ -165,10 +87,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      reserve_football_request: {
-        Args: Record<PropertyKey, never>
-        Returns: number
-      }
+      [_ in never]: never
     }
     Enums: {
       [_ in never]: never

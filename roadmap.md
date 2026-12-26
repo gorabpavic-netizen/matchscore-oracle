@@ -1,6 +1,7 @@
-# Score Oracle upgrade
-- [ ] Preserve imported app and extend ensemble engine with tests.
-- [ ] Add Matches, History, Settings, comparison and image share.
-- [ ] Add private cloud persistence, football caching and quota protection.
-- [ ] Verify browser, tests and production offline output.
-- [ ] Package and inspect complete upgraded source ZIP.
+# ScoreOracle
+- [x] Import the app from the uploaded ZIP and make it run here
+- [x] Better score calculation, checked against real past results
+- [ ] Load matches with predicted scores once an API-Football key is pasted
+- [ ] Fetch actual results into History
+- [ ] Check build, tests, browser and offline use
+- [ ] Hand over the upgraded ZIP

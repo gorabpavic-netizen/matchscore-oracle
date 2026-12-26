@@ -82,10 +82,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "ScoreOracle" },
-      { name: "description", content: "Offline football score analysis with transparent statistical models." },
+      {
+        name: "description",
+        content: "Offline football score analysis with transparent statistical models.",
+      },
       { name: "theme-color", content: "#0a0f1a" },
       { property: "og:title", content: "ScoreOracle" },
-      { property: "og:description", content: "Offline football score analysis with transparent statistical models." },
+      {
+        property: "og:description",
+        content: "Offline football score analysis with transparent statistical models.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },

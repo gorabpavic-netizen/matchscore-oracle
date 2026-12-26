@@ -1,15 +1,29 @@
-# ScoreOracle upgrade
+# ScoreOracle – upute
 
-## Run
-Install Bun, run `bun install`, then `bun run dev`. Run tests with `bun run test -- --maxWorkers=2`.
+## Pokretanje
+Instalirajte Bun, zatim `bun install` i `bun run dev`. Testovi: `bun run test`. Izrada: `bun run build`.
+Aplikacija radi bez ikakvih dodatnih postavki.
 
-## Configuration
-Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to your own Cloud project public configuration. Server functions need SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY. Apply the included migration to a new database and enable anonymous authentication. No private credentials are included. API-Football keys are entered in Settings and kept only in session memory.
+## API-Football
+Ključ zalijepite u Postavke → API-Football. Čuva se samo dok je kartica preglednika otvorena.
+Otvorite Utakmice: današnje utakmice i prognoze učitavaju se same.
 
-## Added
-Four tabs, normalized score ensemble, xG/xGA blending, context, persistent local history and private cloud sync, CSV backup, comparison, image sharing, cached real fixtures, theme/language preferences.
+- Besplatni paket: 100 zahtjeva dnevno, 10 u minuti. Utakmice se učitavaju dan po dan, a kvote utakmicu po utakmicu.
+- Plaćeni paket: kvote se učitavaju za cijelu ligu odjednom, moguć je i cijeli tjedan.
+- Kad nema kvota kladionica, prognoza se procjenjuje iz prosjeka golova timova i to je jasno označeno.
+- Stvarni rezultati (nakon 90 minuta) upisuju se u Povijest kad je otvorite.
 
-## Limitations
-Live API calls need a valid API-Football key and suitable plan; they have not been verified with a real key. Bivariate model is explicitly a signed-dependence approximation. Offline shell must be verified after publishing; previews intentionally do not register a service worker. The result-fetch server function is included but not yet connected to a History button. Team stats endpoint does not supply xG, injuries or shots, so none are fabricated. Private anonymous accounts are tied to the browser and not recoverable across devices.
+## Izračun
+Provjereno na 9.131 stvarnoj utakmici (9 liga, sezone 2022/23 – 2024/25, football-data.co.uk):
 
-Workspace credits ran out before full production PWA and live-provider verification.
+| | Staro | Novo |
+|---|---|---|
+| Pogođen ishod (1X2) | 41,9 % | 51,8 % |
+| Pogođen točan rezultat | 13,2 % | 13,1 % |
+| Udio prognoza 1-1 | 65 % | 29 % |
+
+Postavke su birane na sezonama 2022/23 i 2023/24. Na odvojenoj sezoni 2024/25: ishod 51,7 % (staro 42,1 %), točan rezultat 13,8 % (staro 13,5 %).
+Točan rezultat ostaje teško pogoditi. Prognoze su procjene, ne jamstvo.
+
+## Oblak (nije obavezno)
+Povijest se čuva u pregledniku. Za kopiju u oblaku povežite Lovable Cloud, primijenite priloženu migraciju iz `drizzle/migrations` i dopustite anonimne račune.
