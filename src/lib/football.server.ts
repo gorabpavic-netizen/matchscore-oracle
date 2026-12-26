@@ -16,6 +16,13 @@ import type { Odds } from "./calculationEngine";
 const NO_FAILURE: Failure = { problem: "", allowed: "" };
 type Answer = { body: unknown; failure: Failure | null; quota: Quota };
 
+function quotaFailure(quota: Quota, minMinute = 1): Failure | null {
+  if (quota.dayLeft !== null && quota.dayLeft < 1) return { problem: "daily", allowed: "" };
+  if (quota.minuteLeft !== null && quota.minuteLeft < minMinute)
+    return { problem: "rate", allowed: "" };
+  return null;
+}
+
 /** Never throws: every outcome comes back as data. The key is only forwarded, never logged. */
 async function ask(
   endpoint: string,
@@ -128,6 +135,8 @@ export async function findLeagueOdds(input: {
     if (answer.failure) break;
     Object.assign(odds, readOdds(answer.body));
     if (page >= readPages(answer.body)) break;
+    // Stop paging early instead of hitting a 429 on the very next request.
+    if (quotaFailure(answer.quota, 2)) break;
   }
   return {
     odds,
@@ -144,6 +153,15 @@ export async function findMatchOdds(apiKey: string, fixtureId: number) {
       odds,
       estimated: false,
       ...(market.failure ?? NO_FAILURE),
+      quota: market.quota,
+    };
+  // Avoid firing a second request when the minute or daily quota is already empty.
+  const limit = quotaFailure(market.quota, 1);
+  if (limit)
+    return {
+      odds: null,
+      estimated: false,
+      ...limit,
       quota: market.quota,
     };
   const form = await ask("predictions", { fixture: String(fixtureId) }, apiKey);
@@ -170,6 +188,11 @@ export async function findResults(apiKey: string, ids: number[]) {
   let last = all;
   let checked = 0;
   for (const id of ids.slice(0, MAX_SINGLE_RESULTS)) {
+    const limit = quotaFailure(last.quota, checked === 0 ? 1 : 2);
+    if (limit) {
+      last = { ...last, failure: limit };
+      break;
+    }
     last = await ask("fixtures", { id: String(id) }, apiKey);
     if (last.failure) break;
     checked++;
@@ -177,3 +200,4 @@ export async function findResults(apiKey: string, ids: number[]) {
   }
   return { results, ...(last.failure ?? NO_FAILURE), quota: last.quota, checked };
 }
+

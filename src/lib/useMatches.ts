@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+  import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { getLeagueOdds, getMatches, getMatchOdds } from "./football.functions";
 import type { FootballProblem, Quota } from "./footballData";
@@ -7,11 +7,23 @@ import type { Fixture } from "./appData";
 export type MatchQuery = { leagueId: number; date: string; days: number };
 const PREFIX = "scoreoracle-fixtures-";
 const FRESH_MS = 30 * 60 * 1000;
-/** Without league filters every match costs one or two requests, so stop well before the limit. */
-const MAX_SINGLE_LOOKUPS = 12;
+/** Without league filters every match costs one or two requests, so keep each batch under 10/min. */
+const MAX_SINGLE_LOOKUPS = 8;
+const REQUEST_GAP_MS = 1200;
+const RATE_WAIT_MS = 62000;
+const MAX_RATE_RETRIES = 2;
 const keyOf = (q: MatchQuery) => `${PREFIX}v3-${q.leagueId}-${q.date}-${q.days}`;
 const isClosed = (f: Fixture) =>
   Boolean(f.actual) || ["PST", "CANC", "ABD"].includes(f.status ?? "");
+
+async function waitWhileActive(ms: number, active: () => boolean): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (!active()) return false;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(500, end - Date.now())));
+  }
+  return active();
+}
 
 function readCache(q: MatchQuery): { fixtures: Fixture[]; stamp: string } | null {
   try {
@@ -26,6 +38,7 @@ function readCache(q: MatchQuery): { fixtures: Fixture[]; stamp: string } | null
     return null;
   }
 }
+
 function writeCache(q: MatchQuery, fixtures: Fixture[], stamp: string) {
   try {
     for (const key of Object.keys(localStorage)) {
@@ -65,6 +78,7 @@ export function useMatches(apiKey: string, query: MatchQuery) {
     setShortened(false);
     setPhase("idle");
   }, [leagueId, date, days]);
+
   // Leaving the screen stops the remaining lookups.
   useEffect(
     () => () => {
@@ -74,30 +88,56 @@ export function useMatches(apiKey: string, query: MatchQuery) {
   );
 
   const fill = useCallback(
-    async (id: number, list: Fixture[], at: string, batch: boolean) => {
+    async (id: number, list: Fixture[], at: string, batch: boolean, startQuota: Quota) => {
       const q = { leagueId, date, days };
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       let current = list;
+      let latestQuota = startQuota;
+      let rateRetries = 0;
       const active = () => run.current === id;
       const show = (next: Fixture[]) => {
         current = next;
         setFixtures(next);
         writeCache(q, next, at);
       };
-      const enough = (left: Quota) =>
-        (left.minuteLeft === null || left.minuteLeft >= 2) &&
-        (left.dayLeft === null || left.dayLeft >= 2);
+      const recordQuota = (next: Quota) => {
+        latestQuota = next;
+        setQuota(next);
+      };
+      const dayExhausted = (left: Quota) => left.dayLeft !== null && left.dayLeft < 1;
+      const minuteLow = (left: Quota) => left.minuteLeft !== null && left.minuteLeft <= 1;
+      const waitForNextMinute = async (): Promise<boolean> => {
+        if (rateRetries >= MAX_RATE_RETRIES) {
+          setProblem({ problem: "rate", allowed: "" });
+          return false;
+        }
+        rateRetries++;
+        return waitWhileActive(RATE_WAIT_MS, active);
+      };
+
       setPhase("odds");
       if (batch) {
         const leagues = new Map<number, number>();
         for (const f of current)
           if (!isClosed(f) && f.leagueId && f.season) leagues.set(f.leagueId, f.season);
+        let firstLeague = true;
         for (const [league, season] of leagues) {
+          if (dayExhausted(latestQuota)) {
+            setProblem({ problem: "daily", allowed: "" });
+            return;
+          }
+          if (minuteLow(latestQuota)) {
+            if (!(await waitForNextMinute())) return;
+          } else if (!firstLeague) {
+            if (!(await waitWhileActive(REQUEST_GAP_MS, active))) return;
+          }
+          firstLeague = false;
+
           const r = await leagueCall({
             data: { apiKey, leagueId: league, season, date: days === 1 ? date : null, timezone },
           });
           if (!active()) return;
-          setQuota(r.quota);
+          recordQuota(r.quota);
           show(
             current.map((f) => {
               const odds = r.odds[f.id];
@@ -105,21 +145,41 @@ export function useMatches(apiKey: string, query: MatchQuery) {
             }),
           );
           if (r.problem === "plan") break;
+          if (r.problem === "rate") {
+            if (!(await waitForNextMinute())) return;
+            continue;
+          }
           if (r.problem && r.problem !== "offline") {
             setProblem({ problem: r.problem, allowed: r.allowed });
             return;
           }
-          if (!enough(r.quota)) {
-            setProblem({ problem: "rate", allowed: "" });
-            return;
-          }
         }
       }
-      const missing = current.filter((f) => !f.odds && !f.checked && !isClosed(f));
-      for (const f of missing.slice(0, MAX_SINGLE_LOOKUPS)) {
+
+      const missing = current
+        .filter((f) => !f.odds && !f.checked && !isClosed(f))
+        .slice(0, MAX_SINGLE_LOOKUPS);
+      for (let i = 0; i < missing.length; i++) {
+        const f = missing[i];
+        if (!f) continue;
+        if (dayExhausted(latestQuota)) {
+          setProblem({ problem: "daily", allowed: "" });
+          return;
+        }
+        if (minuteLow(latestQuota)) {
+          if (!(await waitForNextMinute())) return;
+        } else if (i > 0) {
+          if (!(await waitWhileActive(REQUEST_GAP_MS, active))) return;
+        }
+
         const r = await singleCall({ data: { apiKey, fixtureId: Number(f.id) } });
         if (!active()) return;
-        setQuota(r.quota);
+        recordQuota(r.quota);
+        if (r.problem === "rate") {
+          if (!(await waitForNextMinute())) return;
+          i--;
+          continue;
+        }
         if (r.problem && r.problem !== "plan") {
           setProblem({ problem: r.problem, allowed: r.allowed });
           return;
@@ -131,10 +191,6 @@ export function useMatches(apiKey: string, query: MatchQuery) {
               : x,
           ),
         );
-        if (!enough(r.quota) && current.some((x) => !x.odds && !x.checked && !isClosed(x))) {
-          setProblem({ problem: "rate", allowed: "" });
-          return;
-        }
       }
     },
     [apiKey, leagueId, date, days, leagueCall, singleCall],
@@ -169,7 +225,7 @@ export function useMatches(apiKey: string, query: MatchQuery) {
         setFixtures(next);
         setStamp(at);
         writeCache(q, next, at);
-        await fill(id, next, at, true);
+        await fill(id, next, at, true, r.quota);
       } catch {
         if (run.current === id) setProblem({ problem: "offline", allowed: "" });
       } finally {
@@ -178,17 +234,19 @@ export function useMatches(apiKey: string, query: MatchQuery) {
     },
     [apiKey, leagueId, date, days, matchesCall, fill],
   );
+
   const loadMissing = useCallback(async () => {
     const id = ++run.current;
     setProblem({ problem: "", allowed: "" });
     try {
-      await fill(id, fixtures, stamp ?? new Date().toISOString(), false);
+      await fill(id, fixtures, stamp ?? new Date().toISOString(), false, quota);
     } catch {
       if (run.current === id) setProblem({ problem: "offline", allowed: "" });
     } finally {
       if (run.current === id) setPhase("idle");
     }
-  }, [fill, fixtures, stamp]);
+  }, [fill, fixtures, stamp, quota]);
+
   const missing = fixtures.filter((f) => !f.odds && !f.checked && !isClosed(f)).length;
   const clear = useCallback(() => {
     run.current++;
@@ -198,5 +256,6 @@ export function useMatches(apiKey: string, query: MatchQuery) {
     setStamp(null);
     setPhase("idle");
   }, []);
+
   return { fixtures, stamp, problem, shortened, phase, quota, missing, load, loadMissing, clear };
 }
