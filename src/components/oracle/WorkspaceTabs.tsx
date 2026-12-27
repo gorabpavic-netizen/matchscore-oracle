@@ -641,7 +641,36 @@ export function WorkspaceTabs(p: Props) {
                                 "No bookmaker odds — estimated from team results",
                                 "Nema kvota kladionica — procjena iz rezultata timova",
                               )
-                            : `${t("Odds", "Kvote")} ${f.odds.home.toFixed(2)} / ${f.odds.draw.toFixed(2)} / ${f.odds.away.toFixed(2)}`}
+                            : [
+                                f.oddsSource === "bet365"
+                                  ? "Bet365"
+                                  : f.oddsSource === "median"
+                                    ? t("Bookmaker median", "Prosjek kladionica")
+                                    : source === "espn"
+                                      ? "ESPN"
+                                      : t("Odds", "Kvote"),
+                                `1X2 ${f.odds.home.toFixed(2)} / ${f.odds.draw.toFixed(2)} / ${f.odds.away.toFixed(2)}`,
+                                f.odds.bttsYes && f.odds.bttsNo
+                                  ? `BTTS ${f.odds.bttsYes.toFixed(2)} / ${f.odds.bttsNo.toFixed(2)}`
+                                  : null,
+                                f.odds.over15 && f.odds.under15
+                                  ? `O/U 1.5 ${f.odds.over15.toFixed(2)} / ${f.odds.under15.toFixed(2)}`
+                                  : null,
+                                f.odds.over25 && f.odds.under25
+                                  ? `O/U 2.5 ${f.odds.over25.toFixed(2)} / ${f.odds.under25.toFixed(2)}`
+                                  : null,
+                                f.odds.over35 && f.odds.under35
+                                  ? `O/U 3.5 ${f.odds.over35.toFixed(2)} / ${f.odds.under35.toFixed(2)}`
+                                  : null,
+                                f.odds.homeScores
+                                  ? `${t("Home scores", "Domaćin gol")} ${f.odds.homeScores.toFixed(2)}`
+                                  : null,
+                                f.odds.awayScores
+                                  ? `${t("Away scores", "Gost gol")} ${f.odds.awayScores.toFixed(2)}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                         </p>
                       </>
                     ) : (
@@ -943,3 +972,4 @@ function ActualResult({
     </form>
   );
 }
+
