@@ -37,6 +37,7 @@ import { calculatePrediction } from "@/lib/calculationEngine";
 import { testFootballConnection } from "@/lib/football.functions";
 import { addDays, type FootballProblem } from "@/lib/footballData";
 import { useMatches } from "@/lib/useMatches";
+import { useEspnMatches } from "@/lib/useEspnMatches";
 import { useActualResults } from "@/lib/useActualResults";
 import { downloadBlob } from "@/lib/downloads";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
@@ -75,11 +76,17 @@ export function WorkspaceTabs(p: Props) {
   const [compare, setCompare] = useState<string[]>([]);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const testCall = useServerFn(testFootballConnection);
-  const matches = useMatches(p.apiKey, {
+  const [source, setSource] = useState<"espn" | "api-football">(p.apiKey ? "api-football" : "espn");
+  const matchQuery = {
+    leagueId: league, date, days: week && league !== ALL_LEAGUES ? 7 : 1,
+  };
+  const espnMatches = useEspnMatches(matchQuery, source === "espn" && p.tab === "matches");
+  const footballMatches = useMatches(p.apiKey, {
     leagueId: league,
     date,
     days: week && league !== ALL_LEAGUES ? 7 : 1,
   });
+  const matches = source === "espn" ? espnMatches : footballMatches;
   const { fixtures, stamp } = matches;
   const results = useActualResults(p.apiKey, p.entries, p.setEntries);
   const predictions = useMemo(
@@ -446,6 +453,10 @@ export function WorkspaceTabs(p: Props) {
         </div>
         <div className="tab-body">
           <div className="fixture-controls">
+            {pick(t("Match source", "Izvor utakmica"), source,
+              (v) => setSource(v === "espn" ? "espn" : "api-football"),
+              [{ value: "espn", label: t("ESPN · no API key", "ESPN · bez API ključa") },
+               { value: "api-football", label: "API-Football" }])}
             {pick(t("League", "Liga"), String(league), (v) => setLeague(Number(v)), leagueOptions)}
             <label className="setting-field">
               {t("Day", "Dan")}
@@ -460,7 +471,7 @@ export function WorkspaceTabs(p: Props) {
             </label>
             <button
               className="primary-button"
-              disabled={!p.apiKey || matches.phase !== "idle"}
+              disabled={(source === "api-football" && !p.apiKey) || matches.phase !== "idle"}
               onClick={() => void load(true)}
             >
               <RefreshCw size={15} />
@@ -496,13 +507,13 @@ export function WorkspaceTabs(p: Props) {
           {league !== ALL_LEAGUES &&
             switcher(
               t(
-                "Whole week from that day (paid plan)",
-                "Cijeli tjedan od tog dana (plaćeni paket)",
+                source === "espn" ? "Whole week from that day" : "Whole week from that day (paid plan)",
+                source === "espn" ? "Cijeli tjedan od tog dana" : "Cijeli tjedan od tog dana (plaćeni paket)",
               ),
               week,
               setWeek,
             )}
-          {!p.apiKey && (
+          {source === "api-football" && !p.apiKey && (
             <div className="notice">
               <p>
                 {t(
@@ -518,8 +529,19 @@ export function WorkspaceTabs(p: Props) {
           )}
           {matches.problem.problem && (
             <p className="notice" role="alert">
-              {explain(matches.problem.problem, matches.problem.allowed)}
+              {source === "espn"
+                ? t("ESPN could not load all requested matches. Try again or choose another league.", "ESPN nije uspio učitati tražene utakmice. Pokušajte ponovno ili odaberite drugu ligu.")
+                : explain(matches.problem.problem, matches.problem.allowed)}
             </p>
+          )}
+          {source === "espn" && (
+            <p className="muted-copy">
+              {t("ESPN fixtures · predictions calculated by ScoreOracle. Missing odds use available season statistics; no data means no prediction. Live/final matches show scores, not new predictions.",
+                "ESPN utakmice · prognoze računa ScoreOracle. Bez kvota koristi dostupnu sezonsku statistiku; bez podataka nema prognoze. Utakmice uživo i završene prikazuju rezultat, ne novu prognozu.")}
+            </p>
+          )}
+          {source === "espn" && espnMatches.partial && (
+            <p className="notice" role="status">{t("Some ESPN data is unavailable. Showing successfully loaded matches.", "Dio ESPN podataka nije dostupan. Prikazane su uspješno učitane utakmice.")}</p>
           )}
           {matches.shortened && (
             <p className="notice">

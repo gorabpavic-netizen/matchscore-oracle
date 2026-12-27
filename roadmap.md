@@ -5,3 +5,8 @@
 - [ ] Fetch actual results into History
 - [ ] Check build, tests, browser and offline use
 - [ ] Hand over the upgraded ZIP
+
+## ESPN integration
+- [x] Add isolated ESPN fixtures, available odds and statistical fallback.
+- [x] Add source selector without changing other screens or the engine.
+- [x] Test parsing, provider failures and the live match browser.
