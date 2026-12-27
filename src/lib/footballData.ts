@@ -179,18 +179,27 @@ function readMarketFromBookmaker(b: Bookmaker, market: MarketSpec): number[] | n
   }
   return null;
 }
+
+export type OddsWithSource = {
+  odds: Odds;
+  source: "bet365" | "median";
+};
+
 /** Prefers Bet365 for every market; falls back to the median of other bookmakers when missing. */
-export function readOdds(body: unknown): Record<string, Odds> {
-  const result: Record<string, Odds> = {};
+export function readOddsWithSource(body: unknown): Record<string, OddsWithSource> {
+  const result: Record<string, OddsWithSource> = {};
   for (const row of rows(body, oddsSchema)) {
     const odds: Partial<Odds> = {};
     const bet365 = row.bookmakers.filter(isBet365);
     const others = row.bookmakers.filter((b) => !isBet365(b));
+    let usedBet365 = false;
+
     for (const market of MARKETS) {
       const preferred = bet365
         .map((b) => readMarketFromBookmaker(b, market))
         .find((q): q is number[] => q !== null);
       if (preferred) {
+        usedBet365 = true;
         market.picks.forEach((pick, i) => {
           odds[pick.key] = Math.round((preferred[i] ?? 0) * 100) / 100;
         });
@@ -206,10 +215,21 @@ export function readOdds(body: unknown): Record<string, Odds> {
         });
     }
     const { home, draw, away } = odds;
-    if (home && draw && away) result[String(row.fixture.id)] = { ...odds, home, draw, away };
+    if (home && draw && away)
+      result[String(row.fixture.id)] = {
+        odds: { ...odds, home, draw, away },
+        source: usedBet365 ? "bet365" : "median",
+      };
   }
   return result;
 }
+
+export function readOdds(body: unknown): Record<string, Odds> {
+  return Object.fromEntries(
+    Object.entries(readOddsWithSource(body)).map(([id, value]) => [id, value.odds]),
+  );
+}
+
 export function readPages(body: unknown): number {
   const parsed = z.object({ paging: z.object({ total: z.number() }) }).safeParse(body);
   return parsed.success ? parsed.data.paging.total : 1;
