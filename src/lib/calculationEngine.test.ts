@@ -136,6 +136,17 @@ describe("high-scoring matches and contradictory odds", () => {
     expect(sure.predictedScore.home).toBeGreaterThan(sure.predictedScore.away);
     expect(goals(calculatePrediction(odds))).toBeLessThan(4);
   });
+  it("also recognises a high-scoring match from over 1.5 odds alone", () => {
+    const open = calculatePrediction({
+      home: 1.15,
+      draw: 8.5,
+      away: 15,
+      over15: 1.06,
+      under15: 9,
+    });
+    expect(open.over35).toBeGreaterThanOrEqual(0.55);
+    expect(goals(open)).toBeGreaterThanOrEqual(4);
+  });
   it("lets both teams score when the odds say so", () => {
     const open = calculatePrediction({
       home: 1.6,
@@ -173,4 +184,18 @@ describe("high-scoring matches and contradictory odds", () => {
     expect(typo.predictedScore).toEqual(without.predictedScore);
     expect(typo.confidence).toBeLessThanOrEqual(35);
   });
+  it("flags an anomaly silently when xG sharply disagrees with the bookmaker odds", () => {
+    const conflict = calculatePrediction(
+      { ...favourite, over25: 1.2, under25: 4.6 },
+      { stats: { homeXg: 0.4, awayXg: 2.8 } },
+    );
+    expect(conflict.confidence).toBeLessThanOrEqual(35);
+    expect(conflict.predictedScore).toEqual(pickScore(conflict.matrix));
+  });
+  it("keeps balanced 1X2-only matches near typical league goal totals", () => {
+    const even = calculatePrediction({ home: 2.6, draw: 3.1, away: 2.8 });
+    expect(even.expectedHome + even.expectedAway).toBeGreaterThan(2.2);
+  });
 });
+
+

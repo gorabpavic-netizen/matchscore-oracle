@@ -44,6 +44,7 @@ const fixtureSchema = z.object({
   score: z.object({ fulltime: goals }).optional(),
 });
 const FINISHED = ["FT", "AET", "PEN"];
+const MIN_SEASON = 2026;
 /** One malformed row must not hide the whole list. */
 function rows<T>(body: unknown, schema: z.ZodType<T>): T[] {
   const list = z.object({ response: z.array(z.unknown()) }).safeParse(body);
@@ -67,9 +68,7 @@ function finalScore(f: z.infer<typeof fixtureSchema>): string | null {
 }
 export function readFixtures(body: unknown, leagueId: number): Fixture[] {
   return rows(body, fixtureSchema)
-    .filter((f) =>
-      leagueId ? f.league.id === leagueId : LEAGUES.some((l) => l.id === f.league.id),
-    )
+    .filter((f) => f.league.season >= MIN_SEASON && (!leagueId || f.league.id === leagueId))
     .map((f) => {
       const actual = finalScore(f);
       return {
@@ -94,10 +93,13 @@ export function readResults(body: unknown): { id: string; score: string }[] {
   });
 }
 
+const BET365_ID = 8;
 const oddsSchema = z.object({
   fixture: z.object({ id: z.number() }),
   bookmakers: z.array(
     z.object({
+      id: z.number().optional(),
+      name: z.string().optional(),
       bets: z.array(
         z.object({
           name: z.string(),
@@ -112,20 +114,27 @@ const oddsSchema = z.object({
     }),
   ),
 });
-const MARKETS: { bet: string; picks: [string, keyof Odds][] }[] = [
+type Bookmaker = z.infer<typeof oddsSchema>["bookmakers"][number];
+const isBet365 = (b: Bookmaker) => b.id === BET365_ID || /bet\s*365/i.test(b.name ?? "");
+
+type MarketSpec = {
+  bets: string[];
+  picks: { labels: string[]; key: keyof Odds }[];
+};
+const MARKETS: MarketSpec[] = [
   {
-    bet: "Match Winner",
+    bets: ["Match Winner"],
     picks: [
-      ["Home", "home"],
-      ["Draw", "draw"],
-      ["Away", "away"],
+      { labels: ["Home"], key: "home" },
+      { labels: ["Draw"], key: "draw" },
+      { labels: ["Away"], key: "away" },
     ],
   },
   {
-    bet: "Both Teams Score",
+    bets: ["Both Teams Score"],
     picks: [
-      ["Yes", "bttsYes"],
-      ["No", "bttsNo"],
+      { labels: ["Yes"], key: "bttsYes" },
+      { labels: ["No"], key: "bttsNo" },
     ],
   },
   ...(
@@ -135,12 +144,20 @@ const MARKETS: { bet: string; picks: [string, keyof Odds][] }[] = [
       ["3.5", "over35", "under35"],
     ] as const
   ).map(([line, over, under]) => ({
-    bet: "Goals Over/Under",
+    bets: ["Goals Over/Under"],
     picks: [
-      [`Over ${line}`, over],
-      [`Under ${line}`, under],
-    ] as [string, keyof Odds][],
+      { labels: [`Over ${line}`], key: over },
+      { labels: [`Under ${line}`], key: under },
+    ],
   })),
+  {
+    bets: ["Total - Home", "Home Team Total Goals", "Team To Score - Home"],
+    picks: [{ labels: ["Over 0.5", "Yes"], key: "homeScores" }],
+  },
+  {
+    bets: ["Total - Away", "Away Team Total Goals", "Team To Score - Away"],
+    picks: [{ labels: ["Over 0.5", "Yes"], key: "awayScores" }],
+  },
 ];
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -151,29 +168,68 @@ function median(values: number[]): number {
       : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
   return Math.round(value * 100) / 100;
 }
-/** Middle price of every bookmaker that quotes the full market; one outlier cannot skew it. */
-export function readOdds(body: unknown): Record<string, Odds> {
-  const result: Record<string, Odds> = {};
+function readMarketFromBookmaker(b: Bookmaker, market: MarketSpec): number[] | null {
+  for (const betName of market.bets) {
+    const bet = b.bets.find((x) => x.name === betName);
+    if (!bet) continue;
+    const prices = market.picks.map(
+      (pick) => bet.values.find((v) => pick.labels.includes(v.value))?.odd ?? Number.NaN,
+    );
+    if (prices.every((v) => Number.isFinite(v) && v >= 1.01 && v <= 100)) return prices;
+  }
+  return null;
+}
+
+export type OddsWithSource = {
+  odds: Odds;
+  source: "bet365" | "median";
+};
+
+/** Prefers Bet365 for every market; falls back to the median of other bookmakers when missing. */
+export function readOddsWithSource(body: unknown): Record<string, OddsWithSource> {
+  const result: Record<string, OddsWithSource> = {};
   for (const row of rows(body, oddsSchema)) {
     const odds: Partial<Odds> = {};
+    const bet365 = row.bookmakers.filter(isBet365);
+    const others = row.bookmakers.filter((b) => !isBet365(b));
+    let usedBet365 = false;
+
     for (const market of MARKETS) {
-      const quotes = row.bookmakers.flatMap((b) => {
-        const bet = b.bets.find((x) => x.name === market.bet);
-        const prices = market.picks.map(
-          ([pick]) => bet?.values.find((v) => v.value === pick)?.odd ?? Number.NaN,
-        );
-        return prices.every((v) => Number.isFinite(v) && v >= 1.01 && v <= 100) ? [prices] : [];
+      const preferred = bet365
+        .map((b) => readMarketFromBookmaker(b, market))
+        .find((q): q is number[] => q !== null);
+      if (preferred) {
+        usedBet365 = true;
+        market.picks.forEach((pick, i) => {
+          odds[pick.key] = Math.round((preferred[i] ?? 0) * 100) / 100;
+        });
+        continue;
+      }
+      const quotes = others.flatMap((b) => {
+        const prices = readMarketFromBookmaker(b, market);
+        return prices ? [prices] : [];
       });
       if (quotes.length)
-        market.picks.forEach(([, key], i) => {
-          odds[key] = median(quotes.map((q) => q[i] ?? 0));
+        market.picks.forEach((pick, i) => {
+          odds[pick.key] = median(quotes.map((q) => q[i] ?? 0));
         });
     }
     const { home, draw, away } = odds;
-    if (home && draw && away) result[String(row.fixture.id)] = { ...odds, home, draw, away };
+    if (home && draw && away)
+      result[String(row.fixture.id)] = {
+        odds: { ...odds, home, draw, away },
+        source: usedBet365 ? "bet365" : "median",
+      };
   }
   return result;
 }
+
+export function readOdds(body: unknown): Record<string, Odds> {
+  return Object.fromEntries(
+    Object.entries(readOddsWithSource(body)).map(([id, value]) => [id, value.odds]),
+  );
+}
+
 export function readPages(body: unknown): number {
   const parsed = z.object({ paging: z.object({ total: z.number() }) }).safeParse(body);
   return parsed.success ? parsed.data.paging.total : 1;
@@ -216,3 +272,4 @@ export function seasonOf(date: string): number {
 export function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 }
+

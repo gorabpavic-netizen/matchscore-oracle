@@ -6,7 +6,6 @@
 - [ ] Check build, tests, browser and offline use
 - [ ] Hand over the upgraded ZIP
 
-## ESPN integration
-- [x] Add isolated ESPN fixtures, available odds and statistical fallback.
-- [x] Add source selector without changing other screens or the engine.
-- [x] Test parsing, provider failures and the live match browser.
+## ESPN restoration
+- [x] Restore ESPN match source without changing the calculator or other features
+- [x] Verify ESPN loading, source switching and tests (71 passed; real ESPN fixtures verified in browser)

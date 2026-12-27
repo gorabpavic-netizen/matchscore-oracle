@@ -347,19 +347,24 @@ export function goalFloor(over: (goals: number) => number): number {
 }
 /** Real matches stay below this error 99.9% of the time; above it the odds contradict each other. */
 const CONTRADICTION = 0.05;
+/** Sharp gap between ensemble models on the home-win chance signals an anomaly (e.g. xG vs odds). */
+const MODEL_SPREAD_ANOMALY = 0.25;
 /** Chances of a complete market sum to a little over one; far off means a typo or a mixed-up price. */
 function plausibleMargin(odds: number[]): boolean {
   const sum = odds.reduce((total, o) => total + 1 / o, 0);
   return sum > 0.96 && sum < 1.25;
 }
+/** Typical league total goals, used as a gentle anchor only when no goal odds are supplied. */
+const PRIOR_TOTAL_GOALS = 2.7;
+const PRIOR_WEIGHT = 0.025;
 type MarketFit = { home: number; away: number; error: number };
 /** Expected goals of both teams that come closest to all given markets. */
-function fitMarkets(constraints: Constraint[]): MarketFit {
+function fitMarkets(constraints: Constraint[], goalsPrior = false): MarketFit {
   const weighted = constraints.map((c) => ({
     ...c,
     hit: cells.map((cell) => (c.test(cell.home, cell.away) ? 1 : 0)),
   }));
-  const loss = (lh: number, la: number) => {
+  const marketLoss = (lh: number, la: number) => {
     const hs = poissonVector(lh),
       as = poissonVector(la);
     const sums = weighted.map(() => 0);
@@ -375,6 +380,8 @@ function fitMarkets(constraints: Constraint[]): MarketFit {
       0,
     );
   };
+  const loss = (lh: number, la: number) =>
+    marketLoss(lh, la) + (goalsPrior ? PRIOR_WEIGHT * (lh + la - PRIOR_TOTAL_GOALS) ** 2 : 0);
   let lh = 1.5,
     la = 1.2,
     best = Infinity;
@@ -411,7 +418,8 @@ function fitMarkets(constraints: Constraint[]): MarketFit {
     }
   }
   const weight = constraints.reduce((sum, c) => sum + c.weight, 0);
-  return { home: lh, away: la, error: Math.sqrt(best / weight) };
+  // Measure contradiction strictly against the market odds, never against the gentle goals prior.
+  return { home: lh, away: la, error: Math.sqrt(marketLoss(lh, la) / weight) };
 }
 /**
  * Leaves out goal markets that contradict the match odds, one at a time, always the one whose
@@ -423,15 +431,16 @@ function withoutContradictions(constraints: Constraint[]): {
   /** Error with every market included, so the removal does not hide how bad the input was. */
   inputError: number;
 } {
+  const onlyMatchOdds = (cs: Constraint[]) => cs.every((c) => !c.optional);
   let current = constraints;
-  let fit = fitMarkets(current);
+  let fit = fitMarkets(current, onlyMatchOdds(current));
   const inputError = fit.error;
   while (fit.error > CONTRADICTION) {
     const options = current
       .filter((c) => c.optional)
       .map((dropped) => {
         const rest = current.filter((c) => c !== dropped);
-        return { rest, fit: fitMarkets(rest) };
+        return { rest, fit: fitMarkets(rest, onlyMatchOdds(rest)) };
       });
     if (!options.length) break;
     const best = options.reduce((a, b) => (b.fit.error < a.fit.error ? b : a));
@@ -577,10 +586,9 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
       : []),
   ];
   const weightSum = specifications.reduce((sum, m) => sum + m.weight, 0);
-  const final = normalize(
-    cells.map((_, i) =>
-      specifications.reduce((sum, m) => sum + (m.weight / weightSum) * (m.ps[i] ?? 0), 0),
-    ),
+  const final = bayesianFusion(
+    specifications.map((m) => m.ps),
+    specifications.map((m) => m.weight),
   );
   const ranked = (ps: number[]) =>
     cells
@@ -596,14 +604,23 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     .filter((c) => c.home <= 6 && c.away <= 6)
     .map((c) => ({ ...c, probability: final[c.home * SIZE + c.away] ?? 0 }));
   const over = (ps: number[], goals: number) => total(ps, (h, a) => h + a > goals);
-  // A high score needs evidence: goal odds from bookmakers, no contradictions, and every model
+  // Silent background anomaly check: sharp disagreement among models (e.g. xG vs odds).
+  const homeWins = specifications.map((m) => total(m.ps, (h, a) => h > a));
+  const modelDisagreement = Math.max(...homeWins) - Math.min(...homeWins) > MODEL_SPREAD_ANOMALY;
+  const anomalous = contradictory || modelDisagreement;
+  // A high score needs evidence: goal odds from bookmakers, no anomalies, and every model
   // agreeing. Otherwise the plain best pick stands.
-  const hasGoalOdds = [odds.over25, odds.under25, odds.over35, odds.under35].some(
-    (v) => v !== undefined,
-  );
+  const hasGoalOdds = [
+    odds.over15,
+    odds.under15,
+    odds.over25,
+    odds.under25,
+    odds.over35,
+    odds.under35,
+  ].some((v) => v !== undefined);
   const sureOfGoals =
     hasGoalOdds &&
-    !contradictory &&
+    !anomalous &&
     !options.estimated &&
     specifications.every((m) => over(m.ps, 3) >= HIGH_SCORING_LIKELY);
   const predictedScore = pickScore(matrix, sureOfGoals ? goalFloor((n) => over(final, n)) : 0);
@@ -614,11 +631,11 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     fitError,
     options.stats,
     options.context,
-    Boolean(options.estimated) || contradictory,
+    Boolean(options.estimated) || anomalous,
   );
   const warnings: string[] = [];
   if (options.estimated) warnings.push(WARNINGS.estimated.en);
-  if (contradictory) warnings.push(WARNINGS.disagree.en);
+  if (anomalous) warnings.push(WARNINGS.disagree.en);
   if (options.stats?.homeShots !== undefined || options.stats?.awayShots !== undefined)
     warnings.push(WARNINGS.shots.en);
   return {

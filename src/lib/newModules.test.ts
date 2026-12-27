@@ -51,7 +51,10 @@ describe("calibration", () => {
       id: "t1",
       time: "2026-12-27T12:00:00.000Z",
       odds,
+<<<<<<< HEAD
       options: {},
+=======
+>>>>>>> 7a4338f5fc9130980460887d1013c7d03c510844
       result,
       favorite: false,
       homeTeam: "Home",
@@ -67,3 +70,7 @@ describe("calibration", () => {
     expect(report.logLoss1X2).toBeGreaterThanOrEqual(0);
   });
 });
+<<<<<<< HEAD
+=======
+
+>>>>>>> 7a4338f5fc9130980460887d1013c7d03c510844

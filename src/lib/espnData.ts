@@ -7,88 +7,267 @@ export const ESPN_LEAGUES: Record<number, string> = {
   2: "uefa.champions", 3: "uefa.europa", 88: "ned.1", 94: "por.1",
   179: "sco.1", 203: "tur.1", 144: "bel.1",
 };
+
 const object = (v: unknown): Record<string, unknown> =>
-  v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
-const list = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const validDecimal = (n: number) => Number.isFinite(n) && n >= 1.01 && n <= 100;
+
 /** ESPN moneylines are American prices, never decimal odds. */
 export function americanOdds(v: unknown): number | null {
   if (typeof v !== "string" && typeof v !== "number") return null;
   const n = Number(v);
   if (!Number.isFinite(n) || Math.abs(n) < 100) return null;
   const price = n > 0 ? 1 + n / 100 : 1 + 100 / Math.abs(n);
-  return price >= 1.01 && price <= 100 ? Math.round(price * 100) / 100 : null;
+  return validDecimal(price) ? round2(price) : null;
 }
-export function readEspnOdds(v: unknown): Odds | null {
-  for (const raw of list(v)) {
-    const row = object(raw), ml = object(row["moneyline"]);
-    const price = (side: string, legacy: string) =>
-      americanOdds(object(object(ml[side])["close"])["odds"]) ??
-      americanOdds(object(row[legacy])["moneyLine"]);
-    const home = price("home", "homeTeamOdds"), away = price("away", "awayTeamOdds"),
-      draw = price("draw", "drawOdds");
-    if (!home || !away || !draw) continue;
-    const odds: Odds = { home, draw, away };
-    const totals = object(row["total"]);
-    const over = object(object(totals["over"])["close"]), under = object(object(totals["under"])["close"]);
-    const o = americanOdds(over["odds"]), u = americanOdds(under["odds"]);
-    // Never attach a different total to the calculator's 2.5 goal market.
-    if (over["line"] === "o2.5" && under["line"] === "u2.5" && o && u) {
-      odds.over25 = o; odds.under25 = u;
-    }
-    return odds;
+
+/** Bet 365 inside ESPN summary uses fractional odds like "16/5" or decimal values. */
+export function fractionalOrDecimalOdds(v: unknown): number | null {
+  if (typeof v === "number") return validDecimal(v) ? round2(v) : null;
+  if (typeof v !== "string") return null;
+  const text = v.trim();
+  const frac = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(text);
+  if (frac) {
+    const num = Number(frac[1]);
+    const den = Number(frac[2]);
+    if (den <= 0) return null;
+    const dec = 1 + num / den;
+    return validDecimal(dec) ? round2(dec) : null;
+  }
+  const n = Number(text);
+  return validDecimal(n) ? round2(n) : null;
+}
+
+const isBet365Provider = (row: Record<string, unknown>) =>
+  /bet\s*365/i.test(String(object(row["provider"])["name"] ?? ""));
+
+function parseTotalLine(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string") return null;
+  const cleaned = v.trim().replace(/^[ouOU]/, "");
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function attachTotal(odds: Odds, line: number | null, over: number | null, under: number | null) {
+  if (line === null || !over || !under) return;
+  if (line === 1.5) {
+    odds.over15 = over;
+    odds.under15 = under;
+  } else if (line === 2.5) {
+    odds.over25 = over;
+    odds.under25 = under;
+  } else if (line === 3.5) {
+    odds.over35 = over;
+    odds.under35 = under;
+  }
+}
+
+export type EspnOddsResult = {
+  odds: Odds;
+  source: "bet365" | "espn";
+};
+
+function readBet365Row(row: Record<string, unknown>): Odds | null {
+  const teamOdds = object(object(row["bettingOdds"])["teamOdds"]);
+  const home =
+    fractionalOrDecimalOdds(object(object(row["homeTeamOdds"])["odds"])["value"]) ??
+    fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultHome"])["value"]);
+  const draw =
+    fractionalOrDecimalOdds(object(row["drawOdds"])["value"]) ??
+    fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultDraw"])["value"]);
+  const away =
+    fractionalOrDecimalOdds(object(object(row["awayTeamOdds"])["odds"])["value"]) ??
+    fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultAway"])["value"]);
+
+  if (!home || !draw || !away) return null;
+
+  const odds: Odds = { home, draw, away };
+  const line = parseTotalLine(object(teamOdds["preMatchOverUnderHandicap"])["value"]);
+  const over = fractionalOrDecimalOdds(object(teamOdds["preMatchGoalLineOver"])["value"]);
+  const under = fractionalOrDecimalOdds(object(teamOdds["preMatchGoalLineUnder"])["value"]);
+  attachTotal(odds, line, over, under);
+  return odds;
+}
+
+function readAmericanRow(row: Record<string, unknown>): Odds | null {
+  const ml = object(row["moneyline"]);
+  const price = (side: string, legacy: string) =>
+    americanOdds(object(object(ml[side])["close"])["odds"]) ??
+    americanOdds(object(row[legacy])["moneyLine"]);
+  const home = price("home", "homeTeamOdds");
+  const away = price("away", "awayTeamOdds");
+  const draw = price("draw", "drawOdds");
+  if (!home || !away || !draw) return null;
+
+  const odds: Odds = { home, draw, away };
+  const totals = object(row["total"]);
+  const overObj = object(object(totals["over"])["close"]);
+  const underObj = object(object(totals["under"])["close"]);
+  const overLine = parseTotalLine(overObj["line"] ?? row["overUnder"]);
+  const underLine = parseTotalLine(underObj["line"] ?? row["overUnder"]);
+  const o = americanOdds(overObj["odds"] ?? row["overOdds"]);
+  const u = americanOdds(underObj["odds"] ?? row["underOdds"]);
+  if (overLine !== null && overLine === underLine) {
+    attachTotal(odds, overLine, o, u);
+  }
+  return odds;
+}
+
+/** Prefers Bet 365 when present (ESPN summary); otherwise reads American scoreboard odds. */
+export function readEspnOddsWithSource(v: unknown): EspnOddsResult | null {
+  const rows = list(v).map(object);
+  for (const row of rows) {
+    if (!isBet365Provider(row)) continue;
+    const odds = readBet365Row(row);
+    if (odds) return { odds, source: "bet365" };
+  }
+  for (const row of rows) {
+    const odds = readAmericanRow(row);
+    if (odds) return { odds, source: "espn" };
   }
   return null;
 }
+
+/** Backwards-compatible wrapper used by existing callers/tests. */
+export function readEspnOdds(v: unknown): Odds | null {
+  return readEspnOddsWithSource(v)?.odds ?? null;
+}
+
+/** Reads summary endpoint odds (Bet 365 first, then pickcenter/other providers). */
+export function readEspnSummaryOdds(body: unknown): EspnOddsResult | null {
+  const doc = object(body);
+  return readEspnOddsWithSource(doc["odds"]) ?? readEspnOddsWithSource(doc["pickcenter"]);
+}
+
 type TeamStats = { played: number; scored: number; conceded: number };
+
 export function readEspnStandings(body: unknown): Map<string, TeamStats> {
   const result = new Map<string, TeamStats>();
   const visit = (raw: unknown, depth: number) => {
     if (depth > 6) return;
     const node = object(raw);
     for (const rawEntry of list(object(node["standings"])["entries"])) {
-      const entry = object(rawEntry), id = object(entry["team"])["id"];
+      const entry = object(rawEntry);
+      const id = object(entry["team"])["id"];
       const stats = list(entry["stats"]).map(object);
-      const value = (name: string) => stats.find(s => s["name"] === name)?.["value"];
-      const played = value("gamesPlayed"), scored = value("pointsFor"), conceded = value("pointsAgainst");
-      if (typeof id === "string" && typeof played === "number" && played > 0 &&
-          typeof scored === "number" && scored >= 0 && typeof conceded === "number" && conceded >= 0 &&
-          [played, scored, conceded].every(Number.isFinite)) result.set(id, { played, scored, conceded });
+      const value = (name: string) => stats.find((s) => s["name"] === name)?.["value"];
+      const played = value("gamesPlayed");
+      const scored = value("pointsFor");
+      const conceded = value("pointsAgainst");
+      if (
+        typeof id === "string" &&
+        typeof played === "number" &&
+        played > 0 &&
+        typeof scored === "number" &&
+        scored >= 0 &&
+        typeof conceded === "number" &&
+        conceded >= 0 &&
+        [played, scored, conceded].every(Number.isFinite)
+      ) {
+        result.set(id, { played, scored, conceded });
+      }
     }
     for (const child of list(node["children"])) visit(child, depth + 1);
   };
-  visit(body, 0); return result;
+  visit(body, 0);
+  return result;
 }
-const competitor = z.object({ homeAway: z.string(), team: z.object({ id: z.string(), displayName: z.string() }), score: z.string().optional() });
-const eventSchema = z.object({ id: z.string().regex(/^\d+$/), date: z.string(), competitions: z.array(z.object({
-  competitors: z.array(competitor), odds: z.unknown().optional(),
-  status: z.object({ type: z.object({ state: z.string(), name: z.string(), completed: z.boolean() }) }),
-})).min(1) });
-export function readEspnFixtures(body: unknown, leagueId: number, standings: unknown = null): Fixture[] {
+
+const competitor = z.object({
+  homeAway: z.string(),
+  team: z.object({ id: z.string(), displayName: z.string() }),
+  score: z.string().optional(),
+});
+
+const eventSchema = z.object({
+  id: z.string().regex(/^\d+$/),
+  date: z.string(),
+  competitions: z
+    .array(
+      z.object({
+        competitors: z.array(competitor),
+        odds: z.unknown().optional(),
+        status: z.object({
+          type: z.object({ state: z.string(), name: z.string(), completed: z.boolean() }),
+        }),
+      }),
+    )
+    .min(1),
+});
+
+export function readEspnFixtures(
+  body: unknown,
+  leagueId: number,
+  standings: unknown = null,
+): Fixture[] {
   const stats = readEspnStandings(standings);
-  return list(object(body)["events"]).flatMap(raw => {
+  return list(object(body)["events"]).flatMap((raw) => {
     const parsed = eventSchema.safeParse(raw);
     if (!parsed.success) return [];
-    const event = parsed.data, game = event.competitions[0];
+    const event = parsed.data;
+    const game = event.competitions[0];
     if (!game || !Number.isFinite(Date.parse(event.date))) return [];
-    const home = game.competitors.find(t => t.homeAway === "home"), away = game.competitors.find(t => t.homeAway === "away");
+    const home = game.competitors.find((t) => t.homeAway === "home");
+    const away = game.competitors.find((t) => t.homeAway === "away");
     if (!home || !away) return [];
     const state = game.status.type;
-    const status = /POSTPONED/.test(state.name) ? "PST" : /CANCELED/.test(state.name) ? "CANC" :
-      /ABANDONED/.test(state.name) ? "ABD" : state.completed ? "FT" : state.state === "in" ? "LIVE" : "NS";
-    let odds = status === "NS" ? readEspnOdds(game.odds) : null;
+    const status = /POSTPONED/.test(state.name)
+      ? "PST"
+      : /CANCELED/.test(state.name)
+        ? "CANC"
+        : /ABANDONED/.test(state.name)
+          ? "ABD"
+          : state.completed
+            ? "FT"
+            : state.state === "in"
+              ? "LIVE"
+              : "NS";
+
+    const priced = status === "NS" ? readEspnOddsWithSource(game.odds) : null;
+    let odds: Odds | null = priced?.odds ?? null;
+    let oddsSource: Fixture["oddsSource"] = priced?.source;
     let estimated = false;
-    const h = stats.get(home.team.id), a = stats.get(away.team.id);
+
+    const h = stats.get(home.team.id);
+    const a = stats.get(away.team.id);
     if (!odds && status === "NS" && h && a) {
-      odds = oddsFromAverages({ homeFor: h.scored / h.played, homeAgainst: h.conceded / h.played,
-        awayFor: a.scored / a.played, awayAgainst: a.conceded / a.played, homePlayed: h.played, awayPlayed: a.played });
+      odds = oddsFromAverages({
+        homeFor: h.scored / h.played,
+        homeAgainst: h.conceded / h.played,
+        awayFor: a.scored / a.played,
+        awayAgainst: a.conceded / a.played,
+        homePlayed: h.played,
+        awayPlayed: a.played,
+      });
+      oddsSource = "estimated";
       estimated = true;
     }
-    // Distinct IDs prevent ESPN matches being sent to API-Football's results endpoint.
-    const fixture: Fixture = { id: `espn-${event.id}`, home: home.team.displayName, away: away.team.displayName,
-      league: LEAGUES.find(l => l.id === leagueId)?.name ?? "ESPN", leagueId,
-      kickoff: event.date, status, odds, estimated, checked: true };
-    if (state.completed && status === "FT" && /^\d+$/.test(home.score ?? "") && /^\d+$/.test(away.score ?? ""))
+
+    const fixture: Fixture = {
+      id: `espn-${event.id}`,
+      home: home.team.displayName,
+      away: away.team.displayName,
+      league: LEAGUES.find((l) => l.id === leagueId)?.name ?? "ESPN",
+      leagueId,
+      kickoff: event.date,
+      status,
+      odds,
+      ...(oddsSource ? { oddsSource } : {}),
+      estimated,
+      checked: true,
+    };
+    if (
+      state.completed &&
+      status === "FT" &&
+      /^\d+$/.test(home.score ?? "") &&
+      /^\d+$/.test(away.score ?? "")
+    ) {
       fixture.actual = `${home.score}-${away.score}`;
+    }
     return [fixture];
   });
 }
+
