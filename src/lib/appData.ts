@@ -19,6 +19,10 @@ export type Entry = {
   /** ISO start time; tells when the real result can be fetched. */
   kickoff?: string;
   actual?: string | undefined;
+  /** When odds were last reloaded before kick-off. */
+  refreshedAt?: string;
+  /** The first saved prices, kept after a pre-match refresh replaced them. */
+  openingOdds?: Odds;
 };
 /** Two hours after kick-off covers both halves, the break and added time. */
 const MATCH_MS = 2 * 60 * 60 * 1000;
@@ -135,6 +139,8 @@ export const entrySchema = z.object({
   league: z.string().max(100).optional(),
   matchId: z.string().max(100).optional(),
   kickoff: z.string().max(40).optional(),
+  refreshedAt: z.string().datetime().optional(),
+  openingOdds: oddsSchema.optional(),
   actual: z
     .string()
     .regex(/^\d{1,2}-\d{1,2}$/)
@@ -211,4 +217,3 @@ export function mergeEntries(existing: Entry[], incoming: Entry[]): Entry[] {
     b.time.localeCompare(a.time),
   );
 }
-

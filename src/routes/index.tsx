@@ -51,6 +51,7 @@ import {
 } from "@/lib/calculationEngine";
 import { registerOffline } from "@/lib/offline";
 import { useOracleStorage } from "@/lib/useOracleStorage";
+import { usePreKickoffRefresh } from "@/lib/usePreKickoffRefresh";
 import { type Entry, type Fixture } from "@/lib/appData";
 import { WorkspaceTabs } from "@/components/oracle/WorkspaceTabs";
 import { ResultsExtras } from "@/components/oracle/ResultsExtras";
@@ -181,6 +182,8 @@ function ScoreOracle() {
   const [kickoff, setKickoff] = useState("");
   const [estimated, setEstimated] = useState(false);
   const [apiKey, setApiKey] = useState("");
+  // Reloads odds of saved predictions 1–2 hours before kick-off and recalculates them.
+  usePreKickoffRefresh(apiKey, history, setHistory, lang);
   function rememberKey(value: string) {
     setApiKey(value);
     try {
