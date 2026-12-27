@@ -2,6 +2,7 @@ import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
+  Bot,
   Activity,
   ArrowDown,
   ArrowRight,
@@ -56,6 +57,7 @@ import { type Entry, type Fixture } from "@/lib/appData";
 import { WorkspaceTabs } from "@/components/oracle/WorkspaceTabs";
 import { ResultsExtras } from "@/components/oracle/ResultsExtras";
 import { MarketValidationBanner } from "@/components/oracle/MarketValidationBanner";
+import { fairHints } from "@/lib/marketHints";
 import { shareImage } from "@/lib/downloads";
 
 export const Route = createFileRoute("/")({
@@ -139,6 +141,11 @@ function ScoreOracle() {
   const initial = useMemo(() => calculatePrediction(DEFAULTS), []);
   const [result, setResult] = useState<Prediction>(initial);
   const [example, setExample] = useState(true);
+  // Fair prices for empty optional markets, shown as hints only (see marketHints.ts).
+  const hints: Record<string, string> = useMemo(
+    () => (example ? {} : fairHints(result)),
+    [example, result],
+  );
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [extra, setExtra] = useState(false);
@@ -171,7 +178,7 @@ function ScoreOracle() {
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [valueProbability, setValueProbability] = useState("");
   const [valueOdds, setValueOdds] = useState("");
-  const tab = ["matches", "history", "settings"].includes(search.tab ?? "")
+  const tab = ["matches", "ai", "history", "settings"].includes(search.tab ?? "")
     ? search.tab!
     : "calculator";
   const historyTab = tab !== "calculator";
@@ -470,7 +477,7 @@ function ScoreOracle() {
             min="1.01"
             max="100"
             step="0.01"
-            placeholder="2.00"
+            placeholder={hints[key] ? `≈ ${hints[key]}` : "2.00"}
             value={inputs[key] ?? ""}
             onChange={(e) => changeOdds((p) => ({ ...p, [key]: e.target.value }))}
             className={
@@ -517,6 +524,7 @@ function ScoreOracle() {
             {[
               { id: "calculator", en: "Calculator", hr: "Kalkulator", icon: <Zap size={16} /> },
               { id: "matches", en: "Matches", hr: "Utakmice", icon: <Globe2 size={16} /> },
+              { id: "ai", en: "AI analyst", hr: "AI analitičar", icon: <Bot size={16} /> },
               { id: "history", en: "History", hr: "Povijest", icon: <History size={16} /> },
               { id: "settings", en: "Settings", hr: "Postavke", icon: <Layers3 size={16} /> },
             ].map((item) => (

@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useState } from "react";
+import { calculatePrediction, removeMargin } from "./calculationEngine";
+import type { Fixture } from "./appData";
+
+export type AiProvider = "gemini" | "openrouter";
+export type AiSettings = {
+  provider: AiProvider;
+  key: string;
+  model: string;
+  /** Lets the model search the web for kick-off times, line-ups and news. */
+  web: boolean;
+  /** Keep the key after the tab closes. Off: it lasts for this tab only. */
+  remember: boolean;
+  /** Switched on after a successful test. */
+  active: boolean;
+};
+export type ChatMessage = { role: "user" | "assistant"; text: string; sources?: Source[] };
+export type Source = { title: string; url: string };
+export type AiProblem =
+  "" | "key" | "quota" | "credits" | "model" | "blocked" | "offline" | "empty";
+
+export const DEFAULT_MODELS: Record<AiProvider, string> = {
+  gemini: "gemini-helium",
+  openrouter: "google/gemini-helium",
+};
+export const PROVIDER_NAMES: Record<AiProvider, string> = {
+  gemini: "Google Gemini",
+  openrouter: "OpenRouter",
+};
+export const KEY_PAGES: Record<AiProvider, string> = {
+  gemini: "https://aistudio.google.com/apikey",
+  openrouter: "https://openrouter.ai/settings/keys",
+};
+export const DEFAULT_AI: AiSettings = {
+  provider: "gemini",
+  key: "",
+  model: DEFAULT_MODELS.gemini,
+  web: true,
+  remember: false,
+  active: false,
+};
+export const TIMEZONE = "Europe/Zagreb";
+const SETTINGS_KEY = "scoreoracle-ai-settings";
+const KEY_KEY = "scoreoracle-ai-key";
+const CHAT_KEY = "scoreoracle-ai-chat";
+export const MAX_HISTORY = 20;
+export const MAX_MESSAGE = 4000;
+
+export function readAiSettings(): AiSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<AiSettings>;
+    const provider: AiProvider = saved.provider === "openrouter" ? "openrouter" : "gemini";
+    const remember = saved.remember === true;
+    const key = (remember ? localStorage.getItem(KEY_KEY) : sessionStorage.getItem(KEY_KEY)) ?? "";
+    return {
+      provider,
+      key,
+      model:
+        typeof saved.model === "string" && saved.model ? saved.model : DEFAULT_MODELS[provider],
+      web: saved.web !== false,
+      remember,
+      active: saved.active === true && Boolean(key),
+    };
+  } catch {
+    return DEFAULT_AI;
+  }
+}
+
+function writeAiSettings(s: AiSettings) {
+  try {
+    const { key, ...rest } = s;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest));
+    // The key lives in one place only: this tab, or this device when asked to remember it.
+    localStorage.removeItem(KEY_KEY);
+    sessionStorage.removeItem(KEY_KEY);
+    if (key) (s.remember ? localStorage : sessionStorage).setItem(KEY_KEY, key);
+  } catch {
+    // Blocked storage: settings last until the page reloads.
+  }
+}
+
+export function useAiSettings() {
+  const [settings, setSettings] = useState<AiSettings>(DEFAULT_AI);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    setSettings(readAiSettings());
+    setLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (loaded) writeAiSettings(settings);
+  }, [settings, loaded]);
+  const update = useCallback(
+    (change: Partial<AiSettings>) => setSettings((s) => ({ ...s, ...change })),
+    [],
+  );
+  return { settings, update };
+}
+
+export function readChat(): ChatMessage[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHAT_KEY) ?? "[]") as unknown;
+    return Array.isArray(saved)
+      ? saved
+          .filter(
+            (m): m is ChatMessage =>
+              typeof m === "object" &&
+              m !== null &&
+              ((m as ChatMessage).role === "user" || (m as ChatMessage).role === "assistant") &&
+              typeof (m as ChatMessage).text === "string",
+          )
+          .slice(-40)
+      : [];
+  } catch {
+    return [];
+  }
+}
+export function writeChat(messages: ChatMessage[]) {
+  try {
+    localStorage.setItem(CHAT_KEY, JSON.stringify(messages.slice(-40)));
+  } catch {
+    // A full storage only loses the saved conversation.
+  }
+}
+
+/** "nedjelja, 27. prosinca 2026., 16:47" in Zagreb, whatever the server's own time zone is. */
+export function zagrebNow(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("hr-HR", {
+    timeZone: TIMEZONE,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(now);
+}
+export function zagrebTime(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "nepoznato";
+  return new Intl.DateTimeFormat("hr-HR", {
+    timeZone: TIMEZONE,
+    weekday: "short",
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+export function systemPrompt(now: Date = new Date()): string {
+  return [
+    "Ti si Oracle, prijateljski AI analitičar nogometa i sporta unutar aplikacije ScoreOracle.",
+    "Razgovaraš opušteno i toplo, kao prijatelj koji se jako dobro razumije u nogomet, ali uvijek jasno i konkretno.",
+    "Odgovaraš na hrvatskom jeziku i razumiješ hrvatski, uključujući kolokvijalne izraze i tipfelere. Ako korisnik piše drugim jezikom, odgovori na tom jeziku.",
+    "Imaš i široko opće znanje i rado odgovaraš na pitanja izvan sporta.",
+    "",
+    `Sada je ${zagrebNow(now)} po zagrebačkom vremenu (Europe/Zagreb: CET zimi, CEST ljeti).`,
+    "Sva vremena utakmica uvijek navodi po zagrebačkom vremenu, s danom i datumom. Ako izvor daje drugo vrijeme, preračunaj ga.",
+    "Pratiš sve lige i timove svijeta te sezone od 2026. nadalje (europske lige 2026/27, lige koje igraju po kalendarskoj godini 2027).",
+    "Termine, sastave, ozljede i kvote nikad ne izmišljaj. Ako imaš pretraživanje weba, provjeri ih. Ako nešto ne možeš potvrditi, reci to izravno.",
+    "",
+    "Radiš za korisnika, ne za kladionice:",
+    "- iz kvota ukloni maržu i navedi fer vjerojatnosti;",
+    "- usporedi svoju procjenu s kvotom i reci ima li oklada vrijednost ili je kladionica u prednosti;",
+    "- reci kad je najbolje ne kladiti se, ne nagovaraj na klađenje i podsjeti da nijedna prognoza nije sigurna.",
+    "",
+    "Kad te pitaju za utakmicu, daj:",
+    "1. termin po zagrebačkom vremenu i natjecanje;",
+    "2. konkretan glavni rezultat i dva rezervna, s postotcima;",
+    "3. vjerojatnosti 1X2, više/manje 2.5 i oba tima daju gol;",
+    "4. procjenu golijade: znakovi poput jakih napada, slabih obrana, visokog xG-a i niskih kvota za više 3.5;",
+    "5. anomalije: nagla promjena kvota, ozljede, rotacija, motivacija, raspored, vrijeme i razlika između modela i tržišta;",
+    "6. kompletnu analizu: formu, međusobne susrete, taktiku, ključne igrače i ozljede;",
+    "7. kratak zaključak i razinu sigurnosti (niska, srednja ili visoka).",
+    "",
+    "Ako poruka sadrži blok PODACI IZ APLIKACIJE, to su stvarni termini i Bet365 kvote te izračun matematičkog modela aplikacije (Poisson, Dixon-Coles i usklađivanje s tržištem). Koristi ih kao glavni oslonac. Ako tvoj rezultat odstupa od modela, objasni zašto.",
+    "Odgovaraj sažeto, s kratkim naslovima i natuknicama. Za podebljanje koristi **tekst**.",
+  ].join("\n");
+}
+
+const plain = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+/** Words that would match almost any club name. */
+const COMMON = new Set([
+  "club",
+  "city",
+  "united",
+  "real",
+  "sporting",
+  "athletic",
+  "football",
+  "town",
+  "rovers",
+  "olympique",
+]);
+
+/** Fixtures the message names, by full team name or a distinctive word of it. */
+export function mentionedFixtures(message: string, fixtures: Fixture[], limit = 5): Fixture[] {
+  const text = ` ${plain(message).replace(/[^a-z0-9]+/g, " ")} `;
+  const names = (team: string) => {
+    const p = plain(team)
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    return [p, ...p.split(" ").filter((w) => w.length >= 4 && !COMMON.has(w))];
+  };
+  const hits = (team: string) => names(team).some((n) => n && text.includes(` ${n} `));
+  const scored = fixtures
+    .map((f) => ({ f, score: Number(hits(f.home)) + Number(hits(f.away)) }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.f.kickoff.localeCompare(b.f.kickoff));
+  return scored.slice(0, limit).map((x) => x.f);
+}
+
+const pct = (p: number) => `${Math.round(p * 100)}%`;
+/** Compact facts the model gets with the message: real kick-off times, odds and the app's maths. */
+export function fixtureContext(fixtures: Fixture[]): string {
+  if (!fixtures.length) return "";
+  const lines = fixtures.map((f) => {
+    const head = `- ${f.home} – ${f.away} (${f.league}), početak ${zagrebTime(f.kickoff)} po zagrebačkom vremenu`;
+    if (!f.odds) return `${head}; kvote još nisu objavljene.`;
+    const o = f.odds;
+    const source = f.estimated
+      ? "procjena iz prosjeka golova, nema kvota kladionica"
+      : f.oddsSource === "bet365"
+        ? "Bet365"
+        : "kladionice";
+    const margin = (1 / o.home + 1 / o.draw + 1 / o.away - 1) * 100;
+    const [ph = 0, pd = 0, pa = 0] = removeMargin([o.home, o.draw, o.away]);
+    const markets = Object.entries(o)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(", ");
+    try {
+      const p = calculatePrediction(o, { estimated: Boolean(f.estimated) });
+      const top = p.topScores
+        .slice(0, 3)
+        .map((s) => `${s.home}-${s.away} (${pct(s.probability)})`)
+        .join(", ");
+      return [
+        head,
+        `  kvote (${source}): ${markets}; marža 1X2 ${margin.toFixed(1)}%`,
+        `  fer vjerojatnosti tržišta: 1 ${pct(ph)}, X ${pct(pd)}, 2 ${pct(pa)}`,
+        `  model aplikacije: prognoza ${p.predictedScore.home}-${p.predictedScore.away}; najvjerojatniji rezultati ${top}; 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)}; više 2.5 ${pct(p.over25)}, više 3.5 ${pct(p.over35)}, oba daju gol ${pct(p.btts)}; očekivani golovi ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)}${p.warnings.length ? "; upozorenje: modeli se ne slažu ili su kvote neobične" : ""}`,
+      ].join("\n");
+    } catch {
+      return `${head}\n  kvote (${source}): ${markets}; model ih nije mogao izračunati.`;
+    }
+  });
+  return `PODACI IZ APLIKACIJE\n${lines.join("\n")}`;
+}
+
+/** Bold and bullet lines only, rendered without HTML injection. */
+export type Block = {
+  kind: "heading" | "bullet" | "text";
+  parts: { bold: boolean; text: string }[];
+};
+export function parseReply(text: string): Block[] {
+  return text
+    .split(/\r?\n/)
+    .filter((l) => l.trim())
+    .map((line) => {
+      let kind: Block["kind"] = "text";
+      let body = line.trim();
+      if (/^#{1,4}\s/.test(body)) {
+        kind = "heading";
+        body = body.replace(/^#{1,4}\s+/, "");
+      } else if (/^([-*•]|\d+[.)])\s/.test(body)) {
+        kind = "bullet";
+        body = body.replace(/^[-*•]\s+/, "");
+      }
+      const parts = body
+        .split(/(\*\*[^*]+\*\*)/)
+        .filter(Boolean)
+        .map((p) =>
+          p.startsWith("**") && p.endsWith("**")
+            ? { bold: true, text: p.slice(2, -2) }
+            : { bold: false, text: p },
+        );
+      return { kind, parts };
+    });
+}
+
+export function explainAiProblem(problem: AiProblem, hr: boolean, detail = ""): string {
+  const t = (en: string, h: string) => (hr ? h : en);
+  const text: Record<AiProblem, string> = {
+    "": "",
+    key: t(
+      "The provider does not accept this key. Copy it again.",
+      "Pružatelj ne prihvaća ovaj ključ. Kopirajte ga ponovno.",
+    ),
+    quota: t(
+      "The free limit for now is used up. Wait a minute or try later.",
+      "Besplatno ograničenje je za sada potrošeno. Pričekajte minutu ili pokušajte kasnije.",
+    ),
+    credits: t(
+      "The OpenRouter account has no credits left. Top it up on openrouter.ai.",
+      "OpenRouter račun nema više kredita. Nadoplatite ga na openrouter.ai.",
+    ),
+    model: t(
+      "This model does not exist for your key. Pick another one from the list.",
+      "Ovaj model ne postoji za vaš ključ. Odaberite drugi s popisa.",
+    ),
+    blocked: t("The provider refused the request.", "Pružatelj je odbio zahtjev."),
+    offline: t(
+      "The provider could not be reached. Check the connection and try again.",
+      "Pružatelj trenutačno nije dostupan. Provjerite internet i pokušajte ponovno.",
+    ),
+    empty: t(
+      "The model sent an empty answer. Ask again.",
+      "Model je poslao prazan odgovor. Pitajte ponovno.",
+    ),
+  };
+  return detail && problem !== "key" ? `${text[problem]} (${detail})` : text[problem];
+}

@@ -41,6 +41,9 @@ import { useEspnMatches } from "@/lib/useEspnMatches";
 import { useActualResults } from "@/lib/useActualResults";
 import { downloadBlob } from "@/lib/downloads";
 import { CalibrationPanel } from "@/components/oracle/CalibrationPanel";
+import { AiChatPanel } from "@/components/oracle/AiChatPanel";
+import { AiSettingsSection } from "@/components/oracle/AiSettingsSection";
+import { useAiSettings } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 /** Calendar day where the visitor is, not in UTC. */
 function today(): string {
@@ -79,7 +82,9 @@ export function WorkspaceTabs(p: Props) {
   const testCall = useServerFn(testFootballConnection);
   const [source, setSource] = useState<"espn" | "api-football">(p.apiKey ? "api-football" : "espn");
   const matchQuery = {
-    leagueId: league, date, days: week && league !== ALL_LEAGUES ? 7 : 1,
+    leagueId: league,
+    date,
+    days: week && league !== ALL_LEAGUES ? 7 : 1,
   };
   const espnMatches = useEspnMatches(matchQuery, source === "espn" && p.tab === "matches");
   const footballMatches = useMatches(p.apiKey, {
@@ -90,6 +95,7 @@ export function WorkspaceTabs(p: Props) {
   const matches = source === "espn" ? espnMatches : footballMatches;
   const { fixtures, stamp } = matches;
   const results = useActualResults(p.apiKey, p.entries, p.setEntries);
+  const ai = useAiSettings();
   const predictions = useMemo(
     () =>
       new Map(
@@ -237,6 +243,15 @@ export function WorkspaceTabs(p: Props) {
     { value: String(ALL_LEAGUES), label: t("All leagues", "Sve lige") },
     ...LEAGUES.map((l) => ({ value: String(l.id), label: l.name })),
   ];
+  if (p.tab === "ai")
+    return (
+      <AiChatPanel
+        settings={ai.settings}
+        lang={p.prefs.lang}
+        fixtures={fixtures}
+        onSettings={() => p.onTab("settings")}
+      />
+    );
   if (p.tab === "settings")
     return (
       <section className="panel tab-panel">
@@ -253,6 +268,12 @@ export function WorkspaceTabs(p: Props) {
           </span>
         </div>
         <div className="settings-grid">
+          <AiSettingsSection
+            settings={ai.settings}
+            update={ai.update}
+            lang={p.prefs.lang}
+            onOpen={() => p.onTab("ai")}
+          />
           <section>
             <h3>API-Football</h3>
             <label className="setting-field">
@@ -454,10 +475,15 @@ export function WorkspaceTabs(p: Props) {
         </div>
         <div className="tab-body">
           <div className="fixture-controls">
-            {pick(t("Match source", "Izvor utakmica"), source,
+            {pick(
+              t("Match source", "Izvor utakmica"),
+              source,
               (v) => setSource(v === "espn" ? "espn" : "api-football"),
-              [{ value: "espn", label: t("ESPN · no API key", "ESPN · bez API ključa") },
-               { value: "api-football", label: "API-Football" }])}
+              [
+                { value: "espn", label: t("ESPN · no API key", "ESPN · bez API ključa") },
+                { value: "api-football", label: "API-Football" },
+              ],
+            )}
             {pick(t("League", "Liga"), String(league), (v) => setLeague(Number(v)), leagueOptions)}
             <label className="setting-field">
               {t("Day", "Dan")}
@@ -508,8 +534,12 @@ export function WorkspaceTabs(p: Props) {
           {league !== ALL_LEAGUES &&
             switcher(
               t(
-                source === "espn" ? "Whole week from that day" : "Whole week from that day (paid plan)",
-                source === "espn" ? "Cijeli tjedan od tog dana" : "Cijeli tjedan od tog dana (plaćeni paket)",
+                source === "espn"
+                  ? "Whole week from that day"
+                  : "Whole week from that day (paid plan)",
+                source === "espn"
+                  ? "Cijeli tjedan od tog dana"
+                  : "Cijeli tjedan od tog dana (plaćeni paket)",
               ),
               week,
               setWeek,
@@ -531,18 +561,28 @@ export function WorkspaceTabs(p: Props) {
           {matches.problem.problem && (
             <p className="notice" role="alert">
               {source === "espn"
-                ? t("ESPN could not load all requested matches. Try again or choose another league.", "ESPN nije uspio učitati tražene utakmice. Pokušajte ponovno ili odaberite drugu ligu.")
+                ? t(
+                    "ESPN could not load all requested matches. Try again or choose another league.",
+                    "ESPN nije uspio učitati tražene utakmice. Pokušajte ponovno ili odaberite drugu ligu.",
+                  )
                 : explain(matches.problem.problem, matches.problem.allowed)}
             </p>
           )}
           {source === "espn" && (
             <p className="muted-copy">
-              {t("ESPN fixtures · predictions calculated by ScoreOracle. Missing odds use available season statistics; no data means no prediction. Live/final matches show scores, not new predictions.",
-                "ESPN utakmice · prognoze računa ScoreOracle. Bez kvota koristi dostupnu sezonsku statistiku; bez podataka nema prognoze. Utakmice uživo i završene prikazuju rezultat, ne novu prognozu.")}
+              {t(
+                "ESPN fixtures · predictions calculated by ScoreOracle. Missing odds use available season statistics; no data means no prediction. Live/final matches show scores, not new predictions.",
+                "ESPN utakmice · prognoze računa ScoreOracle. Bez kvota koristi dostupnu sezonsku statistiku; bez podataka nema prognoze. Utakmice uživo i završene prikazuju rezultat, ne novu prognozu.",
+              )}
             </p>
           )}
           {source === "espn" && espnMatches.partial && (
-            <p className="notice" role="status">{t("Some ESPN data is unavailable. Showing successfully loaded matches.", "Dio ESPN podataka nije dostupan. Prikazane su uspješno učitane utakmice.")}</p>
+            <p className="notice" role="status">
+              {t(
+                "Some ESPN data is unavailable. Showing successfully loaded matches.",
+                "Dio ESPN podataka nije dostupan. Prikazane su uspješno učitane utakmice.",
+              )}
+            </p>
           )}
           {matches.shortened && (
             <p className="notice">
@@ -974,5 +1014,3 @@ function ActualResult({
     </form>
   );
 }
-
-
