@@ -42,6 +42,7 @@ import { useActualResults } from "@/lib/useActualResults";
 import { downloadBlob } from "@/lib/downloads";
 import { CalibrationPanel } from "@/components/oracle/CalibrationPanel";
 import { AiChatPanel } from "@/components/oracle/AiChatPanel";
+import { BookmakerTable } from "@/components/oracle/BookmakerTable";
 import { AiSettingsSection } from "@/components/oracle/AiSettingsSection";
 import { useAiSettings } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
@@ -713,6 +714,14 @@ export function WorkspaceTabs(p: Props) {
                                 .filter(Boolean)
                                 .join(" · ")}
                         </p>
+                        {f.books && f.books.length > 0 && !f.estimated && (
+                          <BookmakerTable
+                            books={f.books}
+                            base={f.odds}
+                            lang={p.prefs.lang}
+                            onUse={(odds) => p.onFixture({ ...f, odds, estimated: false })}
+                          />
+                        )}
                       </>
                     ) : (
                       <p>

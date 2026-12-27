@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { MAX_HISTORY, MAX_MESSAGE } from "./aiAssistant";
 import { askAi, testAi } from "./aiAssistant.server";
+import { testSearchKey } from "./webSearch.server";
 
 // Like API-Football, these hold no secret and store nothing: each call only forwards the
 // visitor's own Gemini, OpenRouter or Groq key, so the app's own AI credits are never used.
@@ -27,6 +28,7 @@ export const askAiAssistant = createServerFn({ method: "POST" })
       model,
       web: z.boolean(),
       groqKey: key.optional(),
+      searchKey: key.optional(),
       messages: z
         .array(
           z.object({
@@ -43,3 +45,7 @@ export const askAiAssistant = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => askAi(data));
+
+export const testWebSearch = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ key }))
+  .handler(async ({ data }) => testSearchKey(data.key));

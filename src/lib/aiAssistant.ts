@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { calculatePrediction, removeMargin } from "./calculationEngine";
 import type { Fixture } from "./appData";
+import { bestOdds, bookLine } from "./bookmakers";
 
 export type AiProvider = "gemini" | "openrouter" | "groq";
 export type AiSettings = {
@@ -15,6 +16,8 @@ export type AiSettings = {
   active: boolean;
   /** A free Groq key the chat switches to when OpenRouter's free limit is used up. */
   groqKey: string;
+  /** A free Tavily key (tvly-…) that lets every provider search the internet. */
+  searchKey: string;
 };
 export type ChatMessage = {
   role: "user" | "assistant";
@@ -50,11 +53,14 @@ export const DEFAULT_AI: AiSettings = {
   remember: false,
   active: false,
   groqKey: "",
+  searchKey: "",
 };
+export const SEARCH_KEY_PAGE = "https://app.tavily.com/home";
 export const TIMEZONE = "Europe/Zagreb";
 const SETTINGS_KEY = "scoreoracle-ai-settings";
 const KEY_KEY = "scoreoracle-ai-key";
 const GROQ_KEY = "scoreoracle-ai-groq-key";
+const SEARCH_KEY = "scoreoracle-ai-search-key";
 const CHAT_KEY = "scoreoracle-ai-chat";
 export const MAX_HISTORY = 20;
 export const MAX_MESSAGE = 4000;
@@ -68,6 +74,7 @@ export function readAiSettings(): AiSettings {
     const store = remember ? localStorage : sessionStorage;
     const key = store.getItem(KEY_KEY) ?? "";
     const groqKey = store.getItem(GROQ_KEY) ?? "";
+    const searchKey = store.getItem(SEARCH_KEY) ?? "";
     return {
       provider,
       key,
@@ -77,6 +84,7 @@ export function readAiSettings(): AiSettings {
       remember,
       active: saved.active === true && Boolean(key),
       groqKey,
+      searchKey,
     };
   } catch {
     return DEFAULT_AI;
@@ -85,12 +93,13 @@ export function readAiSettings(): AiSettings {
 
 function writeAiSettings(s: AiSettings) {
   try {
-    const { key, groqKey, ...rest } = s;
+    const { key, groqKey, searchKey, ...rest } = s;
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest));
     // Keys live in one place only: this tab, or this device when asked to remember them.
     for (const [name, value] of [
       [KEY_KEY, key],
       [GROQ_KEY, groqKey],
+      [SEARCH_KEY, searchKey],
     ] as const) {
       localStorage.removeItem(name);
       sessionStorage.removeItem(name);
@@ -180,7 +189,8 @@ export function systemPrompt(now: Date = new Date()): string {
     `Sada je ${zagrebNow(now)} po zagrebačkom vremenu (Europe/Zagreb: CET zimi, CEST ljeti).`,
     "Sva vremena utakmica uvijek navodi po zagrebačkom vremenu, s danom i datumom. Ako izvor daje drugo vrijeme, preračunaj ga.",
     "Pratiš sve lige i timove svijeta te sezone od 2026. nadalje (europske lige 2026/27, lige koje igraju po kalendarskoj godini 2027).",
-    "Termine, sastave, ozljede i kvote nikad ne izmišljaj. Ako imaš pretraživanje weba, provjeri ih. Ako nešto ne možeš potvrditi, reci to izravno.",
+    "Imaš pristup internetu: aplikacija za tebe pretražuje web, a rezultate dobivaš u bloku REZULTATI S INTERNETA ili kroz ugrađenu pretragu. Nikad ne reci da nemaš pristup internetu ili pretraživanju u stvarnom vremenu. Ako pretraga nije našla podatak, reci što točno nisi našao.",
+    "Termine, sastave, ozljede i kvote nikad ne izmišljaj. Provjeri ih u podacima aplikacije ili na internetu i navedi izvor. Ako nešto ne možeš potvrditi, reci to izravno.",
     "",
     "Radiš za korisnika, ne za kladionice:",
     "- iz kvota ukloni maržu i navedi fer vjerojatnosti;",
@@ -196,7 +206,8 @@ export function systemPrompt(now: Date = new Date()): string {
     "6. kompletnu analizu: formu, međusobne susrete, taktiku, ključne igrače i ozljede;",
     "7. kratak zaključak i razinu sigurnosti (niska, srednja ili visoka).",
     "",
-    "Ako poruka sadrži blok PODACI IZ APLIKACIJE, to su stvarni termini i Bet365 kvote te izračun matematičkog modela aplikacije (Poisson, Dixon-Coles i usklađivanje s tržištem). Koristi ih kao glavni oslonac. Ako tvoj rezultat odstupa od modela, objasni zašto.",
+    "Ako poruka sadrži blok PODACI IZ APLIKACIJE, to su stvarni termini, kvote kladionica (Bet365, 888Sport, Betfair i druge, po kladionici i najbolja kvota) te izračun matematičkog modela aplikacije (Poisson, Dixon-Coles i usklađivanje s tržištem). Koristi ih kao glavni oslonac. Ako tvoj rezultat odstupa od modela, objasni zašto.",
+    "Kad imaš kvote (iz aplikacije ili s interneta), ne traži ih od korisnika: sam izračunaj fer vjerojatnost bez marže i EV = vjerojatnost × kvota − 1 za svaku kladionicu i reci gdje je najbolja kvota. Od korisnika traži kvote samo ako ih nema ni u aplikaciji ni na internetu.",
     "Odgovaraj sažeto, s kratkim naslovima i natuknicama. Za podebljanje koristi **tekst**.",
   ].join("\n");
 }
@@ -263,9 +274,17 @@ export function fixtureContext(fixtures: Fixture[]): string {
         .slice(0, 3)
         .map((s) => `${s.home}-${s.away} (${pct(s.probability)})`)
         .join(", ");
+      const books = (f.books ?? []).slice(0, 8);
+      const best = books.length > 1 ? bestOdds(books) : null;
       return [
         head,
         `  kvote (${source}): ${markets}; marža 1X2 ${margin.toFixed(1)}%`,
+        ...(books.length
+          ? [
+              `  kvote po kladionicama: ${books.map((b) => `${b.name}: ${bookLine(b.odds)}`).join(" | ")}`,
+            ]
+          : []),
+        ...(best && best.line ? [`  najbolje kvote: ${best.line}`] : []),
         `  fer vjerojatnosti tržišta: 1 ${pct(ph)}, X ${pct(pd)}, 2 ${pct(pa)}`,
         `  model aplikacije: prognoza ${p.predictedScore.home}-${p.predictedScore.away}; najvjerojatniji rezultati ${top}; 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)}; više 2.5 ${pct(p.over25)}, više 3.5 ${pct(p.over35)}, oba daju gol ${pct(p.btts)}; očekivani golovi ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)}${p.warnings.length ? "; upozorenje: modeli se ne slažu ili su kvote neobične" : ""}`,
       ].join("\n");

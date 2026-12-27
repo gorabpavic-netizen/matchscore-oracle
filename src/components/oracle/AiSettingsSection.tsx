@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Bot, Check, Power } from "lucide-react";
-import { testAiConnection } from "@/lib/aiAssistant.functions";
+import { testAiConnection, testWebSearch } from "@/lib/aiAssistant.functions";
 import {
   DEFAULT_MODELS,
   KEY_PAGES,
   PROVIDER_NAMES,
+  SEARCH_KEY_PAGE,
   explainAiProblem,
   keyMismatch,
   type AiProvider,
@@ -28,6 +29,30 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
   const [models, setModels] = useState<string[]>([]);
   const [groqStatus, setGroqStatus] = useState("");
   const [groqBusy, setGroqBusy] = useState(false);
+  const searchCall = useServerFn(testWebSearch);
+  const [searchStatus, setSearchStatus] = useState("");
+  const [searchBusy, setSearchBusy] = useState(false);
+  const testSearch = async () => {
+    setSearchBusy(true);
+    setSearchStatus("");
+    try {
+      const r = await searchCall({ data: { key: settings.searchKey } });
+      setSearchStatus(
+        r.ok
+          ? t("Internet search works", "Pretraživanje interneta radi")
+          : r.problem === "key"
+            ? t("Tavily does not accept this key.", "Tavily ne prihvaća ovaj ključ.")
+            : t(
+                "Tavily's free monthly searches are used up or it is unreachable; the free search without a key is used.",
+                "Tavilyjeve besplatne mjesečne pretrage su potrošene ili nije dostupan; koristi se besplatna pretraga bez ključa.",
+              ),
+      );
+    } catch {
+      setSearchStatus(explainAiProblem("offline", hr));
+    } finally {
+      setSearchBusy(false);
+    }
+  };
 
   const testGroq = async () => {
     const wrong = keyMismatch("groq", settings.groqKey, hr);
@@ -204,21 +229,66 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
           ))}
         </datalist>
       </label>
-      {settings.provider !== "groq" && (
-        <label className="setting-switch">
-          <span>
+      <label className="setting-switch">
+        <span>
+          {t(
+            "Internet access (times, line-ups, news, odds)",
+            "Pristup internetu (termini, sastavi, vijesti, kvote)",
+          )}
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={settings.web}
+          onChange={(e) => update({ web: e.target.checked })}
+        />
+      </label>
+      {settings.web && (
+        <div className="space-y-2">
+          <label className="setting-field">
             {t(
-              "Search the web (times, line-ups, news)",
-              "Pretraži web (termini, sastavi, vijesti)",
+              "Tavily key for better internet search (optional, free)",
+              "Tavily ključ za bolje pretraživanje interneta (nije obavezno, besplatno)",
             )}
-          </span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={settings.web}
-            onChange={(e) => update({ web: e.target.checked })}
-          />
-        </label>
+            <input
+              type="password"
+              autoComplete="off"
+              value={settings.searchKey}
+              onChange={(e) => {
+                update({ searchKey: e.target.value.trim() });
+                setSearchStatus("");
+              }}
+              placeholder={t("Paste your Tavily key (tvly-…)", "Zalijepite Tavily ključ (tvly-…)")}
+            />
+          </label>
+          <p className="muted-copy">
+            {t(
+              "Without it the chat searches DuckDuckGo, which sometimes blocks requests. 1,000 free searches a month, no card: ",
+              "Bez njega chat pretražuje DuckDuckGo, koji ponekad blokira upite. 1.000 besplatnih pretraga mjesečno, bez kartice: ",
+            )}
+            <a
+              className="text-primary underline"
+              href={SEARCH_KEY_PAGE}
+              target="_blank"
+              rel="noreferrer"
+            >
+              app.tavily.com
+            </a>
+          </p>
+          {settings.searchKey && (
+            <button
+              className="subtle-button"
+              disabled={searchBusy}
+              onClick={() => void testSearch()}
+            >
+              <Check size={15} />
+              {searchBusy
+                ? t("Testing…", "Testiram…")
+                : t("Test internet search", "Testiraj pretraživanje")}
+            </button>
+          )}
+          {searchStatus && <p role="status">{searchStatus}</p>}
+        </div>
       )}
       <label className="setting-switch">
         <span>{t("Remember the keys on this device", "Zapamti ključeve na ovom uređaju")}</span>

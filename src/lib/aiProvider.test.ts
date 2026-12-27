@@ -33,11 +33,17 @@ describe("AI provider", () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain("generativelanguage.googleapis.com");
   });
 
-  it("OpenRouter without credits retries without paid web search", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(json(402, { error: { message: "Insufficient credits." } }))
-      .mockResolvedValueOnce(json(200, { choices: [{ message: { content: "1-1" } }] }));
+  it("OpenRouter without credits searches the internet itself instead of the paid plugin", async () => {
+    const ddg =
+      '<div class="result results_links"><a rel="nofollow" class="result__a" href="https://example.com/m">Dinamo – Hajduk kvote</a><a class="result__snippet" href="x">GG 1.95, NG 1.80</a></div>';
+    let chats = 0;
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes("duckduckgo")) return new Response(ddg, { status: 200 });
+      chats++;
+      return chats === 1
+        ? json(402, { error: { message: "Insufficient credits." } })
+        : json(200, { choices: [{ message: { content: "1-1" } }] });
+    });
     vi.stubGlobal("fetch", fetchMock);
     const r = await askAi({
       provider: "openrouter",
@@ -47,8 +53,56 @@ describe("AI provider", () => {
       messages: msg,
     });
     expect(r.text).toBe("1-1");
-    const second = JSON.parse(String((fetchMock.mock.calls[1]![1] as RequestInit).body));
-    expect(second.plugins).toBeUndefined();
+    expect(r.sources[0]?.url).toBe("https://example.com/m");
+    const last = fetchMock.mock.calls.at(-1)!;
+    const body = JSON.parse(String((last[1] as RequestInit).body));
+    expect(body.plugins).toBeUndefined();
+    expect(body.messages.at(-1).content).toContain("REZULTATI S INTERNETA");
+    expect(body.messages.at(-1).content).toContain("GG 1.95");
+  });
+
+  it("with a Tavily key every provider gets search results, without Groq browsing", async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes("tavily")
+        ? json(200, { results: [{ title: "Odds", url: "https://o.com", content: "BTTS 2.10" }] })
+        : json(200, { choices: [{ message: { content: "ok" } }] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await askAi({
+      provider: "groq",
+      key: "k",
+      model: "openai/gpt-oss-120b",
+      web: true,
+      searchKey: "tvly-abcdefghijklmnopqrstuvwxyz",
+      messages: msg,
+    });
+    expect(r.text).toBe("ok");
+    const chat = fetchMock.mock.calls.find((c) => String(c[0]).includes("groq"))!;
+    const body = JSON.parse(String((chat[1] as RequestInit).body));
+    expect(body.tools).toBeUndefined();
+    expect(body.messages.at(-1).content).toContain("BTTS 2.10");
+  });
+
+  it("Groq GPT-OSS browses the web itself and falls back to the app's search", async () => {
+    let groqCalls = 0;
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes("duckduckgo")) return new Response("<html></html>", { status: 200 });
+      groqCalls++;
+      return groqCalls === 1
+        ? json(400, { error: { message: "browser_search not available" } })
+        : json(200, { choices: [{ message: { content: "2-0" } }] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await askAi({
+      provider: "groq",
+      key: "k",
+      model: "openai/gpt-oss-120b",
+      web: true,
+      messages: msg,
+    });
+    expect(r.text).toBe("2-0");
+    const first = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
+    expect(first.tools).toEqual([{ type: "browser_search" }]);
   });
 
   it("offers only free models to an account that never bought credits", async () => {

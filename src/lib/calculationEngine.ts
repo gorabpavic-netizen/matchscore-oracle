@@ -14,6 +14,8 @@ export type Odds = {
   homeScores?: number;
   awayScores?: number;
 };
+/** One bookmaker's prices for one match. */
+export type BookOdds = { name: string; odds: Partial<Odds> };
 export type AdvancedStats = {
   homeXg?: number;
   awayXg?: number;

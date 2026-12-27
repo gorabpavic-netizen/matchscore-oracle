@@ -129,6 +129,7 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
           ...(settings.provider === "openrouter" && settings.groqKey
             ? { groqKey: settings.groqKey }
             : {}),
+          ...(settings.web && settings.searchKey ? { searchKey: settings.searchKey } : {}),
         },
       });
       if (r.problem) {

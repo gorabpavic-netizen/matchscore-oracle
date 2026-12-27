@@ -3,6 +3,7 @@ import {
   readEstimate,
   readFailure,
   readFixtures,
+  readBookOdds,
   readOdds,
   readPages,
   readResults,
@@ -11,7 +12,7 @@ import {
   type Quota,
 } from "./footballData";
 import type { Fixture } from "./appData";
-import type { Odds } from "./calculationEngine";
+import type { BookOdds, Odds } from "./calculationEngine";
 
 const NO_FAILURE: Failure = { problem: "", allowed: "" };
 type Answer = { body: unknown; failure: Failure | null; quota: Quota };
@@ -120,6 +121,7 @@ export async function findLeagueOdds(input: {
   timezone: string;
 }) {
   const odds: Record<string, Odds> = {};
+  const books: Record<string, BookOdds[]> = {};
   let answer: Answer | null = null;
   for (let page = 1; page <= MAX_ODDS_PAGES; page++) {
     answer = await ask(
@@ -134,12 +136,14 @@ export async function findLeagueOdds(input: {
     );
     if (answer.failure) break;
     Object.assign(odds, readOdds(answer.body));
+    Object.assign(books, readBookOdds(answer.body));
     if (page >= readPages(answer.body)) break;
     // Stop paging early instead of hitting a 429 on the very next request.
     if (quotaFailure(answer.quota, 2)) break;
   }
   return {
     odds,
+    books,
     ...(answer?.failure ?? NO_FAILURE),
     quota: answer?.quota ?? { dayLeft: null, minuteLeft: null },
   };
@@ -148,9 +152,11 @@ export async function findLeagueOdds(input: {
 export async function findMatchOdds(apiKey: string, fixtureId: number) {
   const market = await ask("odds", { fixture: String(fixtureId) }, apiKey);
   const odds = market.failure ? null : (readOdds(market.body)[String(fixtureId)] ?? null);
+  const books = market.failure ? [] : (readBookOdds(market.body)[String(fixtureId)] ?? []);
   if (odds || (market.failure && market.failure.problem !== "plan"))
     return {
       odds,
+      books,
       estimated: false,
       ...(market.failure ?? NO_FAILURE),
       quota: market.quota,
@@ -160,6 +166,7 @@ export async function findMatchOdds(apiKey: string, fixtureId: number) {
   if (limit)
     return {
       odds: null,
+      books: [] as BookOdds[],
       estimated: false,
       ...limit,
       quota: market.quota,
@@ -167,6 +174,7 @@ export async function findMatchOdds(apiKey: string, fixtureId: number) {
   const form = await ask("predictions", { fixture: String(fixtureId) }, apiKey);
   return {
     odds: form.failure ? null : readEstimate(form.body),
+    books: [] as BookOdds[],
     estimated: true,
     ...(form.failure ?? NO_FAILURE),
     quota: form.quota,

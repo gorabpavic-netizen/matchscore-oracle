@@ -5,6 +5,7 @@ import {
   type AiProvider,
   type Source,
 } from "./aiAssistant";
+import { resultsBlock, searchQuery, webSearch, type WebFound } from "./webSearch.server";
 export type { AiProblem };
 
 export type AiTurn = { role: "user" | "assistant"; text: string };
@@ -171,26 +172,56 @@ export async function askAi(input: {
   messages: AiTurn[];
   /** A Groq key to answer with when OpenRouter's free models are all used up. */
   groqKey?: string | undefined;
+  /** A free Tavily key for internet search; without it DuckDuckGo is used. */
+  searchKey?: string | undefined;
 }): Promise<AiReply> {
   const system = systemPrompt();
-  if (input.provider === "gemini") {
-    const r = await send(
-      `${GEMINI}/models/${encodeURIComponent(input.model)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "x-goog-api-key": input.key, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: input.messages.map((m) => ({
-            role: m.role === "assistant" ? "model" : "user",
-            parts: [{ text: m.text }],
-          })),
-          ...(input.web ? { tools: [{ google_search: {} }] } : {}),
-          generationConfig: { temperature: 0.5 },
-        }),
-      },
-      110000,
+  // One internet search per question, done only when a provider has no search of its own.
+  const lastUser = [...input.messages].reverse().find((m) => m.role === "user")?.text ?? "";
+  const query = searchQuery(lastUser);
+  let found: Promise<WebFound> | null = null;
+  const search = () => (found ??= webSearch(query, input.searchKey));
+  /** The conversation with the search results added to the last question. */
+  const searched = async (): Promise<{ turns: AiTurn[]; sources: Source[] }> => {
+    const f = await search();
+    const block = resultsBlock(f, query);
+    const turns = input.messages.map((m, i, all) =>
+      i === all.length - 1 && m.role === "user" ? { ...m, text: `${m.text}\n\n${block}` } : m,
     );
+    return { turns, sources: f.results.map(({ title, url }) => ({ title, url })) };
+  };
+  if (input.provider === "gemini") {
+    const gemini = (turns: AiTurn[], grounded: boolean) =>
+      send(
+        `${GEMINI}/models/${encodeURIComponent(input.model)}:generateContent`,
+        {
+          method: "POST",
+          headers: { "x-goog-api-key": input.key, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: turns.map((m) => ({
+              role: m.role === "assistant" ? "model" : "user",
+              parts: [{ text: m.text }],
+            })),
+            ...(grounded ? { tools: [{ google_search: {} }] } : {}),
+            generationConfig: { temperature: 0.5 },
+          }),
+        },
+        110000,
+      );
+    let extra: Source[] = [];
+    let r = await gemini(input.messages, input.web && !input.searchKey);
+    const keyRefused =
+      r && !r.response.ok && problemOf(r.response.status, r.body).problem === "key";
+    // With a search key, or when Google Search grounding is over its free limit: search for it.
+    if (input.web && !keyRefused && (input.searchKey || !r || !r.response.ok)) {
+      const s = await searched();
+      const again = await gemini(s.turns, false);
+      if (again) {
+        r = again;
+        extra = s.sources;
+      }
+    }
     if (!r) return FAILED("offline");
     if (!r.response.ok) {
       const p = problemOf(r.response.status, r.body);
@@ -211,9 +242,12 @@ export async function askAi(input: {
       .join("")
       .trim();
     if (!text) return FAILED(c?.finishReason === "SAFETY" ? "blocked" : "empty");
-    const sources = (c?.groundingMetadata?.groundingChunks ?? []).flatMap((g) =>
-      g.web?.uri ? [{ title: g.web.title ?? g.web.uri, url: g.web.uri }] : [],
-    );
+    const sources = [
+      ...(c?.groundingMetadata?.groundingChunks ?? []).flatMap((g) =>
+        g.web?.uri ? [{ title: g.web.title ?? g.web.uri, url: g.web.uri }] : [],
+      ),
+      ...extra,
+    ];
     return {
       text,
       sources: sources.slice(0, 8),
@@ -223,40 +257,68 @@ export async function askAi(input: {
       via: "",
     };
   }
-  const messages = [
+  const toMessages = (turns: AiTurn[]) => [
     { role: "system", content: system },
-    ...input.messages.map((m) => ({ role: m.role, content: m.text })),
+    ...turns.map((m) => ({ role: m.role, content: m.text })),
   ];
+  const plainMessages = toMessages(input.messages);
+  /** Search results added when web search is on; OpenAI-style messages. */
+  const webMessages = async () => {
+    const s = await searched();
+    return { messages: toMessages(s.turns), sources: s.sources };
+  };
   const groq = async (key: string, model: string) => {
-    const ask = (m: string) =>
+    let messages = plainMessages;
+    let sources: Source[] = [];
+    // GPT-OSS models on Groq can browse the web themselves; others get the app's search results.
+    const browse = input.web && !input.searchKey && /gpt-oss/i.test(model);
+    if (input.web && !browse) ({ messages, sources } = await webMessages());
+    const ask = (m: string, tools: boolean) =>
       send(
         `${GROQ}/chat/completions`,
         {
           method: "POST",
           headers: bearer(key),
-          body: JSON.stringify({ model: m, messages, temperature: 0.5 }),
+          body: JSON.stringify({
+            model: m,
+            messages,
+            temperature: 0.5,
+            ...(tools ? { tools: [{ type: "browser_search" }], tool_choice: "auto" } : {}),
+          }),
         },
-        60000,
+        90000,
       );
-    let g = await ask(model);
+    let g = await ask(model, browse);
+    // Browsing refused or not allowed on this plan: answer with the app's own search results.
+    if (browse && g && !g.response.ok && g.response.status !== 401) {
+      ({ messages, sources } = await webMessages());
+      g = await ask(model, false);
+    }
     // The model was retired or is busy: try Groq's other chat models.
     if (
       g &&
       (g.response.status === 404 || g.response.status === 400 || RETRY.has(g.response.status))
     ) {
+      if (input.web && !sources.length && messages === plainMessages)
+        ({ messages, sources } = await webMessages());
       const others = (await groqModels(key)).models.filter((m) => m !== model).slice(0, 2);
       for (const m of others) {
-        const again = await ask(m);
+        const again = await ask(m, false);
         if (again) g = again;
-        if (g.response.ok) return { r: g, model: m };
+        if (g.response.ok) return { r: g, model: m, sources };
       }
     }
-    return { r: g, model };
+    return { r: g, model, sources };
   };
   if (input.provider === "groq") {
     const g = await groq(input.key, input.model);
-    return readChoice(g.r, g.model === input.model ? "" : `Groq · ${g.model}`);
+    return readChoice(g.r, g.model === input.model ? "" : `Groq · ${g.model}`, g.sources);
   }
+  let messages = plainMessages;
+  let webSources: Source[] = [];
+  // With a search key the app searches itself; OpenRouter's own web plugin costs credits.
+  const usePlugin = input.web && !input.searchKey;
+  if (input.web && !usePlugin) ({ messages, sources: webSources } = await webMessages());
   const chat = (web: boolean, model = input.model, timeoutMs = 110000) =>
     send(
       `${OPENROUTER}/chat/completions`,
@@ -273,9 +335,11 @@ export async function askAi(input: {
       timeoutMs,
     );
   let used = input.model;
-  let r = await chat(input.web);
-  // OpenRouter's web search is paid even with a free model: without credits, answer without it.
-  if (r && r.response.status === 402 && input.web) r = await chat(false);
+  let r = await chat(usePlugin);
+  // OpenRouter's web search is paid even with a free model: without credits, search for it.
+  const pluginFailed = usePlugin && (!r || !r.response.ok);
+  if (pluginFailed) ({ messages, sources: webSources } = await webMessages());
+  if (r && r.response.status === 402 && usePlugin) r = await chat(false);
   // No credits, the free limit of this model used up, or its provider busy: try other free
   // models, first OpenRouter's free router, then the newest free models one by one.
   if (!r || RETRY.has(r.response.status)) {
@@ -300,14 +364,14 @@ export async function askAi(input: {
   // OpenRouter's free limit is used up for today: answer with the visitor's free Groq key.
   if ((!r || RETRY.has(r.response.status)) && input.groqKey) {
     const g = await groq(input.groqKey, DEFAULT_MODELS.groq);
-    if (g.r?.response.ok) return readChoice(g.r, `Groq · ${g.model}`);
+    if (g.r?.response.ok) return readChoice(g.r, `Groq · ${g.model}`, g.sources);
   }
-  return readChoice(r, used === input.model ? "" : used);
+  return readChoice(r, used === input.model ? "" : used, webSources);
 }
 
 type Sent = Awaited<ReturnType<typeof send>>;
 /** Reads an OpenAI-style answer, as OpenRouter and Groq send it. */
-function readChoice(r: Sent, via: string): AiReply {
+function readChoice(r: Sent, via: string, extra: Source[] = []): AiReply {
   if (!r) return FAILED("offline");
   if (!r.response.ok) {
     const p = problemOf(r.response.status, r.body);
@@ -316,16 +380,29 @@ function readChoice(r: Sent, via: string): AiReply {
   type Choice = {
     message?: {
       content?: string | null;
+      executed_tools?: {
+        search_results?: { results?: { title?: string; url?: string }[] };
+      }[];
       annotations?: { type?: string; url_citation?: { url?: string; title?: string } }[];
     };
   };
   const choice = (r.body as { choices?: Choice[] })?.choices?.[0];
   const text = (choice?.message?.content ?? "").trim();
   if (!text) return FAILED("empty");
-  const sources = (choice?.message?.annotations ?? []).flatMap((a) =>
-    a.url_citation?.url
-      ? [{ title: a.url_citation.title ?? a.url_citation.url, url: a.url_citation.url }]
-      : [],
+  const browsed = (choice?.message?.executed_tools ?? []).flatMap((t) =>
+    (t.search_results?.results ?? []).flatMap((x) =>
+      x.url ? [{ title: x.title ?? x.url, url: x.url }] : [],
+    ),
   );
+  const seen = new Set<string>();
+  const sources = [
+    ...(choice?.message?.annotations ?? []).flatMap((a) =>
+      a.url_citation?.url
+        ? [{ title: a.url_citation.title ?? a.url_citation.url, url: a.url_citation.url }]
+        : [],
+    ),
+    ...browsed,
+    ...extra,
+  ].filter((x) => !seen.has(x.url) && seen.add(x.url));
   return { text, sources: sources.slice(0, 8), searchWidget: "", problem: "", detail: "", via };
 }

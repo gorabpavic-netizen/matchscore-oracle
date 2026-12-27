@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   calculatePrediction,
+  type BookOdds,
   type Odds,
   type ModelOptions,
   type Prediction,
@@ -46,6 +47,8 @@ export type Fixture = {
   /** Already looked up; nobody has prices or statistics for it. */
   checked?: boolean | undefined;
   actual?: string | undefined;
+  /** Every bookmaker's prices (Bet365, 888Sport, Betfair…) from API-Football. */
+  books?: BookOdds[] | undefined;
 };
 export const LEAGUES = [
   { id: 39, name: "Premier League" },

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LEAGUES, type Fixture } from "./appData";
-import { oddsFromAverages, type Odds } from "./calculationEngine";
+import { oddsFromAverages, type BookOdds, type Odds } from "./calculationEngine";
 
 /** Why API-Football refused, in terms the screens can explain. Empty means it worked. */
 export type FootballProblem = "" | "key" | "plan" | "daily" | "rate" | "suspended" | "offline";
@@ -224,6 +224,35 @@ export function readOddsWithSource(body: unknown): Record<string, OddsWithSource
   return result;
 }
 
+const MAX_BOOKS = 12;
+/** Each bookmaker's own prices per match, Bet365 first, then by name. */
+export function readBookOdds(body: unknown): Record<string, BookOdds[]> {
+  const result: Record<string, BookOdds[]> = {};
+  for (const row of rows(body, oddsSchema)) {
+    const books: BookOdds[] = [];
+    for (const b of row.bookmakers) {
+      const odds: Partial<Odds> = {};
+      for (const market of MARKETS) {
+        const prices = readMarketFromBookmaker(b, market);
+        if (prices)
+          market.picks.forEach((pick, i) => {
+            odds[pick.key] = Math.round((prices[i] ?? 0) * 100) / 100;
+          });
+      }
+      const name = (b.name ?? "").trim();
+      if (name && Object.keys(odds).length && !books.some((x) => x.name === name))
+        books.push({ name, odds });
+    }
+    books.sort(
+      (a, b) =>
+        Number(/bet\s*365/i.test(b.name)) - Number(/bet\s*365/i.test(a.name)) ||
+        a.name.localeCompare(b.name),
+    );
+    if (books.length) result[String(row.fixture.id)] = books.slice(0, MAX_BOOKS);
+  }
+  return result;
+}
+
 export function readOdds(body: unknown): Record<string, Odds> {
   return Object.fromEntries(
     Object.entries(readOddsWithSource(body)).map(([id, value]) => [id, value.odds]),
@@ -272,4 +301,3 @@ export function seasonOf(date: string): number {
 export function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 }
-

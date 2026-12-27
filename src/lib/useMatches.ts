@@ -142,7 +142,8 @@ export function useMatches(apiKey: string, query: MatchQuery) {
           show(
             current.map((f) => {
               const odds = r.odds[f.id];
-              return odds ? { ...f, odds, estimated: false } : f;
+              const books = r.books[f.id];
+              return odds ? { ...f, odds, estimated: false, ...(books ? { books } : {}) } : f;
             }),
           );
           if (r.problem === "plan") break;
@@ -188,7 +189,13 @@ export function useMatches(apiKey: string, query: MatchQuery) {
         show(
           current.map((x) =>
             x.id === f.id
-              ? { ...x, odds: r.odds, estimated: r.estimated && Boolean(r.odds), checked: true }
+              ? {
+                  ...x,
+                  odds: r.odds,
+                  estimated: r.estimated && Boolean(r.odds),
+                  checked: true,
+                  ...(r.books.length ? { books: r.books } : {}),
+                }
               : x,
           ),
         );
@@ -220,7 +227,9 @@ export function useMatches(apiKey: string, query: MatchQuery) {
         const before = new Map((saved?.fixtures ?? []).map((f) => [f.id, f]));
         const next = r.fixtures.map((f) => {
           const old = before.get(f.id);
-          return old?.odds ? { ...f, odds: old.odds, estimated: old.estimated } : f;
+          return old?.odds
+            ? { ...f, odds: old.odds, estimated: old.estimated, books: old.books }
+            : f;
         });
         const at = new Date().toISOString();
         setFixtures(next);
