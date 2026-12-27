@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { calculatePrediction, removeMargin } from "./calculationEngine";
 import type { Fixture } from "./appData";
 
-export type AiProvider = "gemini" | "openrouter";
+export type AiProvider = "gemini" | "openrouter" | "groq";
 export type AiSettings = {
   provider: AiProvider;
   key: string;
@@ -13,8 +13,16 @@ export type AiSettings = {
   remember: boolean;
   /** Switched on after a successful test. */
   active: boolean;
+  /** A free Groq key the chat switches to when OpenRouter's free limit is used up. */
+  groqKey: string;
 };
-export type ChatMessage = { role: "user" | "assistant"; text: string; sources?: Source[] };
+export type ChatMessage = {
+  role: "user" | "assistant";
+  text: string;
+  sources?: Source[];
+  /** Set when another provider or model answered than the one picked in Settings. */
+  via?: string;
+};
 export type Source = { title: string; url: string };
 export type AiProblem =
   "" | "key" | "quota" | "credits" | "model" | "blocked" | "offline" | "empty";
@@ -22,14 +30,17 @@ export type AiProblem =
 export const DEFAULT_MODELS: Record<AiProvider, string> = {
   gemini: "gemini-helium",
   openrouter: "google/gemini-helium",
+  groq: "openai/gpt-oss-120b",
 };
 export const PROVIDER_NAMES: Record<AiProvider, string> = {
   gemini: "Google Gemini",
   openrouter: "OpenRouter",
+  groq: "Groq",
 };
 export const KEY_PAGES: Record<AiProvider, string> = {
   gemini: "https://aistudio.google.com/apikey",
   openrouter: "https://openrouter.ai/settings/keys",
+  groq: "https://console.groq.com/keys",
 };
 export const DEFAULT_AI: AiSettings = {
   provider: "gemini",
@@ -38,10 +49,12 @@ export const DEFAULT_AI: AiSettings = {
   web: true,
   remember: false,
   active: false,
+  groqKey: "",
 };
 export const TIMEZONE = "Europe/Zagreb";
 const SETTINGS_KEY = "scoreoracle-ai-settings";
 const KEY_KEY = "scoreoracle-ai-key";
+const GROQ_KEY = "scoreoracle-ai-groq-key";
 const CHAT_KEY = "scoreoracle-ai-chat";
 export const MAX_HISTORY = 20;
 export const MAX_MESSAGE = 4000;
@@ -49,9 +62,12 @@ export const MAX_MESSAGE = 4000;
 export function readAiSettings(): AiSettings {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<AiSettings>;
-    const provider: AiProvider = saved.provider === "openrouter" ? "openrouter" : "gemini";
+    const provider: AiProvider =
+      saved.provider === "openrouter" || saved.provider === "groq" ? saved.provider : "gemini";
     const remember = saved.remember === true;
-    const key = (remember ? localStorage.getItem(KEY_KEY) : sessionStorage.getItem(KEY_KEY)) ?? "";
+    const store = remember ? localStorage : sessionStorage;
+    const key = store.getItem(KEY_KEY) ?? "";
+    const groqKey = store.getItem(GROQ_KEY) ?? "";
     return {
       provider,
       key,
@@ -60,6 +76,7 @@ export function readAiSettings(): AiSettings {
       web: saved.web !== false,
       remember,
       active: saved.active === true && Boolean(key),
+      groqKey,
     };
   } catch {
     return DEFAULT_AI;
@@ -68,12 +85,17 @@ export function readAiSettings(): AiSettings {
 
 function writeAiSettings(s: AiSettings) {
   try {
-    const { key, ...rest } = s;
+    const { key, groqKey, ...rest } = s;
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest));
-    // The key lives in one place only: this tab, or this device when asked to remember it.
-    localStorage.removeItem(KEY_KEY);
-    sessionStorage.removeItem(KEY_KEY);
-    if (key) (s.remember ? localStorage : sessionStorage).setItem(KEY_KEY, key);
+    // Keys live in one place only: this tab, or this device when asked to remember them.
+    for (const [name, value] of [
+      [KEY_KEY, key],
+      [GROQ_KEY, groqKey],
+    ] as const) {
+      localStorage.removeItem(name);
+      sessionStorage.removeItem(name);
+      if (value) (s.remember ? localStorage : sessionStorage).setItem(name, value);
+    }
   } catch {
     // Blocked storage: settings last until the page reloads.
   }
@@ -285,18 +307,31 @@ export function parseReply(text: string): Block[] {
     });
 }
 
-/** A key pasted under the wrong provider: OpenRouter keys start with "sk-or-", Google keys with "AIza". */
-export function keyMismatch(provider: AiProvider, key: string, hr: boolean): string {
+/** The provider a key belongs to by its prefix: OpenRouter "sk-or-", Google "AIza", Groq "gsk_". */
+export function keyProvider(key: string): AiProvider | "" {
   const k = key.trim();
-  if (provider === "gemini" && /^sk-or-/i.test(k))
-    return hr
-      ? "Ovo je OpenRouter ključ. Za Google Gemini trebate ključ s aistudio.google.com (počinje s AIza) ili odaberite pružatelja OpenRouter."
-      : "This is an OpenRouter key. Google Gemini needs a key from aistudio.google.com (starts with AIza), or pick OpenRouter as the provider.";
-  if (provider === "openrouter" && /^AIza/.test(k))
-    return hr
-      ? "Ovo je Google ključ. Odaberite pružatelja Google Gemini ili zalijepite OpenRouter ključ (sk-or-…)."
-      : "This is a Google key. Pick Google Gemini as the provider, or paste an OpenRouter key (sk-or-…).";
+  if (/^sk-or-/i.test(k)) return "openrouter";
+  if (/^AIza/.test(k)) return "gemini";
+  if (/^gsk_/i.test(k)) return "groq";
   return "";
+}
+
+/** A key pasted under the wrong provider. */
+export function keyMismatch(provider: AiProvider, key: string, hr: boolean): string {
+  const owner = keyProvider(key);
+  if (!owner || owner === provider) return "";
+  const hints: Record<AiProvider, [string, string]> = {
+    gemini: [
+      "a key from aistudio.google.com (starts with AIza)",
+      "ključ s aistudio.google.com (počinje s AIza)",
+    ],
+    openrouter: ["an OpenRouter key (sk-or-…)", "OpenRouter ključ (sk-or-…)"],
+    groq: ["a key from console.groq.com (gsk_…)", "ključ s console.groq.com (gsk_…)"],
+  };
+  const [en, h] = hints[provider];
+  return hr
+    ? `Ovo je ${PROVIDER_NAMES[owner]} ključ. Za ${PROVIDER_NAMES[provider]} trebate ${h} ili odaberite pružatelja ${PROVIDER_NAMES[owner]}.`
+    : `This is a ${PROVIDER_NAMES[owner]} key. ${PROVIDER_NAMES[provider]} needs ${en}, or pick ${PROVIDER_NAMES[owner]} as the provider.`;
 }
 
 export function explainAiProblem(problem: AiProblem, hr: boolean, detail = ""): string {
@@ -308,8 +343,8 @@ export function explainAiProblem(problem: AiProblem, hr: boolean, detail = ""): 
       "Pružatelj ne prihvaća ovaj ključ. Kopirajte ga ponovno.",
     ),
     quota: t(
-      "The free limit for now is used up. Wait a minute or try later.",
-      "Besplatno ograničenje je za sada potrošeno. Pričekajte minutu ili pokušajte kasnije.",
+      "Every free model tried is busy or its free limit is used up for now. Wait a minute and ask again, or add a free Groq key in Settings as a backup.",
+      "Svi isprobani besplatni modeli su trenutno zauzeti ili im je besplatno ograničenje potrošeno. Pričekajte minutu pa pitajte ponovno ili u Postavkama dodajte besplatni Groq ključ kao rezervu.",
     ),
     credits: t(
       "The OpenRouter account has no credits. Pick a free model (ending in :free) in Settings, top up on openrouter.ai, or switch the provider to Google Gemini with a free key from aistudio.google.com.",

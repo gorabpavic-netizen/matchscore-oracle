@@ -1,4 +1,10 @@
-import { systemPrompt, type AiProblem, type AiProvider, type Source } from "./aiAssistant";
+import {
+  DEFAULT_MODELS,
+  systemPrompt,
+  type AiProblem,
+  type AiProvider,
+  type Source,
+} from "./aiAssistant";
 export type { AiProblem };
 
 export type AiTurn = { role: "user" | "assistant"; text: string };
@@ -9,6 +15,8 @@ export type AiReply = {
   searchWidget: string;
   problem: AiProblem;
   detail: string;
+  /** "Groq · model" or the free model, when it is not the one picked in Settings. */
+  via: string;
 };
 const FAILED = (problem: AiProblem, detail = ""): AiReply => ({
   text: "",
@@ -16,6 +24,7 @@ const FAILED = (problem: AiProblem, detail = ""): AiReply => ({
   searchWidget: "",
   problem,
   detail,
+  via: "",
 });
 
 function problemOf(status: number, body: unknown): { problem: AiProblem; detail: string } {
@@ -43,6 +52,32 @@ async function send(url: string, init: RequestInit, timeoutMs: number) {
 
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta";
 const OPENROUTER = "https://openrouter.ai/api/v1";
+const GROQ = "https://api.groq.com/openai/v1";
+const bearer = (key: string) => ({
+  Authorization: `Bearer ${key}`,
+  "Content-Type": "application/json",
+});
+/** Speech, guard and other non-chat models on Groq. */
+const NOT_CHAT = /whisper|guard|tts|orpheus|playai|distil|safeguard|transcri/i;
+const GROQ_PREFERRED = /gpt-oss-120b|qwen|llama-4|kimi|llama|gpt-oss|deepseek|compound/i;
+
+/** Groq's chat models for this key, the strongest well-known ones first. */
+async function groqModels(key: string) {
+  const r = await send(`${GROQ}/models`, { headers: bearer(key) }, 15000);
+  if (!r) return { status: 0, body: null as unknown, models: [] as string[] };
+  const list = (
+    (r.body as { data?: { id?: string; created?: number; active?: boolean }[] })?.data ?? []
+  )
+    .filter((m) => typeof m.id === "string" && m.active !== false && !NOT_CHAT.test(m.id))
+    .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
+    .map((m) => m.id as string);
+  const rank = (id: string) => {
+    const i = GROQ_PREFERRED.source.split("|").findIndex((p) => new RegExp(p, "i").test(id));
+    return i < 0 ? 99 : i;
+  };
+  const models = [...list].sort((a, b) => rank(a) - rank(b));
+  return { status: r.response.status, body: r.body, models };
+}
 const openRouterHeaders = (key: string) => ({
   Authorization: `Bearer ${key}`,
   "Content-Type": "application/json",
@@ -68,6 +103,19 @@ export async function testAi(provider: AiProvider, key: string) {
       .filter((m) => /^gemini/.test(m));
     return { problem: "" as AiProblem, detail: "", models, note: "", freeOnly: false };
   }
+  if (provider === "groq") {
+    const g = await groqModels(key);
+    if (!g.status)
+      return { problem: "offline" as AiProblem, detail: "", models: [] as string[], note: "" };
+    if (g.status !== 200) return { ...problemOf(g.status, g.body), models: [], note: "" };
+    return {
+      problem: "" as AiProblem,
+      detail: "",
+      models: g.models,
+      note: "Groq besplatni plan",
+      freeOnly: false,
+    };
+  }
   const r = await send(`${OPENROUTER}/key`, { headers: openRouterHeaders(key) }, 15000);
   if (!r) return { problem: "offline" as AiProblem, detail: "", models: [] as string[], note: "" };
   if (!r.response.ok) return { ...problemOf(r.response.status, r.body), models: [], note: "" };
@@ -89,19 +137,31 @@ export async function testAi(provider: AiProvider, key: string) {
     .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
     .map((x) => x.id as string);
   const free = all.filter((id) => id.endsWith(":free"));
-  const models = freeOnly ? free : [...free, ...all.filter((id) => !id.endsWith(":free"))];
+  const paid = all.filter((id) => !id.endsWith(":free") && id !== FREE_ROUTER);
+  const models = [FREE_ROUTER, ...free, ...(freeOnly ? [] : paid)];
   return { problem: "" as AiProblem, detail: "", models: models.slice(0, 150), note, freeOnly };
 }
 
-/** The newest free OpenRouter model, preferring well-known families. */
-async function freeModel(): Promise<string> {
+/** OpenRouter's own router that sends each request to a free model that is up right now. */
+export const FREE_ROUTER = "openrouter/free";
+/** Small or tool-only free models that answer a football analysis badly. */
+const WEAK = /(^|[-/])(\d(\.\d)?b|nano|lightning|toolcall|tiny|mini)([-:]|$)|1\.7b|toolcall/i;
+const PREFERRED =
+  /glm|nemotron-3-ultra|gemma-4-31b|deepseek|llama|gemini|qwen|intellect|mistral|kimi/i;
+
+/** Free OpenRouter models, newest first, well-known families first and weak ones left out. */
+export async function freeModels(): Promise<string[]> {
   const m = await send(`${OPENROUTER}/models`, {}, 15000);
   const free = ((m?.body as { data?: { id?: string; created?: number }[] })?.data ?? [])
-    .filter((x) => typeof x.id === "string" && x.id.endsWith(":free"))
+    .filter((x) => typeof x.id === "string" && x.id.endsWith(":free") && !WEAK.test(x.id))
     .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
     .map((x) => x.id as string);
-  return free.find((id) => /gemini|deepseek|llama/i.test(id)) ?? free[0] ?? "";
+  return [...free.filter((id) => PREFERRED.test(id)), ...free.filter((id) => !PREFERRED.test(id))];
 }
+
+/** Busy, rate-limited or out-of-credit answers that another free model may not have. */
+const RETRY = new Set([402, 408, 429, 500, 502, 503, 504]);
+const MAX_FALLBACKS = 4;
 
 export async function askAi(input: {
   provider: AiProvider;
@@ -109,6 +169,8 @@ export async function askAi(input: {
   model: string;
   web: boolean;
   messages: AiTurn[];
+  /** A Groq key to answer with when OpenRouter's free models are all used up. */
+  groqKey?: string | undefined;
 }): Promise<AiReply> {
   const system = systemPrompt();
   if (input.provider === "gemini") {
@@ -158,9 +220,44 @@ export async function askAi(input: {
       searchWidget: c?.groundingMetadata?.searchEntryPoint?.renderedContent ?? "",
       problem: "",
       detail: "",
+      via: "",
     };
   }
-  const chat = (web: boolean, model = input.model) =>
+  const messages = [
+    { role: "system", content: system },
+    ...input.messages.map((m) => ({ role: m.role, content: m.text })),
+  ];
+  const groq = async (key: string, model: string) => {
+    const ask = (m: string) =>
+      send(
+        `${GROQ}/chat/completions`,
+        {
+          method: "POST",
+          headers: bearer(key),
+          body: JSON.stringify({ model: m, messages, temperature: 0.5 }),
+        },
+        60000,
+      );
+    let g = await ask(model);
+    // The model was retired or is busy: try Groq's other chat models.
+    if (
+      g &&
+      (g.response.status === 404 || g.response.status === 400 || RETRY.has(g.response.status))
+    ) {
+      const others = (await groqModels(key)).models.filter((m) => m !== model).slice(0, 2);
+      for (const m of others) {
+        const again = await ask(m);
+        if (again) g = again;
+        if (g.response.ok) return { r: g, model: m };
+      }
+    }
+    return { r: g, model };
+  };
+  if (input.provider === "groq") {
+    const g = await groq(input.key, input.model);
+    return readChoice(g.r, g.model === input.model ? "" : `Groq · ${g.model}`);
+  }
+  const chat = (web: boolean, model = input.model, timeoutMs = 110000) =>
     send(
       `${OPENROUTER}/chat/completions`,
       {
@@ -168,24 +265,49 @@ export async function askAi(input: {
         headers: openRouterHeaders(input.key),
         body: JSON.stringify({
           model,
-          messages: [
-            { role: "system", content: system },
-            ...input.messages.map((m) => ({ role: m.role, content: m.text })),
-          ],
+          messages,
           temperature: 0.5,
           ...(web ? { plugins: [{ id: "web", max_results: 5 }] } : {}),
         }),
       },
-      110000,
+      timeoutMs,
     );
+  let used = input.model;
   let r = await chat(input.web);
   // OpenRouter's web search is paid even with a free model: without credits, answer without it.
   if (r && r.response.status === 402 && input.web) r = await chat(false);
-  // Still no credits with a paid model: answer with a free one instead of failing.
-  if (r && r.response.status === 402 && !input.model.endsWith(":free")) {
-    const free = await freeModel();
-    if (free) r = await chat(false, free);
+  // No credits, the free limit of this model used up, or its provider busy: try other free
+  // models, first OpenRouter's free router, then the newest free models one by one.
+  if (!r || RETRY.has(r.response.status)) {
+    const tried = new Set([input.model]);
+    let list: string[] | null = null;
+    const next = async () => {
+      if (!tried.has(FREE_ROUTER)) return FREE_ROUTER;
+      list ??= await freeModels();
+      return list.find((id) => !tried.has(id)) ?? "";
+    };
+    for (let i = 0; i < MAX_FALLBACKS && (!r || RETRY.has(r.response.status)); i++) {
+      const model = await next();
+      if (!model) break;
+      tried.add(model);
+      const again = await chat(false, model, 45000);
+      if (again) {
+        r = again;
+        used = model;
+      }
+    }
   }
+  // OpenRouter's free limit is used up for today: answer with the visitor's free Groq key.
+  if ((!r || RETRY.has(r.response.status)) && input.groqKey) {
+    const g = await groq(input.groqKey, DEFAULT_MODELS.groq);
+    if (g.r?.response.ok) return readChoice(g.r, `Groq · ${g.model}`);
+  }
+  return readChoice(r, used === input.model ? "" : used);
+}
+
+type Sent = Awaited<ReturnType<typeof send>>;
+/** Reads an OpenAI-style answer, as OpenRouter and Groq send it. */
+function readChoice(r: Sent, via: string): AiReply {
   if (!r) return FAILED("offline");
   if (!r.response.ok) {
     const p = problemOf(r.response.status, r.body);
@@ -205,5 +327,5 @@ export async function askAi(input: {
       ? [{ title: a.url_citation.title ?? a.url_citation.url, url: a.url_citation.url }]
       : [],
   );
-  return { text, sources: sources.slice(0, 8), searchWidget: "", problem: "", detail: "" };
+  return { text, sources: sources.slice(0, 8), searchWidget: "", problem: "", detail: "", via };
 }

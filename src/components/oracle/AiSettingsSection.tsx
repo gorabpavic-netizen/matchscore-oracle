@@ -26,6 +26,30 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
   const [works, setWorks] = useState(false);
   const [busy, setBusy] = useState(false);
   const [models, setModels] = useState<string[]>([]);
+  const [groqStatus, setGroqStatus] = useState("");
+  const [groqBusy, setGroqBusy] = useState(false);
+
+  const testGroq = async () => {
+    const wrong = keyMismatch("groq", settings.groqKey, hr);
+    if (wrong) {
+      setGroqStatus(wrong);
+      return;
+    }
+    setGroqBusy(true);
+    setGroqStatus("");
+    try {
+      const r = await call({ data: { provider: "groq", key: settings.groqKey } });
+      setGroqStatus(
+        r.problem
+          ? explainAiProblem(r.problem, hr)
+          : `${t("Groq key works", "Groq ključ radi")} · ${r.models.length} ${t("models", "modela")}`,
+      );
+    } catch {
+      setGroqStatus(explainAiProblem("offline", hr));
+    } finally {
+      setGroqBusy(false);
+    }
+  };
 
   const test = async () => {
     const wrong = keyMismatch(settings.provider, settings.key, hr);
@@ -47,9 +71,7 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
       }
       setModels(r.models);
       if (r.models.length && !r.models.includes(settings.model)) {
-        const preferred = r.freeOnly
-          ? (r.models.find((m) => /gemini|deepseek|llama/i.test(m)) ?? r.models[0]!)
-          : DEFAULT_MODELS[settings.provider];
+        const preferred = r.freeOnly ? "openrouter/free" : DEFAULT_MODELS[settings.provider];
         update({ model: r.models.includes(preferred) ? preferred : (r.models[0] ?? preferred) });
       }
       setStatus(
@@ -103,7 +125,9 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
           placeholder={
             settings.provider === "gemini"
               ? t("Paste your Google AI Studio key", "Zalijepite Google AI Studio ključ")
-              : t("Paste your OpenRouter key (sk-or-…)", "Zalijepite OpenRouter ključ (sk-or-…)")
+              : settings.provider === "groq"
+                ? t("Paste your Groq key (gsk_…)", "Zalijepite Groq ključ (gsk_…)")
+                : t("Paste your OpenRouter key (sk-or-…)", "Zalijepite OpenRouter ključ (sk-or-…)")
           }
         />
       </label>
@@ -128,6 +152,44 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
           "Šalje se samo tom pružatelju, nikad Lovable AI-ju, i ne sprema se u povijest.",
         )}
       </p>
+      {settings.provider === "openrouter" && (
+        <div className="space-y-2">
+          <label className="setting-field">
+            {t(
+              "Groq key, backup when OpenRouter's free limit runs out (optional)",
+              "Groq ključ, rezerva kad OpenRouter potroši besplatni limit (nije obavezno)",
+            )}
+            <input
+              type="password"
+              autoComplete="off"
+              value={settings.groqKey}
+              onChange={(e) => {
+                update({ groqKey: e.target.value.trim() });
+                setGroqStatus("");
+              }}
+              placeholder={t("Paste your Groq key (gsk_…)", "Zalijepite Groq ključ (gsk_…)")}
+            />
+          </label>
+          <p className="muted-copy">
+            {t("Free key, no card: ", "Besplatan ključ, bez kartice: ")}
+            <a
+              className="text-primary underline"
+              href={KEY_PAGES.groq}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {KEY_PAGES.groq.replace("https://", "")}
+            </a>
+          </p>
+          {settings.groqKey && (
+            <button className="subtle-button" disabled={groqBusy} onClick={() => void testGroq()}>
+              <Check size={15} />
+              {groqBusy ? t("Testing…", "Testiram…") : t("Test Groq key", "Testiraj Groq ključ")}
+            </button>
+          )}
+          {groqStatus && <p role="status">{groqStatus}</p>}
+        </div>
+      )}
       <label className="setting-field">
         {t("Model", "Model")}
         <input
@@ -142,19 +204,24 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
           ))}
         </datalist>
       </label>
+      {settings.provider !== "groq" && (
+        <label className="setting-switch">
+          <span>
+            {t(
+              "Search the web (times, line-ups, news)",
+              "Pretraži web (termini, sastavi, vijesti)",
+            )}
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={settings.web}
+            onChange={(e) => update({ web: e.target.checked })}
+          />
+        </label>
+      )}
       <label className="setting-switch">
-        <span>
-          {t("Search the web (times, line-ups, news)", "Pretraži web (termini, sastavi, vijesti)")}
-        </span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={settings.web}
-          onChange={(e) => update({ web: e.target.checked })}
-        />
-      </label>
-      <label className="setting-switch">
-        <span>{t("Remember the key on this device", "Zapamti ključ na ovom uređaju")}</span>
+        <span>{t("Remember the keys on this device", "Zapamti ključeve na ovom uređaju")}</span>
         <input
           type="checkbox"
           role="switch"

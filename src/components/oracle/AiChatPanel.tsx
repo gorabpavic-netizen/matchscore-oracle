@@ -126,6 +126,9 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
           model: settings.model,
           web: settings.web,
           messages: turns,
+          ...(settings.provider === "openrouter" && settings.groqKey
+            ? { groqKey: settings.groqKey }
+            : {}),
         },
       });
       if (r.problem) {
@@ -134,7 +137,7 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
       }
       const done: ChatMessage[] = [
         ...next,
-        { role: "assistant", text: r.text, sources: r.sources },
+        { role: "assistant", text: r.text, sources: r.sources, ...(r.via ? { via: r.via } : {}) },
       ];
       setMessages(done);
       writeChat(done);
@@ -184,8 +187,8 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
         <div className="space-y-3 rounded-lg border border-border p-5">
           <p>
             {t(
-              "Paste your Google Gemini or OpenRouter key in Settings, test it and activate the analyst.",
-              "Zalijepite Google Gemini ili OpenRouter ključ u Postavkama, testirajte ga i aktivirajte analitičara.",
+              "Paste your Google Gemini, OpenRouter or Groq key in Settings, test it and activate the analyst.",
+              "Zalijepite Google Gemini, OpenRouter ili Groq ključ u Postavkama, testirajte ga i aktivirajte analitičara.",
             )}
           </p>
           <button className="primary-button" onClick={onSettings}>
@@ -240,6 +243,11 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
                           {s.title}
                         </a>
                       ))}
+                    </p>
+                  ) : null}
+                  {m.via ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t("Answered by", "Odgovorio")}: {m.via}
                     </p>
                   ) : null}
                 </div>

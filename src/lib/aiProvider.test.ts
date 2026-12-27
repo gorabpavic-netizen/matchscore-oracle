@@ -68,16 +68,13 @@ describe("AI provider", () => {
     );
     const r = await testAi("openrouter", "k");
     expect(r.freeOnly).toBe(true);
-    expect(r.models).toEqual(["google/gemma:free"]);
+    expect(r.models).toEqual(["openrouter/free", "google/gemma:free"]);
   });
 
-  it("falls back to a free model when a paid one has no credits", async () => {
+  it("falls back to the free router when a paid model has no credits", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(json(402, { error: { message: "Insufficient credits." } }))
-      .mockResolvedValueOnce(
-        json(200, { data: [{ id: "deepseek/deepseek-chat:free", created: 1 }] }),
-      )
       .mockResolvedValueOnce(json(200, { choices: [{ message: { content: "2-0" } }] }));
     vi.stubGlobal("fetch", fetchMock);
     const r = await askAi({
@@ -88,7 +85,137 @@ describe("AI provider", () => {
       messages: msg,
     });
     expect(r.text).toBe("2-0");
-    const last = JSON.parse(String((fetchMock.mock.calls[2]![1] as RequestInit).body));
-    expect(last.model).toBe("deepseek/deepseek-chat:free");
+    const last = JSON.parse(String((fetchMock.mock.calls[1]![1] as RequestInit).body));
+    expect(last.model).toBe("openrouter/free");
+  });
+
+  it("tries other free models when the free limit is used up", async () => {
+    const limited = () => json(429, { error: { message: "Provider returned error" } });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(
+        json(200, {
+          data: [
+            { id: "liquid/lfm-3-1.7b:free", created: 9 },
+            { id: "z-ai/glm-5.3:free", created: 5 },
+            { id: "m:free", created: 3 },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(json(200, { choices: [{ message: { content: "3-1" } }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await askAi({
+      provider: "openrouter",
+      key: "k",
+      model: "m:free",
+      web: false,
+      messages: msg,
+    });
+    expect(r.text).toBe("3-1");
+    const models = fetchMock.mock.calls
+      .map((c) => (c[1] as RequestInit | undefined)?.body)
+      .filter(Boolean)
+      .map((b) => JSON.parse(String(b)).model);
+    expect(models).toEqual(["m:free", "openrouter/free", "z-ai/glm-5.3:free"]);
+  });
+
+  it("explains when every free model is busy", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/models")
+          ? json(200, { data: [] })
+          : json(429, { error: { message: "Provider returned error" } }),
+      ),
+    );
+    const r = await askAi({
+      provider: "openrouter",
+      key: "k",
+      model: "m:free",
+      web: false,
+      messages: msg,
+    });
+    expect(r.problem).toBe("quota");
+  });
+
+  it("flags a Groq key under another provider", () => {
+    expect(keyMismatch("openrouter", "gsk_abcdefghijklmnopqrstuvwxyz", true)).toContain("Groq");
+    expect(keyMismatch("groq", "gsk_abcdefghijklmnopqrstuvwxyz", true)).toBe("");
+  });
+
+  it("Groq answers on its own endpoint", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      json(200, { choices: [{ message: { content: "1-0" } }] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await askAi({
+      provider: "groq",
+      key: "gsk_k",
+      model: "openai/gpt-oss-120b",
+      web: true,
+      messages: msg,
+    });
+    expect(r.text).toBe("1-0");
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("api.groq.com");
+    expect(r.via).toBe("");
+  });
+
+  it("lists only Groq chat models", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json(200, {
+          data: [
+            { id: "whisper-large-v3", created: 9 },
+            { id: "qwen/qwen3.8-27b", created: 8 },
+            { id: "openai/gpt-oss-120b", created: 5 },
+          ],
+        }),
+      ),
+    );
+    const r = await testAi("groq", "gsk_k");
+    expect(r.models).toEqual(["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
+  });
+
+  it("switches to Groq when OpenRouter's free limit is used up", async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes("api.groq.com"))
+        return json(200, { choices: [{ message: { content: "2-2" } }] });
+      if (url.endsWith("/models")) return json(200, { data: [] });
+      return json(429, { error: { message: "Rate limit exceeded: free-models-per-day" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await askAi({
+      provider: "openrouter",
+      key: "sk-or-k",
+      model: "m:free",
+      web: false,
+      messages: msg,
+      groqKey: "gsk_k",
+    });
+    expect(r.text).toBe("2-2");
+    expect(r.via).toBe("Groq · openai/gpt-oss-120b");
+    const groqCall = fetchMock.mock.calls.find((c) => String(c[0]).includes("api.groq.com"))!;
+    expect((groqCall[1]!.headers as Record<string, string>)["Authorization"]).toBe("Bearer gsk_k");
+  });
+
+  it("without a Groq key it still explains the used-up limit", async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.endsWith("/models")
+        ? json(200, { data: [] })
+        : json(429, { error: { message: "Rate limit exceeded" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await askAi({
+      provider: "openrouter",
+      key: "sk-or-k",
+      model: "m:free",
+      web: false,
+      messages: msg,
+    });
+    expect(r.problem).toBe("quota");
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("groq"))).toBe(false);
   });
 });

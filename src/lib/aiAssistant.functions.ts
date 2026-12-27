@@ -4,8 +4,8 @@ import { MAX_HISTORY, MAX_MESSAGE } from "./aiAssistant";
 import { askAi, testAi } from "./aiAssistant.server";
 
 // Like API-Football, these hold no secret and store nothing: each call only forwards the
-// visitor's own Gemini or OpenRouter key, so the app's own AI credits are never used.
-const provider = z.enum(["gemini", "openrouter"]);
+// visitor's own Gemini, OpenRouter or Groq key, so the app's own AI credits are never used.
+const provider = z.enum(["gemini", "openrouter", "groq"]);
 const key = z
   .string()
   .trim()
@@ -26,6 +26,7 @@ export const askAiAssistant = createServerFn({ method: "POST" })
       key,
       model,
       web: z.boolean(),
+      groqKey: key.optional(),
       messages: z
         .array(
           z.object({
