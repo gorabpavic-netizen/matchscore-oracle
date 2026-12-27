@@ -33,6 +33,7 @@ export type Fixture = {
   league: string;
   kickoff: string;
   odds: Odds | null;
+  oddsSource?: "bet365" | "median" | "espn" | "estimated" | undefined;
   leagueId?: number | undefined;
   season?: number | undefined;
   status?: string | undefined;
@@ -210,3 +211,4 @@ export function mergeEntries(existing: Entry[], incoming: Entry[]): Entry[] {
     b.time.localeCompare(a.time),
   );
 }
+
