@@ -66,14 +66,21 @@ export async function testAi(provider: AiProvider, key: string) {
       .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
       .map((m) => (m.name ?? "").replace(/^models\//, ""))
       .filter((m) => /^gemini/.test(m));
-    return { problem: "" as AiProblem, detail: "", models, note: "" };
+    return { problem: "" as AiProblem, detail: "", models, note: "", freeOnly: false };
   }
   const r = await send(`${OPENROUTER}/key`, { headers: openRouterHeaders(key) }, 15000);
   if (!r) return { problem: "offline" as AiProblem, detail: "", models: [] as string[], note: "" };
   if (!r.response.ok) return { ...problemOf(r.response.status, r.body), models: [], note: "" };
-  const data = (r.body as { data?: { usage?: number; limit?: number | null } })?.data;
-  const note =
-    data?.limit != null
+  const data = (
+    r.body as {
+      data?: { usage?: number; limit?: number | null; is_free_tier?: boolean };
+    }
+  )?.data;
+  // An account that never bought credits can only use the free (":free") models.
+  const freeOnly = data?.is_free_tier === true;
+  const note = freeOnly
+    ? "Račun bez kredita: koriste se samo besplatni modeli (:free)"
+    : data?.limit != null
       ? `Potrošeno $${(data.usage ?? 0).toFixed(2)} od $${data.limit.toFixed(2)}`
       : `Potrošeno $${(data?.usage ?? 0).toFixed(2)}`;
   const m = await send(`${OPENROUTER}/models`, {}, 15000);
@@ -81,7 +88,19 @@ export async function testAi(provider: AiProvider, key: string) {
     .filter((x) => typeof x.id === "string")
     .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
     .map((x) => x.id as string);
-  return { problem: "" as AiProblem, detail: "", models: all.slice(0, 150), note };
+  const free = all.filter((id) => id.endsWith(":free"));
+  const models = freeOnly ? free : [...free, ...all.filter((id) => !id.endsWith(":free"))];
+  return { problem: "" as AiProblem, detail: "", models: models.slice(0, 150), note, freeOnly };
+}
+
+/** The newest free OpenRouter model, preferring well-known families. */
+async function freeModel(): Promise<string> {
+  const m = await send(`${OPENROUTER}/models`, {}, 15000);
+  const free = ((m?.body as { data?: { id?: string; created?: number }[] })?.data ?? [])
+    .filter((x) => typeof x.id === "string" && x.id.endsWith(":free"))
+    .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
+    .map((x) => x.id as string);
+  return free.find((id) => /gemini|deepseek|llama/i.test(id)) ?? free[0] ?? "";
 }
 
 export async function askAi(input: {
@@ -141,23 +160,32 @@ export async function askAi(input: {
       detail: "",
     };
   }
-  const r = await send(
-    `${OPENROUTER}/chat/completions`,
-    {
-      method: "POST",
-      headers: openRouterHeaders(input.key),
-      body: JSON.stringify({
-        model: input.model,
-        messages: [
-          { role: "system", content: system },
-          ...input.messages.map((m) => ({ role: m.role, content: m.text })),
-        ],
-        temperature: 0.5,
-        ...(input.web ? { plugins: [{ id: "web", max_results: 5 }] } : {}),
-      }),
-    },
-    110000,
-  );
+  const chat = (web: boolean, model = input.model) =>
+    send(
+      `${OPENROUTER}/chat/completions`,
+      {
+        method: "POST",
+        headers: openRouterHeaders(input.key),
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: system },
+            ...input.messages.map((m) => ({ role: m.role, content: m.text })),
+          ],
+          temperature: 0.5,
+          ...(web ? { plugins: [{ id: "web", max_results: 5 }] } : {}),
+        }),
+      },
+      110000,
+    );
+  let r = await chat(input.web);
+  // OpenRouter's web search is paid even with a free model: without credits, answer without it.
+  if (r && r.response.status === 402 && input.web) r = await chat(false);
+  // Still no credits with a paid model: answer with a free one instead of failing.
+  if (r && r.response.status === 402 && !input.model.endsWith(":free")) {
+    const free = await freeModel();
+    if (free) r = await chat(false, free);
+  }
   if (!r) return FAILED("offline");
   if (!r.response.ok) {
     const p = problemOf(r.response.status, r.body);

@@ -7,6 +7,7 @@ import {
   KEY_PAGES,
   PROVIDER_NAMES,
   explainAiProblem,
+  keyMismatch,
   type AiProvider,
   type AiSettings,
 } from "@/lib/aiAssistant";
@@ -27,6 +28,13 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
   const [models, setModels] = useState<string[]>([]);
 
   const test = async () => {
+    const wrong = keyMismatch(settings.provider, settings.key, hr);
+    if (wrong) {
+      setWorks(false);
+      setStatus(wrong);
+      update({ active: false });
+      return;
+    }
     setBusy(true);
     setStatus("");
     try {
@@ -39,7 +47,9 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
       }
       setModels(r.models);
       if (r.models.length && !r.models.includes(settings.model)) {
-        const preferred = DEFAULT_MODELS[settings.provider];
+        const preferred = r.freeOnly
+          ? (r.models.find((m) => /gemini|deepseek|llama/i.test(m)) ?? r.models[0]!)
+          : DEFAULT_MODELS[settings.provider];
         update({ model: r.models.includes(preferred) ? preferred : (r.models[0] ?? preferred) });
       }
       setStatus(
@@ -97,6 +107,11 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
           }
         />
       </label>
+      {keyMismatch(settings.provider, settings.key, hr) && (
+        <p role="alert" className="text-destructive">
+          {keyMismatch(settings.provider, settings.key, hr)}
+        </p>
+      )}
       <p className="muted-copy">
         {t("Get a key at ", "Ključ dobivate na ")}
         <a

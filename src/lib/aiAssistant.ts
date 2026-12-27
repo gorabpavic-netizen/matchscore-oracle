@@ -285,6 +285,20 @@ export function parseReply(text: string): Block[] {
     });
 }
 
+/** A key pasted under the wrong provider: OpenRouter keys start with "sk-or-", Google keys with "AIza". */
+export function keyMismatch(provider: AiProvider, key: string, hr: boolean): string {
+  const k = key.trim();
+  if (provider === "gemini" && /^sk-or-/i.test(k))
+    return hr
+      ? "Ovo je OpenRouter ključ. Za Google Gemini trebate ključ s aistudio.google.com (počinje s AIza) ili odaberite pružatelja OpenRouter."
+      : "This is an OpenRouter key. Google Gemini needs a key from aistudio.google.com (starts with AIza), or pick OpenRouter as the provider.";
+  if (provider === "openrouter" && /^AIza/.test(k))
+    return hr
+      ? "Ovo je Google ključ. Odaberite pružatelja Google Gemini ili zalijepite OpenRouter ključ (sk-or-…)."
+      : "This is a Google key. Pick Google Gemini as the provider, or paste an OpenRouter key (sk-or-…).";
+  return "";
+}
+
 export function explainAiProblem(problem: AiProblem, hr: boolean, detail = ""): string {
   const t = (en: string, h: string) => (hr ? h : en);
   const text: Record<AiProblem, string> = {
@@ -298,8 +312,8 @@ export function explainAiProblem(problem: AiProblem, hr: boolean, detail = ""): 
       "Besplatno ograničenje je za sada potrošeno. Pričekajte minutu ili pokušajte kasnije.",
     ),
     credits: t(
-      "The OpenRouter account has no credits left. Top it up on openrouter.ai.",
-      "OpenRouter račun nema više kredita. Nadoplatite ga na openrouter.ai.",
+      "The OpenRouter account has no credits. Pick a free model (ending in :free) in Settings, top up on openrouter.ai, or switch the provider to Google Gemini with a free key from aistudio.google.com.",
+      "OpenRouter račun nema kredita. U Postavkama odaberite besplatni model (završava na :free), nadoplatite račun na openrouter.ai ili prebacite pružatelja na Google Gemini s besplatnim ključem s aistudio.google.com.",
     ),
     model: t(
       "This model does not exist for your key. Pick another one from the list.",

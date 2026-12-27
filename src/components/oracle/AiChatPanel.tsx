@@ -16,6 +16,7 @@ import {
   writeChat,
   type AiSettings,
   type ChatMessage,
+  keyMismatch,
 } from "@/lib/aiAssistant";
 import type { Fixture } from "@/lib/appData";
 
@@ -99,6 +100,11 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
   const send = async (text: string) => {
     const question = text.trim().slice(0, MAX_MESSAGE);
     if (!question || busy) return;
+    const wrong = keyMismatch(settings.provider, settings.key, hr);
+    if (wrong) {
+      setError(wrong);
+      return;
+    }
     const next: ChatMessage[] = [...messages, { role: "user", text: question }];
     setMessages(next);
     writeChat(next);
