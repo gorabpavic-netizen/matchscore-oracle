@@ -272,3 +272,4 @@ export function seasonOf(date: string): number {
 export function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 }
+
