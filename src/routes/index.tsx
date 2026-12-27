@@ -54,6 +54,7 @@ import { useOracleStorage } from "@/lib/useOracleStorage";
 import { type Entry, type Fixture } from "@/lib/appData";
 import { WorkspaceTabs } from "@/components/oracle/WorkspaceTabs";
 import { ResultsExtras } from "@/components/oracle/ResultsExtras";
+import { MarketValidationBanner } from "@/components/oracle/MarketValidationBanner";
 import { shareImage } from "@/lib/downloads";
 
 export const Route = createFileRoute("/")({
@@ -1224,6 +1225,7 @@ function ScoreOracle() {
                           {t(w, Object.values(WARNINGS).find((x) => x.en === w)?.hr ?? w)}
                         </p>
                       ))}
+                      <MarketValidationBanner odds={resultOdds} lang={lang} />
                     </>
                   )}
                 </div>

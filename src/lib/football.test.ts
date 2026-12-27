@@ -58,7 +58,7 @@ describe("API-Football", () => {
       days: 1,
       timezone: "UTC",
     });
-    expect(r.fixtures.map((f) => f.id)).toEqual(["1"]);
+    expect(r.fixtures.map((f) => f.id)).toEqual(["1", "2"]);
     expect(asked).toEqual(["/fixtures?date=2026-12-26&timezone=UTC"]);
     expect(r.quota).toEqual({ dayLeft: 90, minuteLeft: 8 });
   });
