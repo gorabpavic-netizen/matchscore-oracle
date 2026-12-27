@@ -12,7 +12,8 @@ const MAX_SINGLE_LOOKUPS = 8;
 const REQUEST_GAP_MS = 1200;
 const RATE_WAIT_MS = 62000;
 const MAX_RATE_RETRIES = 2;
-const keyOf = (q: MatchQuery) => `${PREFIX}v3-${q.leagueId}-${q.date}-${q.days}`;
+const TIMEZONE = "Europe/Zagreb";
+const keyOf = (q: MatchQuery) => `${PREFIX}v4-${q.leagueId}-${q.date}-${q.days}`;
 const isClosed = (f: Fixture) =>
   Boolean(f.actual) || ["PST", "CANC", "ABD"].includes(f.status ?? "");
 
@@ -90,7 +91,7 @@ export function useMatches(apiKey: string, query: MatchQuery) {
   const fill = useCallback(
     async (id: number, list: Fixture[], at: string, batch: boolean, startQuota: Quota) => {
       const q = { leagueId, date, days };
-      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      const timezone = TIMEZONE;
       let current = list;
       let latestQuota = startQuota;
       let rateRetries = 0;
@@ -206,7 +207,7 @@ export function useMatches(apiKey: string, query: MatchQuery) {
       setPhase("matches");
       setProblem({ problem: "", allowed: "" });
       try {
-        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        const timezone = TIMEZONE;
         const r = await matchesCall({ data: { apiKey, ...q, timezone } });
         if (run.current !== id) return;
         setQuota(r.quota);
