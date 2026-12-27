@@ -184,5 +184,18 @@ describe("high-scoring matches and contradictory odds", () => {
     expect(typo.predictedScore).toEqual(without.predictedScore);
     expect(typo.confidence).toBeLessThanOrEqual(35);
   });
+  it("flags an anomaly silently when xG sharply disagrees with the bookmaker odds", () => {
+    const conflict = calculatePrediction(
+      { ...favourite, over25: 1.2, under25: 4.6 },
+      { stats: { homeXg: 0.4, awayXg: 2.8 } },
+    );
+    expect(conflict.confidence).toBeLessThanOrEqual(35);
+    expect(conflict.predictedScore).toEqual(pickScore(conflict.matrix));
+  });
+  it("keeps balanced 1X2-only matches near typical league goal totals", () => {
+    const even = calculatePrediction({ home: 2.6, draw: 3.1, away: 2.8 });
+    expect(even.expectedHome + even.expectedAway).toBeGreaterThan(2.2);
+  });
 });
+
 
