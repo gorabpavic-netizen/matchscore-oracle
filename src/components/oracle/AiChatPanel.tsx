@@ -68,8 +68,13 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
   const [upcoming, setUpcoming] = useState<Fixture[]>([]);
   const end = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setMessages(readChat()), []);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages, busy]);
+  useEffect(() => {
+    setMessages(readChat());
+  }, []);
+  // Newer browsers return a Promise from scrollIntoView; an effect may only return a clean-up function.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [messages, busy]);
   // The next four days of every supported league, so kick-off times come from real data.
   useEffect(() => {
     if (!settings.active) return;
