@@ -577,10 +577,9 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
       : []),
   ];
   const weightSum = specifications.reduce((sum, m) => sum + m.weight, 0);
-  const final = normalize(
-    cells.map((_, i) =>
-      specifications.reduce((sum, m) => sum + (m.weight / weightSum) * (m.ps[i] ?? 0), 0),
-    ),
+  const final = bayesianFusion(
+    specifications.map((m) => m.ps),
+    specifications.map((m) => m.weight),
   );
   const ranked = (ps: number[]) =>
     cells
@@ -598,9 +597,14 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   const over = (ps: number[], goals: number) => total(ps, (h, a) => h + a > goals);
   // A high score needs evidence: goal odds from bookmakers, no contradictions, and every model
   // agreeing. Otherwise the plain best pick stands.
-  const hasGoalOdds = [odds.over25, odds.under25, odds.over35, odds.under35].some(
-    (v) => v !== undefined,
-  );
+  const hasGoalOdds = [
+    odds.over15,
+    odds.under15,
+    odds.over25,
+    odds.under25,
+    odds.over35,
+    odds.under35,
+  ].some((v) => v !== undefined);
   const sureOfGoals =
     hasGoalOdds &&
     !contradictory &&
@@ -653,3 +657,4 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
 export function valueBet(probability: number, odds: number): number {
   return probability * odds - 1;
 }
+
