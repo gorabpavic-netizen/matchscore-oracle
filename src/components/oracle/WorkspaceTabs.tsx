@@ -40,6 +40,7 @@ import { useMatches } from "@/lib/useMatches";
 import { useEspnMatches } from "@/lib/useEspnMatches";
 import { useActualResults } from "@/lib/useActualResults";
 import { downloadBlob } from "@/lib/downloads";
+import { CalibrationPanel } from "@/components/oracle/CalibrationPanel";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 /** Calendar day where the visitor is, not in UTC. */
 function today(): string {
@@ -752,6 +753,7 @@ export function WorkspaceTabs(p: Props) {
             </strong>
           </div>
         </div>
+        <CalibrationPanel entries={p.entries} lang={p.prefs.lang} />
         {results.waiting > 0 && (
           <div className="notice">
             <p>
@@ -972,4 +974,5 @@ function ActualResult({
     </form>
   );
 }
+
 
