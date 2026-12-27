@@ -44,6 +44,7 @@ const fixtureSchema = z.object({
   score: z.object({ fulltime: goals }).optional(),
 });
 const FINISHED = ["FT", "AET", "PEN"];
+const MIN_SEASON = 2026;
 /** One malformed row must not hide the whole list. */
 function rows<T>(body: unknown, schema: z.ZodType<T>): T[] {
   const list = z.object({ response: z.array(z.unknown()) }).safeParse(body);
@@ -67,9 +68,7 @@ function finalScore(f: z.infer<typeof fixtureSchema>): string | null {
 }
 export function readFixtures(body: unknown, leagueId: number): Fixture[] {
   return rows(body, fixtureSchema)
-    .filter((f) =>
-      leagueId ? f.league.id === leagueId : LEAGUES.some((l) => l.id === f.league.id),
-    )
+    .filter((f) => f.league.season >= MIN_SEASON && (!leagueId || f.league.id === leagueId))
     .map((f) => {
       const actual = finalScore(f);
       return {
