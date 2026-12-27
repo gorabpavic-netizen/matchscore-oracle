@@ -200,4 +200,3 @@ export async function findResults(apiKey: string, ids: number[]) {
   }
   return { results, ...(last.failure ?? NO_FAILURE), quota: last.quota, checked };
 }
-

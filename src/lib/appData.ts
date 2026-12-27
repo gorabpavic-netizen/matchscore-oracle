@@ -62,6 +62,8 @@ export type Preferences = {
   lang: "en" | "hr";
   light: boolean;
   sound: boolean;
+  /** Off: the calculator shows only the predicted score. */
+  details: boolean;
   alternatives: number;
   heatmap: boolean;
   comparison: boolean;
@@ -72,6 +74,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   lang: "en",
   light: false,
   sound: false,
+  details: false,
   alternatives: 3,
   heatmap: true,
   comparison: true,

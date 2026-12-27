@@ -7,6 +7,7 @@ import {
   calculatePrediction,
   valueBet,
   oddsFromAverages,
+  pickScore,
   type Odds,
 } from "./calculationEngine";
 const odds = {
@@ -122,5 +123,54 @@ describe("ScoreOracle engine", () => {
   it("computes value from probability times odds less stake", () => {
     expect(valueBet(0.5, 2.2)).toBeCloseTo(0.1);
     expect(valueBet(0.4, 2)).toBeCloseTo(-0.2);
+  });
+});
+describe("high-scoring matches and contradictory odds", () => {
+  const goals = (p: ReturnType<typeof calculatePrediction>) =>
+    p.predictedScore.home + p.predictedScore.away;
+  const favourite = { home: 1.12, draw: 9.5, away: 19 };
+  it("shows a high score only when the goal odds make it likelier than not", () => {
+    const sure = calculatePrediction({ ...favourite, over25: 1.2, under25: 4.6 });
+    expect(sure.over35).toBeGreaterThanOrEqual(0.55);
+    expect(goals(sure)).toBeGreaterThanOrEqual(4);
+    expect(sure.predictedScore.home).toBeGreaterThan(sure.predictedScore.away);
+    expect(goals(calculatePrediction(odds))).toBeLessThan(4);
+  });
+  it("lets both teams score when the odds say so", () => {
+    const open = calculatePrediction({
+      home: 1.6,
+      draw: 5.2,
+      away: 4.6,
+      bttsYes: 1.3,
+      bttsNo: 3.5,
+      over25: 1.2,
+      under25: 4.6,
+    });
+    expect(goals(open)).toBeGreaterThanOrEqual(4);
+    expect(Math.min(open.predictedScore.home, open.predictedScore.away)).toBeGreaterThan(0);
+  });
+  it("never invents a high score without bookmaker goal odds", () => {
+    const only1x2 = { home: 1.03, draw: 19, away: 45 };
+    expect(calculatePrediction(only1x2).predictedScore).toEqual(
+      pickScore(calculatePrediction(only1x2).matrix),
+    );
+    const estimated = { ...favourite, over25: 1.2, under25: 4.6 };
+    const p = calculatePrediction(estimated, { estimated: true });
+    expect(p.predictedScore).toEqual(pickScore(p.matrix));
+  });
+  it("ignores a goal market that contradicts the rest and lowers the confidence", () => {
+    const clean = { home: 1.5, draw: 4.6, away: 6, over25: 1.55, under25: 2.45 };
+    const p = calculatePrediction({ ...clean, bttsYes: 4.5, bttsNo: 1.2 });
+    const reference = calculatePrediction(clean);
+    expect(p.predictedScore.home).toBe(reference.predictedScore.home);
+    expect(p.predictedScore.away).toBe(reference.predictedScore.away);
+    expect(p.over25).toBeCloseTo(reference.over25, 6);
+    expect(p.confidence).toBeLessThanOrEqual(35);
+  });
+  it("ignores a mistyped price instead of building a score on it", () => {
+    const typo = calculatePrediction({ home: 2.1, draw: 3.4, away: 3.25, over25: 18, under25: 2 });
+    const without = calculatePrediction({ home: 2.1, draw: 3.4, away: 3.25 });
+    expect(typo.predictedScore).toEqual(without.predictedScore);
+    expect(typo.confidence).toBeLessThanOrEqual(35);
   });
 });

@@ -113,7 +113,7 @@ export function confidenceMetrics(
   fitError: number,
   stats: AdvancedStats = {},
   context: MatchContext = {},
-  estimated = false,
+  unreliable = false,
 ): { overround: number; consistency: number; completeness: number; score: number } {
   const overround = 1 / odds.home + 1 / odds.draw + 1 / odds.away;
   const completeMarkets = [odds.bttsYes, odds.bttsNo, odds.over25, odds.under25].every(
@@ -131,8 +131,8 @@ export function confidenceMetrics(
     (Object.values(context).some(Boolean) ? 10 : 0) +
     (overround < 1.1 ? 10 : 0) +
     (completeMarkets && fitError < 0.07 ? 10 : 0);
-  // Estimated odds are not market evidence, however neatly the model fits its own numbers.
-  const score = estimated ? Math.min(raw, 35) : raw;
+  // Estimated or contradictory odds are not market evidence, however neatly the model fits them.
+  const score = unreliable ? Math.min(raw, 35) : raw;
   return {
     overround,
     consistency: Math.max(0, 1 - fitError / 0.2),
@@ -255,7 +255,13 @@ function distribution(lh: number, la: number, dc = false): number[] {
     ),
   );
 }
-type Constraint = { test: (h: number, a: number) => boolean; target: number; weight: number };
+type Constraint = {
+  test: (h: number, a: number) => boolean;
+  target: number;
+  weight: number;
+  /** Goal markets may be left out when they contradict the 1X2 odds. */
+  optional?: boolean;
+};
 function total(ps: number[], test: Constraint["test"]): number {
   return cells.reduce((s, c, i) => s + (test(c.home, c.away) ? (ps[i] ?? 0) : 0), 0);
 }
@@ -310,7 +316,7 @@ const outcomeOf = (home: number, away: number) => (home > away ? 0 : home === aw
  * The single likeliest score is 1-1 for most matches, even with a clear favourite. Counting the
  * outcome too keeps the exact-score hit rate and names the right outcome far more often.
  */
-export function pickScore(scores: Score[]): Score {
+export function pickScore(scores: Score[], minGoals = 0): Score {
   const outcomes = [0, 0, 0];
   for (const s of scores) {
     const i = outcomeOf(s.home, s.away);
@@ -318,103 +324,41 @@ export function pickScore(scores: Score[]): Score {
   }
   const value = (s: Score) =>
     s.probability + OUTCOME_WEIGHT * (outcomes[outcomeOf(s.home, s.away)] ?? 0);
-  return scores.reduce((best, s) => (value(s) > value(best) ? s : best));
+  return scores
+    .filter((s) => s.home + s.away >= minGoals)
+    .reduce((best, s) => (value(s) > value(best) ? s : best));
 }
 /**
- * Fair odds from season goal averages, for matches no bookmaker has priced. `played` is the
- * number of games behind the averages: few games pull the estimate towards a typical match.
+ * The likeliest single score of a high-scoring match still looks modest (2-0, 2-1), because the
+ * goals spread over many scores. When the market itself is this sure of four or more goals, only
+ * scores with that many goals are considered. Checked on 21,199 real matches: in the 351 that
+ * qualify, 62% really had four or more goals and the outcome hit rate stays the same.
  */
-export function oddsFromAverages(a: {
-  homeFor: number;
-  homeAgainst: number;
-  awayFor: number;
-  awayAgainst: number;
-  homePlayed: number;
-  awayPlayed: number;
-}): Odds {
-  const shrink = (value: number, typical: number, played: number) =>
-    (value * played + typical * SHRINK_GAMES) / (played + SHRINK_GAMES);
-  const lh =
-    (shrink(a.homeFor, TYPICAL_HOME, a.homePlayed) *
-      shrink(a.awayAgainst, TYPICAL_HOME, a.awayPlayed)) /
-    TYPICAL_HOME;
-  const la =
-    (shrink(a.awayFor, TYPICAL_AWAY, a.awayPlayed) *
-      shrink(a.homeAgainst, TYPICAL_AWAY, a.homePlayed)) /
-    TYPICAL_AWAY;
-  const ps = distribution(Math.min(6, Math.max(0.2, lh)), Math.min(6, Math.max(0.2, la)), true);
-  const fair = (test: Constraint["test"]) =>
-    Math.round(Math.min(100, Math.max(1.01, 1 / Math.max(total(ps, test), EPS))) * 100) / 100;
-  return {
-    home: fair((h, x) => h > x),
-    draw: fair((h, x) => h === x),
-    away: fair((h, x) => h < x),
-    bttsYes: fair((h, x) => h > 0 && x > 0),
-    bttsNo: fair((h, x) => h === 0 || x === 0),
-    over25: fair((h, x) => h + x > 2),
-    under25: fair((h, x) => h + x < 3),
-  };
+const HIGH_SCORING_CERTAINTY = 0.55;
+/** Four or more goals merely likelier than not: too unsure for 4, but 2-0 would contradict it. */
+const HIGH_SCORING_LIKELY = 0.5;
+/** `over(n)` is the chance of more than n goals. */
+export function goalFloor(over: (goals: number) => number): number {
+  if (over(3) < HIGH_SCORING_LIKELY) return 0;
+  if (over(3) < HIGH_SCORING_CERTAINTY) return 3;
+  let floor = 4;
+  while (floor < 8 && over(floor) >= HIGH_SCORING_CERTAINTY) floor++;
+  return floor;
 }
-const TYPICAL_HOME = 1.52;
-const TYPICAL_AWAY = 1.23;
-const SHRINK_GAMES = 8;
-/** Typical margin on a one-sided price, where the opposite odds are unknown. */
-const ONE_SIDED_MARGIN = 1.05;
-export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Prediction {
-  Object.values(odds).forEach((v) => {
-    if (v === undefined) return;
-    if (!Number.isFinite(v) || v < 1.01 || v > 100)
-      throw new Error("Odds must be between 1.01 and 100.");
-  });
-  const [home = 0, draw = 0, away = 0] = removeMargin([odds.home, odds.draw, odds.away]);
-  const btts =
-    odds.bttsYes !== undefined && odds.bttsNo !== undefined
-      ? (removeMargin([odds.bttsYes, odds.bttsNo])[0] ?? 0.5)
-      : 0.5;
-  const over =
-    odds.over25 !== undefined && odds.under25 !== undefined
-      ? (removeMargin([odds.over25, odds.under25])[0] ?? 0.5)
-      : 0.5;
-  const cs: Constraint[] = [
-    { test: (h, a) => h > a, target: home, weight: 1.4 },
-    { test: (h, a) => h === a, target: draw, weight: 1.4 },
-    { test: (h, a) => h < a, target: away, weight: 1.4 },
-    {
-      test: (h, a) => h > 0 && a > 0,
-      target: btts,
-      weight: odds.bttsYes !== undefined && odds.bttsNo !== undefined ? 1 : 0,
-    },
-    {
-      test: (h, a) => h + a > 2,
-      target: over,
-      weight: odds.over25 !== undefined && odds.under25 !== undefined ? 1.3 : 0,
-    },
-  ];
-  for (const [o, u, t] of [
-    [odds.over15, odds.under15, 1],
-    [odds.over35, odds.under35, 3],
-  ] as const) {
-    if (o !== undefined || u !== undefined) {
-      const target =
-        o !== undefined && u !== undefined
-          ? (removeMargin([o, u])[0] ?? 0)
-          : o !== undefined
-            ? 1 / (o * ONE_SIDED_MARGIN)
-            : 1 - 1 / ((u ?? 2) * ONE_SIDED_MARGIN);
-      cs.push({ test: (h, a) => h + a > t, target, weight: 0.6 });
-    }
-  }
-  if (odds.homeScores)
-    cs.push({ test: (h) => h > 0, target: 1 / (odds.homeScores * ONE_SIDED_MARGIN), weight: 0.5 });
-  if (odds.awayScores)
-    cs.push({
-      test: (_, a) => a > 0,
-      target: 1 / (odds.awayScores * ONE_SIDED_MARGIN),
-      weight: 0.5,
-    });
-  const weighted = cs
-    .filter((c) => c.weight > 0)
-    .map((c) => ({ ...c, hit: cells.map((cell) => (c.test(cell.home, cell.away) ? 1 : 0)) }));
+/** Real matches stay below this error 99.9% of the time; above it the odds contradict each other. */
+const CONTRADICTION = 0.05;
+/** Chances of a complete market sum to a little over one; far off means a typo or a mixed-up price. */
+function plausibleMargin(odds: number[]): boolean {
+  const sum = odds.reduce((total, o) => total + 1 / o, 0);
+  return sum > 0.96 && sum < 1.25;
+}
+type MarketFit = { home: number; away: number; error: number };
+/** Expected goals of both teams that come closest to all given markets. */
+function fitMarkets(constraints: Constraint[]): MarketFit {
+  const weighted = constraints.map((c) => ({
+    ...c,
+    hit: cells.map((cell) => (c.test(cell.home, cell.away) ? 1 : 0)),
+  }));
   const loss = (lh: number, la: number) => {
     const hs = poissonVector(lh),
       as = poissonVector(la);
@@ -466,6 +410,121 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
       }
     }
   }
+  const weight = constraints.reduce((sum, c) => sum + c.weight, 0);
+  return { home: lh, away: la, error: Math.sqrt(best / weight) };
+}
+/**
+ * Leaves out goal markets that contradict the match odds, one at a time, always the one whose
+ * removal helps most. The 1X2 odds stay: they are the most reliable prices on offer.
+ */
+function withoutContradictions(constraints: Constraint[]): {
+  constraints: Constraint[];
+  fit: MarketFit;
+  /** Error with every market included, so the removal does not hide how bad the input was. */
+  inputError: number;
+} {
+  let current = constraints;
+  let fit = fitMarkets(current);
+  const inputError = fit.error;
+  while (fit.error > CONTRADICTION) {
+    const options = current
+      .filter((c) => c.optional)
+      .map((dropped) => {
+        const rest = current.filter((c) => c !== dropped);
+        return { rest, fit: fitMarkets(rest) };
+      });
+    if (!options.length) break;
+    const best = options.reduce((a, b) => (b.fit.error < a.fit.error ? b : a));
+    current = best.rest;
+    fit = best.fit;
+  }
+  return { constraints: current, fit, inputError };
+}
+/**
+ * Fair odds from season goal averages, for matches no bookmaker has priced. `played` is the
+ * number of games behind the averages: few games pull the estimate towards a typical match.
+ */
+export function oddsFromAverages(a: {
+  homeFor: number;
+  homeAgainst: number;
+  awayFor: number;
+  awayAgainst: number;
+  homePlayed: number;
+  awayPlayed: number;
+}): Odds {
+  const shrink = (value: number, typical: number, played: number) =>
+    (value * played + typical * SHRINK_GAMES) / (played + SHRINK_GAMES);
+  const lh =
+    (shrink(a.homeFor, TYPICAL_HOME, a.homePlayed) *
+      shrink(a.awayAgainst, TYPICAL_HOME, a.awayPlayed)) /
+    TYPICAL_HOME;
+  const la =
+    (shrink(a.awayFor, TYPICAL_AWAY, a.awayPlayed) *
+      shrink(a.homeAgainst, TYPICAL_AWAY, a.homePlayed)) /
+    TYPICAL_AWAY;
+  const ps = distribution(Math.min(6, Math.max(0.2, lh)), Math.min(6, Math.max(0.2, la)), true);
+  const fair = (test: Constraint["test"]) =>
+    Math.round(Math.min(100, Math.max(1.01, 1 / Math.max(total(ps, test), EPS))) * 100) / 100;
+  return {
+    home: fair((h, x) => h > x),
+    draw: fair((h, x) => h === x),
+    away: fair((h, x) => h < x),
+    bttsYes: fair((h, x) => h > 0 && x > 0),
+    bttsNo: fair((h, x) => h === 0 || x === 0),
+    over25: fair((h, x) => h + x > 2),
+    under25: fair((h, x) => h + x < 3),
+  };
+}
+const TYPICAL_HOME = 1.52;
+const TYPICAL_AWAY = 1.23;
+const SHRINK_GAMES = 8;
+/** Typical margin on a one-sided price, where the opposite odds are unknown. */
+const ONE_SIDED_MARGIN = 1.05;
+export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Prediction {
+  Object.values(odds).forEach((v) => {
+    if (v === undefined) return;
+    if (!Number.isFinite(v) || v < 1.01 || v > 100)
+      throw new Error("Odds must be between 1.01 and 100.");
+  });
+  const [home = 0, draw = 0, away = 0] = removeMargin([odds.home, odds.draw, odds.away]);
+  const all: Constraint[] = [
+    { test: (h, a) => h > a, target: home, weight: 1.4 },
+    { test: (h, a) => h === a, target: draw, weight: 1.4 },
+    { test: (h, a) => h < a, target: away, weight: 1.4 },
+  ];
+  let mispriced = !plausibleMargin([odds.home, odds.draw, odds.away]);
+  /** With one side of a market missing, its margin is unknown, so the price counts for less. */
+  const add = (
+    yes: number | undefined,
+    no: number | undefined,
+    test: Constraint["test"],
+    weight: number,
+  ) => {
+    if (yes !== undefined && no !== undefined) {
+      if (plausibleMargin([yes, no]))
+        all.push({ test, target: removeMargin([yes, no])[0] ?? 0.5, weight, optional: true });
+      else mispriced = true;
+      return;
+    }
+    const price = yes ?? no;
+    if (price === undefined) return;
+    all.push({
+      test: yes === undefined ? (h, a) => !test(h, a) : test,
+      target: 1 / (price * ONE_SIDED_MARGIN),
+      weight: Math.min(weight, 0.6),
+      optional: true,
+    });
+  };
+  add(odds.bttsYes, odds.bttsNo, (h, a) => h > 0 && a > 0, 1);
+  add(odds.over25, odds.under25, (h, a) => h + a > 2, 1.3);
+  add(odds.over15, odds.under15, (h, a) => h + a > 1, 0.6);
+  add(odds.over35, odds.under35, (h, a) => h + a > 3, 0.6);
+  add(odds.homeScores, undefined, (h) => h > 0, 0.5);
+  add(odds.awayScores, undefined, (_, a) => a > 0, 0.5);
+  const { constraints: cs, fit, inputError: fitError } = withoutContradictions(all);
+  const contradictory = mispriced || fitError > CONTRADICTION;
+  let lh = fit.home,
+    la = fit.away;
   const marketLambdaHome = lh,
     marketLambdaAway = la;
   const adjusted = adjustedLambdas(lh, la, {
@@ -533,13 +592,21 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     topScores: ranked(m.ps).slice(0, 3),
   }));
   const topScores = ranked(final).slice(0, 10);
-  const fitError = Math.sqrt(
-    loss(marketLambdaHome, marketLambdaAway) / cs.reduce((s, c) => s + c.weight, 0),
-  );
   const matrix = cells
     .filter((c) => c.home <= 6 && c.away <= 6)
     .map((c) => ({ ...c, probability: final[c.home * SIZE + c.away] ?? 0 }));
-  const predictedScore = pickScore(matrix);
+  const over = (ps: number[], goals: number) => total(ps, (h, a) => h + a > goals);
+  // A high score needs evidence: goal odds from bookmakers, no contradictions, and every model
+  // agreeing. Otherwise the plain best pick stands.
+  const hasGoalOdds = [odds.over25, odds.under25, odds.over35, odds.under35].some(
+    (v) => v !== undefined,
+  );
+  const sureOfGoals =
+    hasGoalOdds &&
+    !contradictory &&
+    !options.estimated &&
+    specifications.every((m) => over(m.ps, 3) >= HIGH_SCORING_LIKELY);
+  const predictedScore = pickScore(matrix, sureOfGoals ? goalFloor((n) => over(final, n)) : 0);
   const expected = (side: "home" | "away") =>
     cells.reduce((sum, c, i) => sum + c[side] * (final[i] ?? 0), 0);
   const confidenceDetails = confidenceMetrics(
@@ -547,11 +614,11 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     fitError,
     options.stats,
     options.context,
-    options.estimated,
+    Boolean(options.estimated) || contradictory,
   );
   const warnings: string[] = [];
   if (options.estimated) warnings.push(WARNINGS.estimated.en);
-  if (fitError > 0.07) warnings.push(WARNINGS.disagree.en);
+  if (contradictory) warnings.push(WARNINGS.disagree.en);
   if (options.stats?.homeShots !== undefined || options.stats?.awayShots !== undefined)
     warnings.push(WARNINGS.shots.en);
   return {

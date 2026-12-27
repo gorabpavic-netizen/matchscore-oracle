@@ -2602,3 +2602,52 @@ footer {
 .notice p {
   margin-bottom: 10px;
 }
+.clean-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 46px 0 58px;
+  text-align: center;
+}
+.clean-score strong {
+  display: block;
+  color: var(--gold);
+  font-size: 132px;
+  font-weight: 750;
+  letter-spacing: -6px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.clean-score span {
+  display: block;
+  margin-top: 18px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.clean-score i {
+  color: var(--faint);
+  font-size: 56px;
+  font-style: normal;
+  line-height: 132px;
+}
+@media (min-width: 901px) {
+  .results-column:has(> .results-panel.clean) {
+    position: sticky;
+    top: 25px;
+  }
+}
+@media (max-width: 600px) {
+  .clean-score {
+    padding: 28px 0 38px;
+  }
+  .clean-score strong {
+    font-size: 104px;
+  }
+  .clean-score i {
+    font-size: 44px;
+    line-height: 104px;
+  }
+}

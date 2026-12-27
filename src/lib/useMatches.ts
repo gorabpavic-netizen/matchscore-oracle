@@ -1,4 +1,4 @@
-  import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { getLeagueOdds, getMatches, getMatchOdds } from "./football.functions";
 import type { FootballProblem, Quota } from "./footballData";

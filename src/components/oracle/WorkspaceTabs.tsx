@@ -301,12 +301,6 @@ export function WorkspaceTabs(p: Props) {
               leagueOptions,
             )}
             {pick(
-              t("Alternative scores", "Alternativni rezultati"),
-              String(p.prefs.alternatives),
-              (v) => p.setPrefs((x) => ({ ...x, alternatives: Number(v) })),
-              [3, 5, 10].map((n) => ({ value: String(n), label: String(n) })),
-            )}
-            {pick(
               t("Language", "Jezik"),
               p.prefs.lang,
               (v) => p.setPrefs((x) => ({ ...x, lang: v === "hr" ? "hr" : "en" })),
@@ -318,13 +312,28 @@ export function WorkspaceTabs(p: Props) {
             {switcher(t("Light mode", "Svijetli način"), p.prefs.light, (v) =>
               p.setPrefs((x) => ({ ...x, light: v })),
             )}
-            {switcher(t("Show heatmap", "Prikaži kartu rezultata"), p.prefs.heatmap, (v) =>
-              p.setPrefs((x) => ({ ...x, heatmap: v })),
-            )}
             {switcher(
-              t("Show market comparison", "Prikaži usporedbu tržišta"),
-              p.prefs.comparison,
-              (v) => p.setPrefs((x) => ({ ...x, comparison: v })),
+              t("Show detailed analysis", "Prikaži detaljnu analizu"),
+              p.prefs.details,
+              (v) => p.setPrefs((x) => ({ ...x, details: v })),
+            )}
+            {p.prefs.details && (
+              <>
+                {pick(
+                  t("Alternative scores", "Alternativni rezultati"),
+                  String(p.prefs.alternatives),
+                  (v) => p.setPrefs((x) => ({ ...x, alternatives: Number(v) })),
+                  [3, 5, 10].map((n) => ({ value: String(n), label: String(n) })),
+                )}
+                {switcher(t("Show heatmap", "Prikaži kartu rezultata"), p.prefs.heatmap, (v) =>
+                  p.setPrefs((x) => ({ ...x, heatmap: v })),
+                )}
+                {switcher(
+                  t("Show market comparison", "Prikaži usporedbu tržišta"),
+                  p.prefs.comparison,
+                  (v) => p.setPrefs((x) => ({ ...x, comparison: v })),
+                )}
+              </>
             )}
             {switcher(t("Calculation sound", "Zvuk izračuna"), p.prefs.sound, (v) =>
               p.setPrefs((x) => ({ ...x, sound: v })),
@@ -853,7 +862,7 @@ export function WorkspaceTabs(p: Props) {
                   }
                 />
                 <button className="subtle-button" onClick={() => p.onEntry(e)}>
-                  {t("Full analysis", "Puna analiza")}
+                  {p.prefs.details ? t("Full analysis", "Puna analiza") : t("Open", "Otvori")}
                   <ArrowRight size={14} />
                 </button>
               </div>

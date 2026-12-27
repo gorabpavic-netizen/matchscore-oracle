@@ -9,7 +9,13 @@ export function downloadBlob(blob: Blob, name: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-export async function shareImage(result: Prediction, home: string, away: string, hr: boolean) {
+export async function shareImage(
+  result: Prediction,
+  home: string,
+  away: string,
+  hr: boolean,
+  details: boolean,
+) {
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
   canvas.height = 630;
@@ -35,11 +41,12 @@ export async function shareImage(result: Prediction, home: string, away: string,
   ctx.fillText(`${result.predictedScore.home} - ${result.predictedScore.away}`, 600, 375);
   ctx.fillStyle = "#00d4aa";
   ctx.font = "26px sans-serif";
-  ctx.fillText(
-    `${hr ? "Pouzdanost podataka" : "Data confidence"}: ${result.confidence}% · ${hr ? "Vjerojatnost rezultata" : "Score probability"}: ${(result.predictedScore.probability * 100).toFixed(1)}%`,
-    600,
-    450,
-  );
+  if (details)
+    ctx.fillText(
+      `${hr ? "Pouzdanost podataka" : "Data confidence"}: ${result.confidence}% · ${hr ? "Vjerojatnost rezultata" : "Score probability"}: ${(result.predictedScore.probability * 100).toFixed(1)}%`,
+      600,
+      450,
+    );
   ctx.font = "19px sans-serif";
   ctx.fillStyle = "#aabdb9";
   ctx.fillText(

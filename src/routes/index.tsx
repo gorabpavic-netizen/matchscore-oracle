@@ -377,6 +377,8 @@ function ScoreOracle() {
     }
   }
   function predictionText() {
+    if (!prefs.details)
+      return `⚽ ScoreOracle${example ? t(" · Example", " · Primjer") : ""}\n${homeTeam || t("Home", "Domaćin")} ${top.home}–${top.away} ${awayTeam || t("Away", "Gost")}\n${t("Statistical estimate, not a guarantee.", "Statistička procjena, ne jamstvo.")}`;
     return `⚽ ScoreOracle${example ? " · Example analysis" : ""}\n${`${result.predictedScore?.home}–${result.predictedScore?.away} — ${pct(result.predictedScore?.probability ?? 0)}`}\nExpected goals: ${result.expectedHome.toFixed(2)} – ${result.expectedAway.toFixed(2)}\nBTTS: ${pct(result.btts)} | Over 2.5: ${pct(result.over25)}\nStatistical estimates, not guarantees. No betting advice.`;
   }
   async function share() {
@@ -1019,8 +1021,8 @@ function ScoreOracle() {
                   <h3>{t("More than a simple Poisson model.", "Više od Poissonova modela.")}</h3>
                   <p>
                     {t(
-                      "Several score models are matched to the odds, then combined. Checked on 9,131 real matches.",
-                      "Više modela usklađuje se s kvotama i zatim spaja. Provjereno na 9.131 stvarnoj utakmici.",
+                      "Several score models are matched to the odds, then combined. Checked on 21,199 real matches.",
+                      "Više modela usklađuje se s kvotama i zatim spaja. Provjereno na 21.199 stvarnih utakmica.",
                     )}
                   </p>
                   <button onClick={() => setMethods(!methods)}>
@@ -1033,7 +1035,7 @@ function ScoreOracle() {
             <div className="results-column">
               <motion.section
                 id="prediction-result"
-                className="panel results-panel"
+                className={`panel results-panel ${prefs.details ? "" : "clean"}`}
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.1 }}
@@ -1046,19 +1048,23 @@ function ScoreOracle() {
                       </span>
                       {t("Your predicted score", "Prognozirani rezultat")}
                     </h2>
-                    <p>
-                      {t(
-                        "One concrete score, weighed together with the likeliest outcome.",
-                        "Jedan konkretan rezultat, usklađen s vjerojatnim ishodom.",
-                      )}
-                    </p>
+                    {prefs.details && (
+                      <p>
+                        {t(
+                          "One concrete score, weighed together with the likeliest outcome.",
+                          "Jedan konkretan rezultat, usklađen s vjerojatnim ishodom.",
+                        )}
+                      </p>
+                    )}
                   </div>
-                  <span className={`analysis-badge ${example ? "" : "live"}`}>
-                    <span />
-                    {example
-                      ? t("EXAMPLE ANALYSIS", "PRIMJER ANALIZE")
-                      : t("ANALYSIS READY", "ANALIZA SPREMNA")}
-                  </span>
+                  {(prefs.details || example) && (
+                    <span className={`analysis-badge ${example ? "" : "live"}`}>
+                      <span />
+                      {example
+                        ? t("EXAMPLE ANALYSIS", "PRIMJER ANALIZE")
+                        : t("ANALYSIS READY", "ANALIZA SPREMNA")}
+                    </span>
+                  )}
                 </div>
                 <div className="results-content" aria-live="polite" aria-busy={busy}>
                   {busy ? (
@@ -1074,6 +1080,18 @@ function ScoreOracle() {
                       {[0, 1, 2, 3].map((n) => (
                         <div className="skeleton-line" key={n} />
                       ))}
+                    </div>
+                  ) : !prefs.details ? (
+                    <div className="clean-score" data-testid="predicted-score">
+                      <div>
+                        <strong>{top.home}</strong>
+                        <span>{homeTeam || t("Home", "Domaćin")}</span>
+                      </div>
+                      <i aria-hidden="true">–</i>
+                      <div>
+                        <strong>{top.away}</strong>
+                        <span>{awayTeam || t("Away", "Gost")}</span>
+                      </div>
                     </div>
                   ) : (
                     <>
@@ -1240,6 +1258,7 @@ function ScoreOracle() {
                           homeTeam || t("Home", "Domaćin"),
                           awayTeam || t("Away", "Gost"),
                           lang === "hr",
+                          prefs.details,
                         ).catch(() =>
                           toast.error(t("Image sharing failed.", "Dijeljenje slike nije uspjelo.")),
                         )
@@ -1254,55 +1273,57 @@ function ScoreOracle() {
                   </div>
                 </div>
               </motion.section>
-              <section className="verdict-grid">
-                <div className="panel verdict-card">
-                  <span className="verdict-icon">
-                    <Target size={18} />
-                  </span>
-                  <div>
-                    <small>{t("BOTH TEAMS TO SCORE", "OBA TIMA DAJU GOL")}</small>
-                    <h3>
-                      {result.btts >= 0.5
-                        ? t("Yes, both score", "Da, oba daju gol")
-                        : t("No, not both", "Ne, ne oba")}
-                      <span>{pct(Math.max(result.btts, 1 - result.btts))}</span>
-                    </h3>
-                    <div className="verdict-bar">
-                      <span
-                        style={{
-                          width: `${(Math.max(result.btts, 1 - result.btts) * 100).toFixed(3)}%`,
-                        }}
-                      />
+              {prefs.details && (
+                <section className="verdict-grid">
+                  <div className="panel verdict-card">
+                    <span className="verdict-icon">
+                      <Target size={18} />
+                    </span>
+                    <div>
+                      <small>{t("BOTH TEAMS TO SCORE", "OBA TIMA DAJU GOL")}</small>
+                      <h3>
+                        {result.btts >= 0.5
+                          ? t("Yes, both score", "Da, oba daju gol")
+                          : t("No, not both", "Ne, ne oba")}
+                        <span>{pct(Math.max(result.btts, 1 - result.btts))}</span>
+                      </h3>
+                      <div className="verdict-bar">
+                        <span
+                          style={{
+                            width: `${(Math.max(result.btts, 1 - result.btts) * 100).toFixed(3)}%`,
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="panel verdict-card">
-                  <span className="verdict-icon gold">
-                    <BarChart3 size={18} />
-                  </span>
-                  <div>
-                    <small>{t("TOTAL MATCH GOALS", "UKUPNO GOLOVA")}</small>
-                    <h3>
-                      {result.over25 >= 0.5
-                        ? t("Over 2.5 goals", "Više 2.5 gola")
-                        : t("Under 2.5 goals", "Manje 2.5 gola")}
-                      <span>{pct(Math.max(result.over25, 1 - result.over25))}</span>
-                    </h3>
-                    <div className="verdict-bar gold">
-                      <span
-                        style={{
-                          width: `${(Math.max(result.over25, 1 - result.over25) * 100).toFixed(3)}%`,
-                        }}
-                      />
+                  <div className="panel verdict-card">
+                    <span className="verdict-icon gold">
+                      <BarChart3 size={18} />
+                    </span>
+                    <div>
+                      <small>{t("TOTAL MATCH GOALS", "UKUPNO GOLOVA")}</small>
+                      <h3>
+                        {result.over25 >= 0.5
+                          ? t("Over 2.5 goals", "Više 2.5 gola")
+                          : t("Under 2.5 goals", "Manje 2.5 gola")}
+                        <span>{pct(Math.max(result.over25, 1 - result.over25))}</span>
+                      </h3>
+                      <div className="verdict-bar gold">
+                        <span
+                          style={{
+                            width: `${(Math.max(result.over25, 1 - result.over25) * 100).toFixed(3)}%`,
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-              </section>
+                </section>
+              )}
             </div>
-            <ResultsExtras result={result} odds={resultOdds} prefs={prefs} />
+            {prefs.details && <ResultsExtras result={result} odds={resultOdds} prefs={prefs} />}
           </div>
         )}
-        {!historyTab && (
+        {!historyTab && prefs.details && (
           <div className="detail-grid">
             <section className="panel heatmap-panel" hidden={!prefs.heatmap}>
               <div className="panel-heading">
