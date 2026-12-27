@@ -136,6 +136,17 @@ describe("high-scoring matches and contradictory odds", () => {
     expect(sure.predictedScore.home).toBeGreaterThan(sure.predictedScore.away);
     expect(goals(calculatePrediction(odds))).toBeLessThan(4);
   });
+  it("also recognises a high-scoring match from over 1.5 odds alone", () => {
+    const open = calculatePrediction({
+      home: 1.15,
+      draw: 8.5,
+      away: 15,
+      over15: 1.06,
+      under15: 9,
+    });
+    expect(open.over35).toBeGreaterThanOrEqual(0.55);
+    expect(goals(open)).toBeGreaterThanOrEqual(4);
+  });
   it("lets both teams score when the odds say so", () => {
     const open = calculatePrediction({
       home: 1.6,
@@ -174,3 +185,4 @@ describe("high-scoring matches and contradictory odds", () => {
     expect(typo.confidence).toBeLessThanOrEqual(35);
   });
 });
+
