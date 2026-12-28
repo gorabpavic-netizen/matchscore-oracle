@@ -269,8 +269,8 @@ export function fixtureContext(fixtures: Fixture[]): string {
       .map(([k, v]) => `${k} ${v}`)
       .join(", ");
     try {
-      const p = calculatePrediction(o, { estimated: Boolean(f.estimated) });
-      const top = p.topScores
+            const p = calculatePrediction(o, { estimated: Boolean(f.estimated), ...(f.league ? { league: f.league } : {}) });
+  const top = p.topScores
         .slice(0, 3)
         .map((s) => `${s.home}-${s.away} (${pct(s.probability)})`)
         .join(", ");
@@ -385,3 +385,5 @@ export function explainAiProblem(problem: AiProblem, hr: boolean, detail = ""): 
   };
   return detail && problem !== "key" ? `${text[problem]} (${detail})` : text[problem];
 }
+
+    
