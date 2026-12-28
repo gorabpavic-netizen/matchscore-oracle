@@ -204,7 +204,7 @@ export async function askAi(input: {
               parts: [{ text: m.text }],
             })),
             ...(grounded ? { tools: [{ google_search: {} }] } : {}),
-            generationConfig: { temperature: 0.5 },
+            generationConfig: { temperature: 0.2 },
           }),
         },
         110000,
@@ -282,7 +282,7 @@ export async function askAi(input: {
           body: JSON.stringify({
             model: m,
             messages,
-            temperature: 0.5,
+            temperature: 0.2,
             ...(tools ? { tools: [{ type: "browser_search" }], tool_choice: "auto" } : {}),
           }),
         },
@@ -328,7 +328,7 @@ export async function askAi(input: {
         body: JSON.stringify({
           model,
           messages,
-          temperature: 0.5,
+          temperature: 0.2,
           ...(web ? { plugins: [{ id: "web", max_results: 5 }] } : {}),
         }),
       },
@@ -406,3 +406,4 @@ function readChoice(r: Sent, via: string, extra: Source[] = []): AiReply {
   ].filter((x) => !seen.has(x.url) && seen.add(x.url));
   return { text, sources: sources.slice(0, 8), searchWidget: "", problem: "", detail: "", via };
 }
+
