@@ -134,30 +134,14 @@ export const entrySchema = z.object({
   id: z.string().uuid(),
   time: z.string().datetime(),
   odds: oddsSchema,
-  options: z.object({
+   options: z.object({
     stats: statsSchema.optional(),
     context: z.record(z.string(), z.boolean()).optional(),
+    league: z.string().max(100).optional(),
     estimated: z.boolean().optional(),
     estimatedMarkets: z.array(z.enum(["home", "draw", "away", "bttsYes", "bttsNo", "over25", "under25", "over15", "under15", "over35", "under35", "homeScores", "awayScores"])).optional(),
   }),
-  favorite: z.boolean(),
-  homeTeam: z.string().max(100).optional(),
-  awayTeam: z.string().max(100).optional(),
-  league: z.string().max(100).optional(),
-  matchId: z.string().max(100).optional(),
-  kickoff: z.string().max(40).optional(),
-  refreshedAt: z.string().datetime().optional(),
-  openingOdds: oddsSchema.optional(),
-  actual: z
-    .string()
-    .regex(/^\d{1,2}-\d{1,2}$/)
-    .optional(),
-});
-export function hydrateEntry(value: unknown): Entry {
-  const validated = entrySchema.parse(value);
-  const e = JSON.parse(JSON.stringify(validated)) as Omit<Entry, "result">;
-  return { ...e, result: calculatePrediction(e.odds, e.options) };
-}
+
 function cell(value: string): string {
   return '"' + (/^[=+@\-\t\r]/.test(value) ? "'" + value : value).replaceAll('"', '""') + '"';
 }
