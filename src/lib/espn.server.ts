@@ -1,42 +1,147 @@
-import { ESPN_LEAGUES, readEspnFixtures, readEspnSummaryOdds, readEspnStandings } from "./espnData";
-import { oddsFromAverages } from "./calculationEngine";
+import {
+  ESPN_LEAGUES,
+  readEspnFixtures,
+  readEspnStandings,
+  readEspnSummaryContext,
+  readEspnSummaryOdds,
+  type EspnSummaryContext,
+} from "./espnData";
+import { oddsFromAverages, type Odds } from "./calculationEngine";
 import { addDays } from "./footballData";
 import type { Fixture } from "./appData";
 
-async function read(url: string): Promise<unknown> {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(12000),
-    headers: { Accept: "application/json", "User-Agent": "ScoreOracle/1.0" },
-  });
-  if (!response.ok) throw new Error(`ESPN status ${response.status}`);
-  return response.json();
+type CacheEntry = { data: unknown; expires: number };
+const responseCache = new Map<string, CacheEntry>();
+
+export function clearEspnCache(): void {
+  responseCache.clear();
 }
 
-const MAX_SUMMARY_ENRICH = 24;
+function readCached(url: string, ttlMs: number): Promise<unknown> {
+  const hit = responseCache.get(url);
+  if (hit && hit.expires > Date.now()) return Promise.resolve(hit.data);
+  return fetch(url, {
+    signal: AbortSignal.timeout(12000),
+    headers: { Accept: "application/json", "User-Agent": "ScoreOracle/1.0" },
+  }).then(async (response) => {
+    if (!response.ok) throw new Error(`ESPN status ${response.status}`);
+    const data: unknown = await response.json();
+    if (responseCache.size > 400) {
+      const now = Date.now();
+      for (const [k, v] of responseCache) if (v.expires <= now) responseCache.delete(k);
+    }
+    responseCache.set(url, { data, expires: Date.now() + ttlMs });
+    return data;
+  });
+}
 
-/** On-demand lookup is not subject to the list's first-24 enrichment limit. */
-export async function findEspnMatchOdds(input: { leagueId: number; eventId: string }) {
+const STANDINGS_TTL_MS = 30 * 60 * 1000;
+const SCOREBOARD_TTL_MS = 5 * 60 * 1000;
+const SUMMARY_TTL_MS = 10 * 60 * 1000;
+const MAX_SUMMARY_ENRICH = 48;
+
+function applySummaryContext(target: Fixture, ctx: EspnSummaryContext): void {
+  if (ctx.homeForm) target.homeForm = ctx.homeForm;
+  if (ctx.awayForm) target.awayForm = ctx.awayForm;
+  if (ctx.homeRecord) target.homeRecord = ctx.homeRecord;
+  if (ctx.awayRecord) target.awayRecord = ctx.awayRecord;
+  if (ctx.h2h) target.h2h = ctx.h2h;
+  if (ctx.homeAvgFor !== undefined) target.homeAvgFor = ctx.homeAvgFor;
+  if (ctx.homeAvgAgainst !== undefined) target.homeAvgAgainst = ctx.homeAvgAgainst;
+  if (ctx.awayAvgFor !== undefined) target.awayAvgFor = ctx.awayAvgFor;
+  if (ctx.awayAvgAgainst !== undefined) target.awayAvgAgainst = ctx.awayAvgAgainst;
+  if (ctx.homeRecentGames !== undefined) target.homeRecentGames = ctx.homeRecentGames;
+  if (ctx.awayRecentGames !== undefined) target.awayRecentGames = ctx.awayRecentGames;
+}
+
+function estimateFromRecentForm(ctx: EspnSummaryContext) {
+  if (
+    ctx.homeAvgFor === undefined ||
+    ctx.homeAvgAgainst === undefined ||
+    ctx.awayAvgFor === undefined ||
+    ctx.awayAvgAgainst === undefined ||
+    !ctx.homeRecentGames ||
+    !ctx.awayRecentGames
+  ) {
+    return null;
+  }
+  return oddsFromAverages({
+    homeFor: ctx.homeAvgFor,
+    homeAgainst: ctx.homeAvgAgainst,
+    awayFor: ctx.awayAvgFor,
+    awayAgainst: ctx.awayAvgAgainst,
+    homePlayed: ctx.homeRecentGames,
+    awayPlayed: ctx.awayRecentGames,
+    overall: true,
+  });
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const idx = next++;
+      const item = items[idx];
+      if (item !== undefined) out[idx] = await fn(item);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+/** On-demand lookup is not subject to the list's enrichment limit. */
+export async function findEspnMatchOdds(input: { leagueId: number; eventId: string }): Promise<{
+  odds: Odds | null;
+  oddsSource: Fixture["oddsSource"];
+  estimated: boolean;
+  context?: EspnSummaryContext | undefined;
+}> {
   const slug = ESPN_LEAGUES[input.leagueId];
-  if (!slug) return { odds: null, oddsSource: undefined, estimated: false };
-  const summary = await read(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${input.eventId}`).catch(() => null);
+  if (!slug) return { odds: null, oddsSource: undefined, estimated: false, context: undefined };
+  const summary = await readCached(
+    `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${input.eventId}`,
+    SUMMARY_TTL_MS,
+  ).catch(() => null);
   const prices = readEspnSummaryOdds(summary);
-  if (prices) return { odds: prices.odds, oddsSource: prices.source, estimated: false };
-  // Summary supplies team IDs; never match teams by their possibly ambiguous names.
-  const doc = summary as { header?: { competitions?: { competitors?: { homeAway?: string; team?: { id?: string } }[] }[] } } | null;
-  const teams = doc?.header?.competitions?.[0]?.competitors ?? [];
-  const homeId = teams.find(t => t.homeAway === "home")?.team?.id;
-  const awayId = teams.find(t => t.homeAway === "away")?.team?.id;
-  if (!homeId || !awayId) return { odds: null, oddsSource: undefined, estimated: false };
-  const standings = await read(`https://site.api.espn.com/apis/v2/sports/soccer/${slug}/standings`).catch(() => null);
-  const stats = readEspnStandings(standings), home = stats.get(homeId), away = stats.get(awayId);
-  if (!home || !away) return { odds: null, oddsSource: undefined, estimated: false };
-  return { odds: oddsFromAverages({ homeFor: home.scored / home.played, homeAgainst: home.conceded / home.played,
-    awayFor: away.scored / away.played, awayAgainst: away.conceded / away.played,
-<<<<<<< HEAD
-    homePlayed: home.played, awayPlayed: away.played, overall: true }), oddsSource: "estimated" as const, estimated: true };
-=======
-    homePlayed: home.played, awayPlayed: away.played }), oddsSource: "estimated" as const, estimated: true };
->>>>>>> 822bb91ed97ab1400557c0d6545a7d5b6e03bddf
+  const ctx = readEspnSummaryContext(summary);
+  if (prices) {
+    return { odds: prices.odds, oddsSource: prices.source, estimated: false, context: ctx };
+  }
+  if (ctx.homeId && ctx.awayId) {
+    const standings = await readCached(
+      `https://site.api.espn.com/apis/v2/sports/soccer/${slug}/standings`,
+      STANDINGS_TTL_MS,
+    ).catch(() => null);
+    const stats = readEspnStandings(standings);
+    const home = stats.get(ctx.homeId);
+    const away = stats.get(ctx.awayId);
+    if (home && away) {
+      return {
+        odds: oddsFromAverages({
+          homeFor: home.scored / home.played,
+          homeAgainst: home.conceded / home.played,
+          awayFor: away.scored / away.played,
+          awayAgainst: away.conceded / away.played,
+          homePlayed: home.played,
+          awayPlayed: away.played,
+          overall: true,
+        }),
+        oddsSource: "estimated" as const,
+        estimated: true,
+        context: ctx,
+      };
+    }
+  }
+  const formOdds = estimateFromRecentForm(ctx);
+  if (formOdds) {
+    return { odds: formOdds, oddsSource: "estimated" as const, estimated: true, context: ctx };
+  }
+  return { odds: null, oddsSource: undefined, estimated: false, context: ctx };
 }
 
 /** Only public ESPN data, fixed hosts and allowlisted leagues; no user credentials. */
@@ -57,40 +162,40 @@ export async function findEspnMatches(input: {
     day: "2-digit",
   });
   const currentDay = formatter.format(new Date());
+  const includeStandings = input.date >= addDays(currentDay, -1);
+  const dates = Array.from({ length: input.days + 2 }, (_, i) => addDays(input.date, i - 1));
 
-  // Sequential leagues bound outbound concurrency to three requests at a time.
-  for (const id of leagues) {
+  // Fetch leagues in parallel (bounded concurrency 4) so "All leagues" loads in ~2s instead of ~12s.
+  await mapWithConcurrency(leagues, 4, async (id) => {
     const slug = ESPN_LEAGUES[id];
     if (!slug) {
       failed++;
-      continue;
+      return;
     }
-    let standings: unknown = null;
-    if (input.date >= currentDay) {
-      standings = await read(
-        `https://site.api.espn.com/apis/v2/sports/soccer/${slug}/standings`,
-      ).catch(() => null);
-    }
-    const dates = Array.from({ length: input.days + 2 }, (_, i) => addDays(input.date, i - 1));
-    for (let i = 0; i < dates.length; i += 3) {
-      const results = await Promise.allSettled(
-        dates
-          .slice(i, i + 3)
-          .map((date) =>
-            read(
-              `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${date.replaceAll("-", "")}&limit=100`,
-            ),
-          ),
-      );
-      for (const result of results) {
-        if (result.status === "rejected") {
-          failed++;
-          continue;
-        }
-        fixtures.push(...readEspnFixtures(result.value, id, standings));
+    const standingsPromise = includeStandings
+      ? readCached(
+          `https://site.api.espn.com/apis/v2/sports/soccer/${slug}/standings`,
+          STANDINGS_TTL_MS,
+        ).catch(() => null)
+      : Promise.resolve(null);
+    const boardPromises = dates.map((date) =>
+      readCached(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${date.replaceAll("-", "")}&limit=100`,
+        SCOREBOARD_TTL_MS,
+      ),
+    );
+    const [standings, ...boards] = await Promise.all([
+      standingsPromise,
+      ...boardPromises.map((p) => p.then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const }))),
+    ]);
+    for (const board of boards) {
+      if (!board.ok) {
+        failed++;
+        continue;
       }
+      fixtures.push(...readEspnFixtures(board.value, id, standings));
     }
-  }
+  });
 
   const end = addDays(input.date, input.days - 1);
   const unique = new Map(
@@ -103,34 +208,42 @@ export async function findEspnMatches(input: {
   );
   const list = [...unique.values()].sort((a, b) => a.kickoff.localeCompare(b.kickoff));
 
-  // Enrich upcoming matches with ESPN summary to pick up Bet 365 odds when published.
+  // Enrich upcoming matches with ESPN summary for Bet365 odds, real form, records, and H2H.
   const upcoming = list.filter((f) => f.status === "NS").slice(0, MAX_SUMMARY_ENRICH);
-  for (let i = 0; i < upcoming.length; i += 3) {
-    const batch = upcoming.slice(i, i + 3);
-    const summaries = await Promise.allSettled(
-      batch.map((f) => {
-        const slug = f.leagueId ? ESPN_LEAGUES[f.leagueId] : undefined;
-        const eventId = f.id.replace(/^espn-/, "");
-        if (!slug || !/^\d+$/.test(eventId)) return Promise.resolve(null);
-        return read(
-          `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${eventId}`,
-        );
-      }),
-    );
-    summaries.forEach((result, idx) => {
-      if (result.status !== "fulfilled" || !result.value) return;
-      const target = batch[idx];
-      if (!target) return;
-      const enriched = readEspnSummaryOdds(result.value);
-      if (!enriched) return;
-      // Prefer Bet 365, or fill in markets missing from scoreboard.
+  const summaries = await mapWithConcurrency(upcoming, 6, async (f) => {
+    const slug = f.leagueId ? ESPN_LEAGUES[f.leagueId] : undefined;
+    const eventId = f.id.replace(/^espn-/, "");
+    if (!slug || !/^\d+$/.test(eventId)) return null;
+    return readCached(
+      `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${eventId}`,
+      SUMMARY_TTL_MS,
+    ).catch(() => null);
+  });
+
+  summaries.forEach((summary, idx) => {
+    if (!summary) return;
+    const target = upcoming[idx];
+    if (!target) return;
+    const ctx = readEspnSummaryContext(summary);
+    applySummaryContext(target, ctx);
+
+    const enriched = readEspnSummaryOdds(summary);
+    if (enriched) {
       if (enriched.source === "bet365" || !target.odds || target.estimated) {
         target.odds = { ...(target.estimated ? {} : target.odds), ...enriched.odds };
         target.oddsSource = enriched.source;
         target.estimated = false;
       }
-    });
-  }
+    } else if (!target.odds) {
+      // Cup / UCL / missing standings fallback: estimate odds from last-5 match goals.
+      const formOdds = estimateFromRecentForm(ctx);
+      if (formOdds) {
+        target.odds = formOdds;
+        target.oddsSource = "estimated";
+        target.estimated = true;
+      }
+    }
+  });
 
   return { fixtures: list, failed };
 }

@@ -1,16 +1,45 @@
-import { type Odds, type Prediction, removeMargin } from "@/lib/calculationEngine";
+import { type BookOdds, type Odds, type Prediction, removeMargin } from "@/lib/calculationEngine";
 import { shinProbabilities } from "@/lib/marketSharpness";
 import { topTicketPicks } from "@/lib/ticketPicks";
 import { type Preferences } from "@/lib/appData";
+
+function FormBadges({ form }: { form: string }) {
+  return (
+    <span className="form-pills" aria-label={form}>
+      {form
+        .slice(0, 5)
+        .split("")
+        .map((ch, i) => (
+          <span key={i} className={`form-pill ${ch.toLowerCase()}`}>
+            {ch}
+          </span>
+        ))}
+    </span>
+  );
+}
 
 export function ResultsExtras({
   result,
   odds,
   prefs,
+  books,
+  homeTeam,
+  awayTeam,
+  homeForm,
+  awayForm,
+  homeRecord,
+  awayRecord,
 }: {
   result: Prediction;
   odds: Odds;
   prefs: Preferences;
+  books?: BookOdds[] | undefined;
+  homeTeam?: string | undefined;
+  awayTeam?: string | undefined;
+  homeForm?: string | undefined;
+  awayForm?: string | undefined;
+  homeRecord?: string | undefined;
+  awayRecord?: string | undefined;
 }) {
   const t = (en: string, hr: string) => (prefs.lang === "hr" ? hr : en);
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
@@ -35,7 +64,7 @@ export function ResultsExtras({
         odds.over25 && odds.under25 ? removeMargin([odds.over25, odds.under25])[0] : undefined,
     },
   ];
-  const ticketPicks = topTicketPicks(result, odds, undefined, 5);
+  const ticketPicks = topTicketPicks(result, odds, books, 5);
   const tierLabel = (tier: "safe" | "balanced" | "value") =>
     tier === "value"
       ? t("VALUE", "VALUE")
@@ -49,6 +78,47 @@ export function ResultsExtras({
         <h2>{t("The complete picture", "Potpuna slika utakmice")}</h2>
       </div>
       <div className="extras-body">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card/50 px-3 py-2 text-xs">
+          <span className="text-muted-foreground">
+            {t("Expected goals (xG)", "Očekivani golovi (xG)")}:{" "}
+            <strong className="text-foreground">
+              {result.expectedHome.toFixed(2)} – {result.expectedAway.toFixed(2)}
+            </strong>{" "}
+            <span className="text-muted-foreground">
+              ({t("total", "ukupno")} {(result.expectedHome + result.expectedAway).toFixed(2)})
+            </span>
+          </span>
+          <span className="text-muted-foreground">
+            {t("Margin", "Marža")}:{" "}
+            <strong className="text-foreground">
+              {((1 / odds.home + 1 / odds.draw + 1 / odds.away - 1) * 100).toFixed(1)}%
+            </strong>
+          </span>
+        </div>
+
+        {(homeForm || awayForm) && (
+          <div className="grid gap-1.5 rounded-md border border-border/70 bg-card/40 px-3 py-2 text-xs sm:grid-cols-2">
+            {homeForm && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-medium text-foreground">
+                  {homeTeam || t("Home", "Domaćin")}
+                  {homeRecord ? <small className="ml-1 font-normal text-muted-foreground">{homeRecord}</small> : null}
+                </span>
+                <FormBadges form={homeForm} />
+              </div>
+            )}
+            {awayForm && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-medium text-foreground">
+                  {awayTeam || t("Away", "Gost")}
+                  {awayRecord ? <small className="ml-1 font-normal text-muted-foreground">{awayRecord}</small> : null}
+                </span>
+                <FormBadges form={awayForm} />
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="score-alternatives">
           {result.topScores.slice(0, prefs.alternatives).map((c, i) => (
             <span key={`${c.home}-${c.away}`}>

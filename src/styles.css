@@ -2266,9 +2266,13 @@ footer {
 }
 .fixture-controls {
   display: grid;
-  grid-template-columns: 1fr 170px auto;
+  grid-template-columns: minmax(190px, 1.2fr) minmax(165px, 1fr) 155px auto;
   align-items: end;
-  gap: 15px;
+  gap: 12px;
+}
+.fixture-controls > .primary-button {
+  height: 44px;
+  white-space: nowrap;
 }
 .notice {
   border: 1px solid color-mix(in oklch, var(--gold) 30%, transparent);
@@ -2286,15 +2290,19 @@ footer {
   gap: 15px;
   align-items: center;
   border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 20px;
-  margin-top: 15px;
+  border-radius: 10px;
+  padding: 18px 20px;
+  margin-top: 12px;
   background: var(--input-background);
-  animation: slide-in 0.3s ease-out;
+  animation: slide-in 0.25s ease-out;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.fixture-card:hover {
+  border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
 }
 .fixture-card h3 {
   font-size: 16px;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 .fixture-card h3 span {
   color: var(--faint);
@@ -2302,9 +2310,9 @@ footer {
   margin: 0 8px;
 }
 .fixture-card p {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
-  margin: 8px 0;
+  margin: 6px 0;
 }
 .fixture-card strong {
   font-family: ui-monospace, monospace;
@@ -2314,9 +2322,39 @@ footer {
 .fixture-actions {
   display: grid;
   gap: 7px;
+  justify-items: end;
 }
 .fixture-card .icon-button {
   color: var(--gold);
+}
+.form-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+.form-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+.form-pill.w {
+  background: color-mix(in oklch, var(--primary) 20%, transparent);
+  color: var(--primary);
+}
+.form-pill.d {
+  background: color-mix(in oklch, var(--gold) 20%, transparent);
+  color: var(--gold);
+}
+.form-pill.l {
+  background: color-mix(in oklch, var(--destructive) 20%, transparent);
+  color: var(--destructive);
 }
 @keyframes slide-in {
   from {

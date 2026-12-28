@@ -191,6 +191,11 @@ function ScoreOracle() {
   const [estimated, setEstimated] = useState(false);
   const [estimatedMarkets, setEstimatedMarkets] = useState<(keyof Odds)[]>([]);
   const [estimateBasis, setEstimateBasis] = useState<Fixture["estimateBasis"]>();
+  const [activeBooks, setActiveBooks] = useState<Fixture["books"]>(undefined);
+  const [homeForm, setHomeForm] = useState("");
+  const [awayForm, setAwayForm] = useState("");
+  const [homeRecord, setHomeRecord] = useState("");
+  const [awayRecord, setAwayRecord] = useState("");
   const [apiKey, setApiKey] = useState("");
   // Reloads odds of saved predictions 1–2 hours before kick-off and recalculates them.
   usePreKickoffRefresh(apiKey, history, setHistory, lang);
@@ -243,14 +248,34 @@ function ScoreOracle() {
       f.odds ? Object.fromEntries(Object.entries(f.odds).map(([k, v]) => [k, String(v)])) : {},
     );
     setStatsInputs({});
-    setH2hText("");
+    let validH2h = "";
+    if (f.h2h) {
+      try {
+        if (parseH2H(f.h2h)) validH2h = f.h2h;
+      } catch {
+        validH2h = "";
+      }
+    }
+    setH2hText(validH2h);
+    setActiveBooks(f.books);
+    setHomeForm(f.homeForm ?? "");
+    setAwayForm(f.awayForm ?? "");
+    setHomeRecord(f.homeRecord ?? "");
+    setAwayRecord(f.awayRecord ?? "");
     setContext({});
     setKickoff(f.kickoff);
     setEstimated(Boolean(f.estimated));
     setSelected(null);
     if (f.odds) {
-     setResult(calculatePrediction(f.odds, { estimated: Boolean(f.estimated), estimatedMarkets: f.estimatedMarkets ?? [], ...(f.league ? { league: f.league } : {}) }));  
-  setResultOdds(f.odds);
+      setResult(
+        calculatePrediction(f.odds, {
+          estimated: Boolean(f.estimated),
+          estimatedMarkets: f.estimatedMarkets ?? [],
+          ...(f.league ? { league: f.league } : {}),
+          ...(validH2h ? { stats: { h2h: validH2h } } : {}),
+        }),
+      );
+      setResultOdds(f.odds);
       setExample(false);
     } else setExample(true);
     void navigate({ search: {} });
@@ -645,6 +670,10 @@ function ScoreOracle() {
                     odds: resultOdds,
                     prediction: result,
                     estimated,
+                    ...(homeForm ? { homeForm } : {}),
+                    ...(awayForm ? { awayForm } : {}),
+                    ...(h2hText ? { h2h: h2hText } : {}),
+                    ...(activeBooks?.length ? { books: activeBooks } : {}),
                   }
                 : null
             }
@@ -1367,7 +1396,20 @@ function ScoreOracle() {
                 </section>
               )}
             </div>
-            {(!example || prefs.details) && <ResultsExtras result={result} odds={resultOdds} prefs={prefs} />}
+            {(!example || prefs.details) && (
+              <ResultsExtras
+                result={result}
+                odds={resultOdds}
+                prefs={prefs}
+                books={activeBooks}
+                homeTeam={homeTeam || undefined}
+                awayTeam={awayTeam || undefined}
+                homeForm={homeForm || undefined}
+                awayForm={awayForm || undefined}
+                homeRecord={homeRecord || undefined}
+                awayRecord={awayRecord || undefined}
+              />
+            )}
           </div>
         )}
         {!historyTab && prefs.details && (

@@ -52,6 +52,21 @@ export type Fixture = {
   actual?: string | undefined;
   /** Every bookmaker's prices (Bet365, 888Sport, Betfair…) from API-Football. */
   books?: BookOdds[] | undefined;
+  /** Recent form string (e.g. "WWDLW") from ESPN summary when available. */
+  homeForm?: string | undefined;
+  awayForm?: string | undefined;
+  /** Season record summary (e.g. "11-5-1, 38 pts") from ESPN summary when available. */
+  homeRecord?: string | undefined;
+  awayRecord?: string | undefined;
+  /** Recent H2H scores formatted current-home-first (e.g. "2-1, 1-1, 0-2"). */
+  h2h?: string | undefined;
+  /** Recent goals per game computed from last-5 results when available. */
+  homeAvgFor?: number | undefined;
+  homeAvgAgainst?: number | undefined;
+  awayAvgFor?: number | undefined;
+  awayAvgAgainst?: number | undefined;
+  homeRecentGames?: number | undefined;
+  awayRecentGames?: number | undefined;
 };
 export const LEAGUES = [
   { id: 39, name: "Premier League" },

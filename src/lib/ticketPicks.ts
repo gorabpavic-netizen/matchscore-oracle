@@ -1,4 +1,4 @@
-import { calculatePrediction, valueBet, type BookOdds, type Odds, type Prediction } from "./calculationEngine";
+import { calculatePrediction, parseH2H, valueBet, type BookOdds, type Odds, type Prediction } from "./calculationEngine";
 import type { Fixture } from "./appData";
 
 export type PickTier = "safe" | "balanced" | "value";
@@ -183,10 +183,19 @@ export function rankFixturesForTicket(fixtures: Fixture[], limit = 8): RankedMat
     const kickoffMs = Date.parse(f.kickoff);
     if (Number.isFinite(kickoffMs) && kickoffMs < now - 5 * 60 * 1000) continue;
     try {
+      let h2hValid: string | undefined;
+      if (f.h2h) {
+        try {
+          if (parseH2H(f.h2h)) h2hValid = f.h2h;
+        } catch {
+          h2hValid = undefined;
+        }
+      }
       const p = calculatePrediction(f.odds, {
         estimated: Boolean(f.estimated),
         ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
         ...(f.league ? { league: f.league } : {}),
+        ...(h2hValid ? { stats: { h2h: h2hValid } } : {}),
       });
       if (p.warnings.length > 0 && !f.estimated) continue;
       const picks = buildTicketPicks(p, f.odds, f.books);
@@ -242,4 +251,65 @@ export function verifiedEvSummary(
     parts.push(`${c.label} @${best.price.toFixed(2)}${src}: EV ${ev >= 0 ? "+" : ""}${ev.toFixed(1)}%`);
   }
   return parts.join(" · ");
+}
+
+export type SuggestedTicketLeg = {
+  fixture: Fixture;
+  pick: TicketPick;
+  margin: number;
+  confidence: number;
+  predictedScore: string;
+};
+
+export type SuggestedTicket = {
+  legs: SuggestedTicketLeg[];
+  combinedProbability: number;
+  combinedFairOdd: number;
+  combinedBookOdd: number | null;
+  mode: "bookmaker" | "mixed";
+};
+
+/**
+ * Picks up to `maxLegs` (2–3 recommended) clean upcoming fixtures for a disciplined ticket.
+ * Prioritizes real bookmaker odds with lower margin and realistic safe/value selections.
+ */
+export function buildSuggestedTicket(
+  fixtures: Fixture[],
+  maxLegs = 3,
+): SuggestedTicket | null {
+  const ranked = rankFixturesForTicket(fixtures, Math.max(maxLegs * 3, 9));
+  const legs: SuggestedTicketLeg[] = [];
+  for (const item of ranked) {
+    if (legs.length >= maxLegs) break;
+    // Pick the strongest non-trivial ticket market (prefer 62–86% hit probability or genuine value).
+    const all = buildTicketPicks(item.prediction, item.fixture.odds ?? undefined, item.fixture.books);
+    const chosen =
+      all.find((x) => x.tier === "value" && x.probability >= 0.48 && (x.bookOdd === undefined || x.bookOdd >= 1.25)) ??
+      all.find((x) => x.tier === "safe" && x.probability >= 0.65 && x.probability <= 0.87 && (x.bookOdd === undefined || x.bookOdd >= 1.15)) ??
+      all.find((x) => x.tier === "balanced" && x.probability >= 0.56) ??
+      item.bestSafe ??
+      item.bestValue;
+    if (!chosen) continue;
+    legs.push({
+      fixture: item.fixture,
+      pick: chosen,
+      margin: item.margin,
+      confidence: item.prediction.confidence,
+      predictedScore: `${item.prediction.predictedScore.home}–${item.prediction.predictedScore.away}`,
+    });
+  }
+  if (!legs.length) return null;
+  const combinedProbability = legs.reduce((acc, l) => acc * l.pick.probability, 1);
+  const combinedFairOdd = round2(1 / Math.max(combinedProbability, 0.005));
+  const allHaveBook = legs.every((l) => l.pick.bookOdd !== undefined);
+  const combinedBookOdd = allHaveBook
+    ? round2(legs.reduce((acc, l) => acc * (l.pick.bookOdd ?? 1), 1))
+    : null;
+  return {
+    legs,
+    combinedProbability: round4(combinedProbability),
+    combinedFairOdd,
+    combinedBookOdd,
+    mode: legs.every((l) => !l.fixture.estimated) ? "bookmaker" : "mixed",
+  };
 }

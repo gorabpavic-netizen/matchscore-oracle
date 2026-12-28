@@ -33,7 +33,8 @@ import {
   type Fixture,
   type Preferences,
 } from "@/lib/appData";
-import { calculatePrediction } from "@/lib/calculationEngine";
+import { calculatePrediction, parseH2H } from "@/lib/calculationEngine";
+import { buildSuggestedTicket, topTicketPicks } from "@/lib/ticketPicks";
 import { testFootballConnection, getMatchOdds } from "@/lib/football.functions";
 import { getEspnMatchOdds } from "@/lib/espn.functions";
 import { canLoadMatchOdds, completeMatchOdds } from "@/lib/automaticOdds";
@@ -48,6 +49,32 @@ import { BookmakerTable } from "@/components/oracle/BookmakerTable";
 import { AiSettingsSection } from "@/components/oracle/AiSettingsSection";
 import { useAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
+function safeH2h(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    return parseH2H(raw) ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function FormRow({ label, form, record }: { label: string; form: string; record?: string | undefined }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span className="font-medium text-foreground/90">{label}</span>
+      <span className="form-pills" aria-label={form}>
+        {form
+          .slice(0, 5)
+          .split("")
+          .map((ch, i) => (
+            <span key={i} className={`form-pill ${ch.toLowerCase()}`}>
+              {ch}
+            </span>
+          ))}
+      </span>
+      {record ? <span className="hidden sm:inline opacity-80">{record}</span> : null}
+    </span>
+  );
+}
 /** Calendar day where the visitor is, not in UTC. */
 function today(): string {
   const now = new Date();
@@ -68,7 +95,7 @@ type Props = {
   onFixture: (f: Fixture) => void;
   onEntry: (e: Entry) => void;
   onTab: (tab: string) => void;
-  activeCalc?: ActiveCalculation | null | undefined;
+  activeCalc?: ActiveCalculation | null;
 };
 export function WorkspaceTabs(p: Props) {
   const t = (en: string, hr: string) => (p.prefs.lang === "hr" ? hr : en);
@@ -86,19 +113,41 @@ export function WorkspaceTabs(p: Props) {
   const testCall = useServerFn(testFootballConnection);
   const espnOddsCall = useServerFn(getEspnMatchOdds);
   const footballOddsCall = useServerFn(getMatchOdds);
+  const [rangeDays, setRangeDays] = useState<1 | 3 | 7>(1);
+  const [matchSearch, setMatchSearch] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "real" | "upcoming">("all");
+  const [sortBy, setSortBy] = useState<"kickoff" | "pick" | "confidence" | "goals">("kickoff");
+  const [source, setSource] = useState<"espn" | "api-football">("espn");
   const selectedOdds = useMutation({
     mutationFn: async (f: Fixture) => {
       let next = f;
       try {
         if (f.id.startsWith("espn-") && f.leagueId) {
           const r = await espnOddsCall({ data: { leagueId: f.leagueId, eventId: f.id.slice(5) } });
-          if (r.odds && (!r.estimated || !f.odds)) next = { ...f,
+          const ctx = r.context;
+          if (ctx) {
+            next = {
+              ...next,
+              ...(ctx.homeForm ? { homeForm: ctx.homeForm } : {}),
+              ...(ctx.awayForm ? { awayForm: ctx.awayForm } : {}),
+              ...(ctx.homeRecord ? { homeRecord: ctx.homeRecord } : {}),
+              ...(ctx.awayRecord ? { awayRecord: ctx.awayRecord } : {}),
+              ...(ctx.h2h ? { h2h: ctx.h2h } : {}),
+              ...(ctx.homeAvgFor !== undefined ? { homeAvgFor: ctx.homeAvgFor } : {}),
+              ...(ctx.homeAvgAgainst !== undefined ? { homeAvgAgainst: ctx.homeAvgAgainst } : {}),
+              ...(ctx.awayAvgFor !== undefined ? { awayAvgFor: ctx.awayAvgFor } : {}),
+              ...(ctx.awayAvgAgainst !== undefined ? { awayAvgAgainst: ctx.awayAvgAgainst } : {}),
+              ...(ctx.homeRecentGames !== undefined ? { homeRecentGames: ctx.homeRecentGames } : {}),
+              ...(ctx.awayRecentGames !== undefined ? { awayRecentGames: ctx.awayRecentGames } : {}),
+            };
+          }
+          if (r.odds && (!r.estimated || !f.odds)) next = { ...next,
             odds: { ...(!f.estimated && !r.estimated ? f.odds : {}), ...r.odds },
             oddsSource: r.oddsSource, estimated: r.estimated,
             estimatedMarkets: [], estimateBasis: r.estimated ? "season" : undefined };
         } else if (!f.odds && p.apiKey && /^\d+$/.test(f.id)) {
           const r = await footballOddsCall({ data: { apiKey: p.apiKey, fixtureId: Number(f.id) } });
-          if (r.odds) next = { ...f, odds: r.odds, estimated: r.estimated, books: r.books,
+          if (r.odds) next = { ...next, odds: r.odds, estimated: r.estimated, books: r.books,
             estimateBasis: r.estimated ? "season" : undefined };
         }
       } catch {
@@ -109,18 +158,14 @@ export function WorkspaceTabs(p: Props) {
     onSuccess: (f) => p.onFixture(f),
     onError: () => toast.error(t("Could not prepare this match. Try again.", "Utakmicu nije moguće pripremiti. Pokušajte ponovno.")),
   });
-  const [source, setSource] = useState<"espn" | "api-football">(p.apiKey ? "api-football" : "espn");
+  const activeDays = week && league !== ALL_LEAGUES ? 7 : rangeDays;
   const matchQuery = {
     leagueId: league,
     date,
-    days: week && league !== ALL_LEAGUES ? 7 : 1,
+    days: activeDays,
   };
   const espnMatches = useEspnMatches(matchQuery, source === "espn" && p.tab === "matches");
-  const footballMatches = useMatches(p.apiKey, {
-    leagueId: league,
-    date,
-    days: week && league !== ALL_LEAGUES ? 7 : 1,
-  });
+  const footballMatches = useMatches(p.apiKey, matchQuery);
   const matches = source === "espn" ? espnMatches : footballMatches;
   const { fixtures, stamp } = matches;
   const results = useActualResults(p.apiKey, p.entries, p.setEntries);
@@ -128,14 +173,25 @@ export function WorkspaceTabs(p: Props) {
   const predictions = useMemo(
     () =>
       new Map(
-        fixtures.flatMap((f) =>
-          f.odds
-    ? [[f.id, calculatePrediction(f.odds, { estimated: Boolean(f.estimated), ...(f.league ? { league: f.league } : {}) })] as const]
- : [],
-        ),
+        fixtures.flatMap((f) => {
+          if (!f.odds) return [];
+          const h2h = safeH2h(f.h2h);
+          return [
+            [
+              f.id,
+              calculatePrediction(f.odds, {
+                estimated: Boolean(f.estimated),
+                ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
+                ...(f.league ? { league: f.league } : {}),
+                ...(h2h ? { stats: { h2h } } : {}),
+              }),
+            ] as const,
+          ];
+        }),
       ),
     [fixtures],
   );
+  const suggestedTicket = useMemo(() => buildSuggestedTicket(fixtures, 3), [fixtures]);
   const explain = (problem: FootballProblem, allowed = "") =>
     ({
       "": "",
@@ -485,7 +541,42 @@ export function WorkspaceTabs(p: Props) {
         : age < 60
           ? t("Cached", "Spremljeno")
           : t("Offline / stale", "Offline / zastarjelo");
-    const visible = fixtures.filter((f) => !favoritesOnly || p.favorites.includes(f.id));
+    const realCount = fixtures.filter((f) => f.odds && !f.estimated).length;
+    const estCount = fixtures.filter((f) => f.odds && f.estimated).length;
+    const q = matchSearch.trim().toLowerCase();
+    const visible = fixtures
+      .filter((f) => !favoritesOnly || p.favorites.includes(f.id))
+      .filter((f) => {
+        if (!q) return true;
+        return (
+          f.home.toLowerCase().includes(q) ||
+          f.away.toLowerCase().includes(q) ||
+          f.league.toLowerCase().includes(q)
+        );
+      })
+      .filter((f) => {
+        if (filterMode === "real") return Boolean(f.odds && !f.estimated);
+        if (filterMode === "upcoming") return !f.actual && (!f.status || f.status === "NS");
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === "kickoff") return a.kickoff.localeCompare(b.kickoff);
+        const pa = predictions.get(a.id);
+        const pb = predictions.get(b.id);
+        if (sortBy === "confidence") return (pb?.confidence ?? -1) - (pa?.confidence ?? -1);
+        if (sortBy === "goals") {
+          const ga = pa ? pa.expectedHome + pa.expectedAway : -1;
+          const gb = pb ? pb.expectedHome + pb.expectedAway : -1;
+          return gb - ga;
+        }
+        const pickA = pa && a.odds ? (topTicketPicks(pa, a.odds, a.books, 1)[0]?.score ?? -1) : -1;
+        const pickB = pb && b.odds ? (topTicketPicks(pb, b.odds, b.books, 1)[0]?.score ?? -1) : -1;
+        return pickB - pickA;
+      });
+    const showApiFallback =
+      source === "api-football" &&
+      (Boolean(matches.problem.problem) || (fixtures.length > 0 && realCount === 0 && matches.phase === "idle"));
+
     return (
       <section className="panel tab-panel">
         <div className="panel-heading">
@@ -495,10 +586,15 @@ export function WorkspaceTabs(p: Props) {
               {t("Match browser", "Pregled utakmica")}
             </h2>
             <p>
-              {t(
-                "Pick a fixture. Bring the odds into focus.",
-                "Odaberite utakmicu i prenesite kvote.",
-              )}
+              {fixtures.length > 0
+                ? t(
+                    `${fixtures.length} matches · ${realCount} real odds · ${estCount} statistical estimates`,
+                    `${fixtures.length} utakmica · ${realCount} stvarne kvote · ${estCount} statističke procjene`,
+                  )
+                : t(
+                    "Live odds, team form, H2H, and smart ticket picks.",
+                    "Kvote uživo, forma ekipa, H2H i pametni tipovi za tiket.",
+                  )}
             </p>
           </div>
           <span className="analysis-badge">{badge}</span>
@@ -516,7 +612,7 @@ export function WorkspaceTabs(p: Props) {
             )}
             {pick(t("League", "Liga"), String(league), (v) => setLeague(Number(v)), leagueOptions)}
             <label className="setting-field">
-              {t("Day", "Dan")}
+              {t("Start day", "Početni dan")}
               <input
                 aria-label={t("Day", "Dan")}
                 type="date"
@@ -531,63 +627,81 @@ export function WorkspaceTabs(p: Props) {
               disabled={(source === "api-football" && !p.apiKey) || matches.phase !== "idle"}
               onClick={() => void load(true)}
             >
-              <RefreshCw size={15} />
+              <RefreshCw size={15} className={matches.phase !== "idle" ? "animate-spin" : ""} />
               {matches.phase === "matches"
-                ? t("Loading matches…", "Učitavam utakmice…")
+                ? t("Loading…", "Učitavam…")
                 : matches.phase === "odds"
-                  ? t("Predicting…", "Računam prognoze…")
+                  ? t("Predicting…", "Računam…")
                   : t("Load matches", "Učitaj utakmice")}
             </button>
           </div>
-          <div className="button-row">
+          <div className="button-row flex-wrap">
             {[
-              { value: today(), label: t("Today", "Danas") },
-              { value: addDays(today(), 1), label: t("Tomorrow", "Sutra") },
-            ].map((d) => (
-              <button
-                key={d.value}
-                className="subtle-button"
-                aria-pressed={date === d.value}
-                onClick={() => setDate(d.value)}
-              >
-                {date === d.value && <Check size={14} />}
-                {d.label}
-              </button>
-            ))}
+              { id: "today", d: today(), days: 1 as const, label: t("Today", "Danas") },
+              { id: "tomorrow", d: addDays(today(), 1), days: 1 as const, label: t("Tomorrow", "Sutra") },
+              { id: "3d", d: today(), days: 3 as const, label: t("Next 3 days", "Iduća 3 dana") },
+              { id: "7d", d: today(), days: 7 as const, label: t("Next 7 days", "Idućih 7 dana") },
+            ].map((item) => {
+              const active = date === item.d && rangeDays === item.days;
+              return (
+                <button
+                  key={item.id}
+                  className="subtle-button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setDate(item.d);
+                    setRangeDays(item.days);
+                    setWeek(item.days === 7);
+                  }}
+                >
+                  {active && <Check size={14} />}
+                  {item.label}
+                </button>
+              );
+            })}
             {predictions.size > 0 && (
               <button className="subtle-button" onClick={saveAll}>
                 <BookmarkPlus size={15} />
-                {t("Save all predictions to History", "Spremi sve prognoze u Povijest")}
+                {t("Save all to History", "Spremi sve u Povijest")}
               </button>
             )}
           </div>
-          {league !== ALL_LEAGUES &&
-            switcher(
-              t(
-                source === "espn"
-                  ? "Whole week from that day"
-                  : "Whole week from that day (paid plan)",
-                source === "espn"
-                  ? "Cijeli tjedan od tog dana"
-                  : "Cijeli tjedan od tog dana (plaćeni paket)",
-              ),
-              week,
-              setWeek,
-            )}
+
           {source === "api-football" && !p.apiKey && (
             <div className="notice">
               <p>
                 {t(
-                  "Paste your API-Football key in Settings and matches load here with predicted scores.",
-                  "Zalijepite API-Football ključ u Postavke i utakmice će se ovdje učitati s predviđenim rezultatima.",
+                  "API-Football needs a personal key. Switch to free ESPN to load live Bet365 odds, form, and H2H without any key.",
+                  "API-Football traži osobni ključ. Prebaci se na besplatni ESPN za Bet365 kvote, formu i H2H bez ključa.",
                 )}
               </p>
-              <button className="subtle-button" onClick={() => p.onTab("settings")}>
-                {t("Enter key", "Unesi ključ")}
+              <div className="flex flex-wrap gap-2">
+                <button className="primary-button" onClick={() => setSource("espn")}>
+                  {t("Use free ESPN odds", "Koristi besplatni ESPN")}
+                </button>
+                <button className="subtle-button" onClick={() => p.onTab("settings")}>
+                  {t("Enter key", "Unesi ključ")}
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showApiFallback && p.apiKey && (
+            <div className="notice">
+              <p>
+                {t(
+                  "API-Football did not return bookmaker odds for these matches (common on free plans). Switch to free ESPN for live Bet365 odds and form data.",
+                  "API-Football nije vratio kvote za ove utakmice (često na besplatnom paketu). Prebaci se na besplatni ESPN za stvarne Bet365 kvote i formu.",
+                )}
+              </p>
+              <button className="primary-button" onClick={() => setSource("espn")}>
+                {t("Switch to ESPN live odds", "Prebaci na ESPN kvote")}
                 <ArrowRight size={14} />
               </button>
             </div>
           )}
+
           {matches.problem.problem && (
             <p className="notice" role="alert">
               {source === "espn"
@@ -598,19 +712,11 @@ export function WorkspaceTabs(p: Props) {
                 : explain(matches.problem.problem, matches.problem.allowed)}
             </p>
           )}
-          {source === "espn" && (
-            <p className="muted-copy">
-              {t(
-                "ESPN fixtures · predictions calculated by ScoreOracle. Missing odds use available season statistics; no data means no prediction. Live/final matches show scores, not new predictions.",
-                "ESPN utakmice · prognoze računa ScoreOracle. Bez kvota koristi dostupnu sezonsku statistiku; bez podataka nema prognoze. Utakmice uživo i završene prikazuju rezultat, ne novu prognozu.",
-              )}
-            </p>
-          )}
           {source === "espn" && espnMatches.partial && (
             <p className="notice" role="status">
               {t(
-                "Some ESPN data is unavailable. Showing successfully loaded matches.",
-                "Dio ESPN podataka nije dostupan. Prikazane su uspješno učitane utakmice.",
+                "Some ESPN leagues were unavailable. Showing successfully loaded matches.",
+                "Dio ESPN liga nije dostupan. Prikazane su uspješno učitane utakmice.",
               )}
             </p>
           )}
@@ -642,29 +748,160 @@ export function WorkspaceTabs(p: Props) {
               )}
             </p>
           )}
+
+          {suggestedTicket && suggestedTicket.legs.length >= 1 && (
+            <div className="mt-4 rounded-xl border border-primary/35 bg-primary/5 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <strong className="text-xs uppercase tracking-wider text-primary">
+                    {t("Smart 2–3 leg ticket selection", "Pametni prijedlog tiketa (2–3 para)")}
+                  </strong>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {t(
+                      "Ranked by lowest bookmaker margin, highest hit probability, and value edge. Never guaranteed.",
+                      "Rangirano po najnižoj marži, najvećoj vjerojatnosti prolaza i value prednosti. Nije garancija.",
+                    )}
+                  </p>
+                </div>
+                <div className="text-right text-xs">
+                  <div className="font-bold text-foreground tabular-nums">
+                    {t("Combined", "Ukupno")}: {percent(suggestedTicket.combinedProbability)}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground tabular-nums">
+                    {t("Fair odd", "Fer kvota")} {suggestedTicket.combinedFairOdd.toFixed(2)}
+                    {suggestedTicket.combinedBookOdd !== null
+                      ? ` · ${t("Odds", "Kvota")} ${suggestedTicket.combinedBookOdd.toFixed(2)}`
+                      : ""}
+                  </div>
+                </div>
+              </div>
+              <div className="grid gap-2 md:grid-cols-3">
+                {suggestedTicket.legs.map((leg) => (
+                  <button
+                    key={leg.fixture.id}
+                    type="button"
+                    className="flex flex-col items-start gap-1 rounded-lg border border-border bg-card/80 p-3 text-left transition hover:border-primary/50"
+                    disabled={selectedOdds.isPending || !canLoadMatchOdds(leg.fixture)}
+                    onClick={() => selectedOdds.mutate(leg.fixture)}
+                  >
+                    <span className="text-[11px] text-muted-foreground truncate w-full">
+                      {leg.fixture.league} · {t("Score", "Rez")} {leg.predictedScore}
+                    </span>
+                    <span className="text-xs font-semibold text-foreground truncate w-full">
+                      {leg.fixture.home} – {leg.fixture.away}
+                    </span>
+                    <div className="mt-1 flex w-full items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-primary">
+                        {p.prefs.lang === "hr" ? leg.pick.labelHr : leg.pick.labelEn}
+                      </span>
+                      <span className="tabular-nums font-semibold text-foreground">
+                        {percent(leg.pick.probability)}
+                        {leg.pick.bookOdd ? ` @${leg.pick.bookOdd.toFixed(2)}` : ""}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {fixtures.length > 0 && (
+            <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_170px] items-end">
+              <label className="setting-field">
+                {t("Search team or league", "Pretraži tim ili ligu")}
+                <input
+                  type="search"
+                  value={matchSearch}
+                  onChange={(e) => setMatchSearch(e.target.value)}
+                  placeholder={t("e.g. Arsenal, Porto, Premier…", "npr. Arsenal, Porto, Premier…")}
+                />
+              </label>
+              {pick(
+                t("Filter", "Filter"),
+                filterMode,
+                (v) => setFilterMode(v === "real" || v === "upcoming" ? v : "all"),
+                [
+                  { value: "all", label: t("All matches", "Sve utakmice") },
+                  { value: "real", label: t("Real odds only", "Samo stvarne kvote") },
+                  { value: "upcoming", label: t("Upcoming only", "Samo nadolazeće") },
+                ],
+              )}
+              {pick(
+                t("Sort by", "Sortiraj po"),
+                sortBy,
+                (v) =>
+                  setSortBy(
+                    v === "pick" || v === "confidence" || v === "goals" ? v : "kickoff",
+                  ),
+                [
+                  { value: "kickoff", label: t("Kick-off time", "Vrijeme početka") },
+                  { value: "pick", label: t("Best ticket pick", "Najbolji tip") },
+                  { value: "confidence", label: t("Confidence", "Pouzdanost") },
+                  { value: "goals", label: t("Expected goals", "Očekivani golovi") },
+                ],
+              )}
+            </div>
+          )}
+
           {switcher(
             `⭐ ${t("Favorites only", "Samo favoriti")} (${p.favorites.length})`,
             favoritesOnly,
             setFavoritesOnly,
           )}
+
           {!visible.length ? (
             <div className="empty-history">
               <Search size={32} />
               <h3>
-                {stamp && !favoritesOnly
+                {stamp && !favoritesOnly && !matchSearch
                   ? t("No matches on this day.", "Tog dana nema utakmica.")
-                  : t("Your next match starts here.", "Vaša sljedeća utakmica počinje ovdje.")}
+                  : t("No matching fixtures found.", "Nema utakmica za ovaj filter.")}
               </h3>
               <p>
                 {t(
-                  "Choose another day or league, then load matches.",
-                  "Odaberite drugi dan ili ligu pa učitajte utakmice.",
+                  "Try 'Next 3 days' or 'Next 7 days' to load upcoming leagues with live odds.",
+                  "Klikni 'Iduća 3 dana' ili 'Idućih 7 dana' za nadolazeće lige sa stvarnim kvotama.",
                 )}
               </p>
+              {rangeDays === 1 && !favoritesOnly && (
+                <button
+                  className="primary-button mt-2"
+                  onClick={() => {
+                    setDate(today());
+                    setRangeDays(7);
+                    setWeek(true);
+                  }}
+                >
+                  {t("Load next 7 days", "Učitaj idućih 7 dana")}
+                </button>
+              )}
             </div>
           ) : (
             visible.map((f) => {
               const prediction = predictions.get(f.id);
+              const topPicks = prediction && f.odds ? topTicketPicks(prediction, f.odds, f.books, 2) : [];
+              const bestPick = topPicks[0];
+              const margin = f.odds
+                ? (1 / f.odds.home + 1 / f.odds.draw + 1 / f.odds.away - 1) * 100
+                : null;
+              const altScores = prediction
+                ? prediction.topScores
+                    .filter(
+                      (s) =>
+                        s.home !== prediction.predictedScore.home ||
+                        s.away !== prediction.predictedScore.away,
+                    )
+                    .slice(0, 2)
+                : [];
+              const sourceLabel = f.estimated
+                ? t("Estimated", "Procjena")
+                : f.oddsSource === "bet365"
+                  ? "Bet365"
+                  : f.oddsSource === "median"
+                    ? t("Median", "Prosjek")
+                    : source === "espn"
+                      ? "ESPN"
+                      : t("Odds", "Kvote");
               return (
                 <article className="fixture-card" key={f.id}>
                   <button
@@ -678,48 +915,112 @@ export function WorkspaceTabs(p: Props) {
                   >
                     <Star fill={p.favorites.includes(f.id) ? "currentColor" : "none"} size={20} />
                   </button>
-                  <div>
-                    <h3>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                      <span className="font-semibold text-foreground/85">{f.league}</span>
+                      <span>·</span>
+                      <span>
+                        {new Date(f.kickoff).toLocaleString(
+                          p.prefs.lang === "hr" ? "hr-HR" : "en-GB",
+                          { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" },
+                        )}
+                      </span>
+                      {f.odds && (
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                            f.estimated
+                              ? "border-gold/40 text-gold"
+                              : "border-primary/35 text-primary"
+                          }`}
+                        >
+                          {sourceLabel}
+                          {margin !== null && !f.estimated ? ` · ${margin.toFixed(1)}%` : ""}
+                        </span>
+                      )}
+                      {prediction && (
+                        <span className="text-[10px] font-medium text-muted-foreground">
+                          {t("Quality", "Kvaliteta")} {prediction.confidence}/100
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="mt-0.5">
                       {f.home} <span>vs</span> {f.away}
                     </h3>
-                    <p>
-                      {f.league} ·{" "}
-                      {new Date(f.kickoff).toLocaleString(
-                        p.prefs.lang === "hr" ? "hr-HR" : "en-GB",
-                      )}
-                    </p>
+                    {(f.homeForm || f.awayForm || f.h2h) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {f.homeForm && (
+                          <FormRow label={f.home} form={f.homeForm} record={f.homeRecord} />
+                        )}
+                        {f.awayForm && (
+                          <FormRow label={f.away} form={f.awayForm} record={f.awayRecord} />
+                        )}
+                        {f.h2h && (
+                          <span className="text-[11px] text-muted-foreground">
+                            H2H: <strong className="text-foreground/90 font-normal">{f.h2h}</strong>
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {prediction && f.odds ? (
                       <>
-                        <p className="fixture-prediction">
+                        <div className="fixture-prediction mt-2">
                           <span>{t("Predicted score", "Predviđeni rezultat")}</span>
                           <b>
                             {prediction.predictedScore.home}–{prediction.predictedScore.away}
                           </b>
+                          {altScores.length > 0 && (
+                            <span className="text-[11px] text-muted-foreground">
+                              ({t("alt", "alt")}:{" "}
+                              {altScores.map((s) => `${s.home}–${s.away}`).join(" · ")})
+                            </span>
+                          )}
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            xG {prediction.expectedHome.toFixed(2)}–{prediction.expectedAway.toFixed(2)}
+                          </span>
                           {f.actual && (
-                            <span>
+                            <span className="font-semibold text-foreground">
                               {t("Final", "Stvarno")}: {f.actual.replace("-", "–")}
                             </span>
                           )}
-                        </p>
-                        <p>
+                        </div>
+                        <p className="tabular-nums">
                           1 {percent(prediction.homeWin)} · X {percent(prediction.draw)} · 2{" "}
-                          {percent(prediction.awayWin)} · {t("Over", "Više")} 2.5{" "}
-                          {percent(prediction.over25)}
+                          {percent(prediction.awayWin)} · {t("O2.5", "V2.5")}{" "}
+                          {percent(prediction.over25)} · BTTS {percent(prediction.btts)}
                         </p>
-                        <p>
+                        {bestPick && (
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-semibold ${
+                                bestPick.tier === "value"
+                                  ? "border-gold/40 bg-gold/10 text-gold"
+                                  : "border-primary/35 bg-primary/10 text-primary"
+                              }`}
+                            >
+                              {t("Best pick", "Najbolji tip")}:{" "}
+                              {p.prefs.lang === "hr" ? bestPick.labelHr : bestPick.labelEn} ·{" "}
+                              {percent(bestPick.probability)}
+                              {bestPick.bookOdd ? ` @${bestPick.bookOdd.toFixed(2)}` : ""}
+                              {bestPick.ev !== undefined && bestPick.ev >= 0.01
+                                ? ` (+${(bestPick.ev * 100).toFixed(1)}% EV)`
+                                : ""}
+                            </span>
+                            {topPicks[1] && (
+                              <span className="text-muted-foreground tabular-nums">
+                                {p.prefs.lang === "hr" ? topPicks[1].labelHr : topPicks[1].labelEn}{" "}
+                                {percent(topPicks[1].probability)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p className="tabular-nums">
                           {f.estimated
                             ? t(
-                                "No bookmaker odds — estimated from team results",
-                                "Nema kvota kladionica — procjena iz rezultata timova",
+                                "No bookmaker odds yet — estimated from team stats",
+                                "Nema kvota kladionica — procjena iz statistike timova",
                               )
                             : [
-                                f.oddsSource === "bet365"
-                                  ? "Bet365"
-                                  : f.oddsSource === "median"
-                                    ? t("Bookmaker median", "Prosjek kladionica")
-                                    : source === "espn"
-                                      ? "ESPN"
-                                      : t("Odds", "Kvote"),
+                                sourceLabel,
                                 `1X2 ${f.odds.home.toFixed(2)} / ${f.odds.draw.toFixed(2)} / ${f.odds.away.toFixed(2)}`,
                                 f.odds.bttsYes && f.odds.bttsNo
                                   ? `BTTS ${f.odds.bttsYes.toFixed(2)} / ${f.odds.bttsNo.toFixed(2)}`
@@ -748,7 +1049,16 @@ export function WorkspaceTabs(p: Props) {
                             books={f.books}
                             base={f.odds}
                             lang={p.prefs.lang}
-                            onUse={(odds) => p.onFixture(completeMatchOdds({ ...f, odds, estimated: false, estimatedMarkets: [] }))}
+                            onUse={(odds) =>
+                              p.onFixture(
+                                completeMatchOdds({
+                                  ...f,
+                                  odds,
+                                  estimated: false,
+                                  estimatedMarkets: [],
+                                }),
+                              )
+                            }
                           />
                         )}
                       </>
@@ -758,17 +1068,25 @@ export function WorkspaceTabs(p: Props) {
                         {matches.phase === "odds" && !f.checked && !f.actual
                           ? t("Prediction is loading…", "Prognoza se učitava…")
                           : t(
-                              canLoadMatchOdds(f) ? "Odds will be checked on selection; missing markets will be labelled estimates." : "Pre-match odds are unavailable for this match status.",
-                              canLoadMatchOdds(f) ? "Kvote će se provjeriti pri odabiru; nedostajuća tržišta bit će označena kao procjena." : "Za ovaj status utakmice nema kvota prije početka.",
+                              canLoadMatchOdds(f)
+                                ? "Click 'Use in calculator' to pull latest odds & form and generate a prediction."
+                                : "Pre-match odds are unavailable for this match status.",
+                              canLoadMatchOdds(f)
+                                ? "Klikni 'U kalkulator' za dohvat kvota, forme i izračun prognoze."
+                                : "Za ovaj status utakmice nema kvota prije početka.",
                             )}
                       </p>
                     )}
                   </div>
                   <div className="fixture-actions">
-                    <button className="subtle-button" disabled={selectedOdds.isPending || !canLoadMatchOdds(f)}
-                      onClick={() => selectedOdds.mutate(f)}>
+                    <button
+                      className="subtle-button"
+                      disabled={selectedOdds.isPending || !canLoadMatchOdds(f)}
+                      onClick={() => selectedOdds.mutate(f)}
+                    >
                       {selectedOdds.isPending && selectedOdds.variables?.id === f.id
-                        ? t("Checking odds…", "Provjeravam kvote…") : t("Use in calculator", "U kalkulator")}
+                        ? t("Loading…", "Učitavam…")
+                        : t("Use in calculator", "U kalkulator")}
                       <ArrowRight size={15} />
                     </button>
                   </div>

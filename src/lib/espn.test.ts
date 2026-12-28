@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { americanOdds, readEspnFixtures, readEspnOdds } from "./espnData";
-import { findEspnMatches } from "./espn.server";
+import { clearEspnCache, findEspnMatches } from "./espn.server";
 import { calculatePrediction } from "./calculationEngine";
 const odds = [{ moneyline: { home: { close: { odds: "-150" } }, draw: { close: { odds: "+310" } }, away: { close: { odds: "+400" } } },
  total: { over: { close: { line: "o2.5", odds: "-110" } }, under: { close: { line: "u2.5", odds: "-110" } } } }];
@@ -9,7 +9,7 @@ const body = (state = "pre", prices: unknown = odds) => ({ events: [{ id: "123",
   competitors: [{ homeAway: "away", team: { id: "a", displayName: "Away" }, score: "1" }, { homeAway: "home", team: { id: "h", displayName: "Home" }, score: "2" }] }] }] });
 const standings = { children: [{ standings: { entries: ["h", "a"].map(id => ({ team: { id }, stats: [
   { name: "gamesPlayed", value: 10 }, { name: "pointsFor", value: 20 }, { name: "pointsAgainst", value: 10 }] })) } }] };
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); clearEspnCache(); });
 describe("ESPN fixtures and one local suggested score", () => {
   it("converts American odds including draw", () => {
     expect(americanOdds(-150)).toBe(1.67); expect(americanOdds("+310")).toBe(4.1);

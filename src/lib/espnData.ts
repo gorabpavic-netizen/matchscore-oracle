@@ -142,6 +142,140 @@ export function readEspnSummaryOdds(body: unknown): EspnOddsResult | null {
   return readEspnOddsWithSource(doc["odds"]) ?? readEspnOddsWithSource(doc["pickcenter"]);
 }
 
+export type EspnSummaryContext = {
+  homeId?: string;
+  awayId?: string;
+  homeForm?: string;
+  awayForm?: string;
+  homeRecord?: string;
+  awayRecord?: string;
+  h2h?: string;
+  homeAvgFor?: number;
+  homeAvgAgainst?: number;
+  awayAvgFor?: number;
+  awayAvgAgainst?: number;
+  homeRecentGames?: number;
+  awayRecentGames?: number;
+};
+
+function parseFormEntry(raw: unknown): {
+  teamId?: string;
+  form?: string;
+  avgFor?: number;
+  avgAgainst?: number;
+  games: number;
+} | null {
+  const block = object(raw);
+  const teamId = typeof object(block["team"])["id"] === "string" ? String(object(block["team"])["id"]) : undefined;
+  const events = list(block["events"]);
+  if (!events.length) return null;
+  let gf = 0;
+  let ga = 0;
+  let games = 0;
+  const letters: string[] = [];
+  for (const rawEv of events) {
+    const ev = object(rawEv);
+    const homeId = typeof ev["homeTeamId"] === "string" ? ev["homeTeamId"] : undefined;
+    const awayId = typeof ev["awayTeamId"] === "string" ? ev["awayTeamId"] : undefined;
+    const hs = Number(ev["homeTeamScore"]);
+    const as = Number(ev["awayTeamScore"]);
+    if (!Number.isFinite(hs) || !Number.isFinite(as) || hs < 0 || as < 0) continue;
+    const isHome = teamId && homeId ? teamId === homeId : ev["atVs"] === "vs";
+    const isAway = teamId && awayId ? teamId === awayId : ev["atVs"] === "@";
+    if (!isHome && !isAway) continue;
+    gf += isHome ? hs : as;
+    ga += isHome ? as : hs;
+    games++;
+    const res = String(ev["gameResult"] ?? "").toUpperCase();
+    if (res === "W" || res === "D" || res === "L") letters.push(res);
+  }
+  if (!games) return null;
+  return {
+    ...(teamId ? { teamId } : {}),
+    ...(letters.length ? { form: letters.slice(0, 5).join("") } : {}),
+    avgFor: round2(gf / games),
+    avgAgainst: round2(ga / games),
+    games,
+  };
+}
+
+function parseRecord(rawCompetitor: Record<string, unknown>): string | undefined {
+  const recs = list(rawCompetitor["record"]).map(object);
+  const total = recs.find((r) => r["type"] === "total")?.["summary"];
+  const pts = recs.find((r) => r["type"] === "points")?.["summary"];
+  if (typeof total === "string" && total) {
+    return typeof pts === "string" && pts ? `${total} (${pts} pts)` : total;
+  }
+  return undefined;
+}
+
+/** Extracts real form, W-D-L records, recent goal averages, and home-first H2H from an ESPN summary. */
+export function readEspnSummaryContext(body: unknown): EspnSummaryContext {
+  const doc = object(body);
+  const comps = list(object(doc["header"])["competitions"]);
+  const comp0 = object(comps[0]);
+  const competitors = list(comp0["competitors"]).map(object);
+  const homeComp = competitors.find((c) => c["homeAway"] === "home") ?? {};
+  const awayComp = competitors.find((c) => c["homeAway"] === "away") ?? {};
+  const homeId = typeof object(homeComp["team"])["id"] === "string" ? String(object(homeComp["team"])["id"]) : undefined;
+  const awayId = typeof object(awayComp["team"])["id"] === "string" ? String(object(awayComp["team"])["id"]) : undefined;
+
+  const ctx: EspnSummaryContext = {
+    ...(homeId ? { homeId } : {}),
+    ...(awayId ? { awayId } : {}),
+  };
+
+  const homeFormRaw = typeof homeComp["form"] === "string" ? homeComp["form"].replace(/[^WDL]/gi, "").toUpperCase().slice(0, 5) : "";
+  const awayFormRaw = typeof awayComp["form"] === "string" ? awayComp["form"].replace(/[^WDL]/gi, "").toUpperCase().slice(0, 5) : "";
+  if (homeFormRaw) ctx.homeForm = homeFormRaw;
+  if (awayFormRaw) ctx.awayForm = awayFormRaw;
+
+  const hr = parseRecord(homeComp);
+  const ar = parseRecord(awayComp);
+  if (hr) ctx.homeRecord = hr;
+  if (ar) ctx.awayRecord = ar;
+
+  const lastFive = list(doc["lastFiveGames"]).map(parseFormEntry).filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const homeL5 = lastFive.find((x) => (homeId && x.teamId === homeId)) ?? lastFive[0];
+  const awayL5 = lastFive.find((x) => (awayId && x.teamId === awayId)) ?? (lastFive.length > 1 ? lastFive[1] : undefined);
+  if (homeL5 && homeL5 !== awayL5) {
+    if (!ctx.homeForm && homeL5.form) ctx.homeForm = homeL5.form;
+    if (homeL5.avgFor !== undefined) ctx.homeAvgFor = homeL5.avgFor;
+    if (homeL5.avgAgainst !== undefined) ctx.homeAvgAgainst = homeL5.avgAgainst;
+    ctx.homeRecentGames = homeL5.games;
+  }
+  if (awayL5 && awayL5 !== homeL5) {
+    if (!ctx.awayForm && awayL5.form) ctx.awayForm = awayL5.form;
+    if (awayL5.avgFor !== undefined) ctx.awayAvgFor = awayL5.avgFor;
+    if (awayL5.avgAgainst !== undefined) ctx.awayAvgAgainst = awayL5.avgAgainst;
+    ctx.awayRecentGames = awayL5.games;
+  }
+
+  // Head-to-head formatted current-home-first (at most 5 matches for parseH2H).
+  const series = list(doc["seasonseries"]).map(object);
+  const h2hEvents = list(series.find((s) => s["type"] === "head-to-head")?.["events"] ?? series[0]?.["events"]).map(object);
+  const h2hScores: string[] = [];
+  for (const ev of h2hEvents) {
+    if (h2hScores.length >= 5) break;
+    const st = object(ev["statusType"]);
+    if (st["completed"] === false) continue;
+    const evComps = list(ev["competitors"]).map(object);
+    if (evComps.length < 2) continue;
+    const findSide = (targetId: string | undefined) =>
+      targetId ? evComps.find((c) => String(object(c["team"])["id"] ?? "") === targetId) : undefined;
+    const hSide = findSide(homeId);
+    const aSide = findSide(awayId);
+    if (!hSide || !aSide) continue;
+    const hg = Number(hSide["score"]);
+    const ag = Number(aSide["score"]);
+    if (!Number.isFinite(hg) || !Number.isFinite(ag) || hg < 0 || ag < 0 || hg > 20 || ag > 20) continue;
+    h2hScores.push(`${Math.round(hg)}-${Math.round(ag)}`);
+  }
+  if (h2hScores.length) ctx.h2h = h2hScores.join(", ");
+
+  return ctx;
+}
+
 type TeamStats = { played: number; scored: number; conceded: number };
 
 export function readEspnStandings(body: unknown): Map<string, TeamStats> {
