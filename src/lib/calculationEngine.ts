@@ -1,3 +1,6 @@
+import { resolveLeagueProfile } from "./leagueProfiles";
+import { shinProbabilities } from "./marketSharpness";
+
 /** Client-only statistical model. No prediction service or historical training data. */
 export type Odds = {
   home: number;
@@ -40,6 +43,8 @@ export type MatchContext = {
 export type ModelOptions = {
   stats?: AdvancedStats;
   context?: MatchContext;
+  /** Optional league name or id (e.g. "Bundesliga", "Serie A", "SuperSport HNL"). */
+  league?: string;
   /** True when the odds were derived from team goal averages because no bookmaker odds exist. */
   estimated?: boolean;
   /** Model-derived display prices are not independent evidence. 1X2 remains the base prior. */
@@ -245,11 +250,11 @@ function poissonVector(lambda: number): number[] {
   for (let i = 1; i < SIZE; i++) values.push(((values[i - 1] ?? 0) * lambda) / i);
   return values;
 }
-function distribution(lh: number, la: number, dc = false): number[] {
+function distribution(lh: number, la: number, dc = false, baseRho = RHO): number[] {
   const hs = poissonVector(lh),
     as = poissonVector(la);
   // Bound negative rho so all low-score correction factors remain nonnegative.
-  const rho = Math.max(RHO, -0.99 / Math.max(lh, la));
+  const rho = Math.max(baseRho, -0.99 / Math.max(lh, la));
   return normalize(
     cells.map(
       (c) =>
@@ -363,7 +368,11 @@ const PRIOR_TOTAL_GOALS = 2.7;
 const PRIOR_WEIGHT = 0.025;
 type MarketFit = { home: number; away: number; error: number };
 /** Expected goals of both teams that come closest to all given markets. */
-function fitMarkets(constraints: Constraint[], goalsPrior = false): MarketFit {
+function fitMarkets(
+  constraints: Constraint[],
+  goalsPrior = false,
+  priorTotal = PRIOR_TOTAL_GOALS,
+): MarketFit {
   const weighted = constraints.map((c) => ({
     ...c,
     hit: cells.map((cell) => (c.test(cell.home, cell.away) ? 1 : 0)),
@@ -385,7 +394,7 @@ function fitMarkets(constraints: Constraint[], goalsPrior = false): MarketFit {
     );
   };
   const loss = (lh: number, la: number) =>
-    marketLoss(lh, la) + (goalsPrior ? PRIOR_WEIGHT * (lh + la - PRIOR_TOTAL_GOALS) ** 2 : 0);
+    marketLoss(lh, la) + (goalsPrior ? PRIOR_WEIGHT * (lh + la - priorTotal) ** 2 : 0);
   let lh = 1.5,
     la = 1.2,
     best = Infinity;
@@ -429,7 +438,10 @@ function fitMarkets(constraints: Constraint[], goalsPrior = false): MarketFit {
  * Leaves out goal markets that contradict the match odds, one at a time, always the one whose
  * removal helps most. The 1X2 odds stay: they are the most reliable prices on offer.
  */
-function withoutContradictions(constraints: Constraint[]): {
+function withoutContradictions(
+  constraints: Constraint[],
+  priorTotal = PRIOR_TOTAL_GOALS,
+): {
   constraints: Constraint[];
   fit: MarketFit;
   /** Error with every market included, so the removal does not hide how bad the input was. */
@@ -437,14 +449,14 @@ function withoutContradictions(constraints: Constraint[]): {
 } {
   const onlyMatchOdds = (cs: Constraint[]) => cs.every((c) => !c.optional);
   let current = constraints;
-  let fit = fitMarkets(current, onlyMatchOdds(current));
+  let fit = fitMarkets(current, onlyMatchOdds(current), priorTotal);
   const inputError = fit.error;
   while (fit.error > CONTRADICTION) {
     const options = current
       .filter((c) => c.optional)
       .map((dropped) => {
         const rest = current.filter((c) => c !== dropped);
-        return { rest, fit: fitMarkets(rest, onlyMatchOdds(rest)) };
+        return { rest, fit: fitMarkets(rest, onlyMatchOdds(rest), priorTotal) };
       });
     if (!options.length) break;
     const best = options.reduce((a, b) => (b.fit.error < a.fit.error ? b : a));
@@ -504,7 +516,15 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     if (!Number.isFinite(v) || v < 1.01 || v > 100)
       throw new Error("Odds must be between 1.01 and 100.");
   });
-  const [home = 0, draw = 0, away = 0] = removeMargin([odds.home, odds.draw, odds.away]);
+  const profile = options.league ? resolveLeagueProfile(options.league) : null;
+  const priorTotal = profile
+    ? profile.avgHomeGoals + profile.avgAwayGoals
+    : PRIOR_TOTAL_GOALS;
+  const leagueRho = profile ? profile.rho : RHO;
+  const shin1x2 = shinProbabilities(odds.home, odds.draw, odds.away);
+  const [home = 0, draw = 0, away = 0] = shin1x2
+    ? [shin1x2.home, shin1x2.draw, shin1x2.away]
+    : removeMargin([odds.home, odds.draw, odds.away]);
   const all: Constraint[] = [
     { test: (h, a) => h > a, target: home, weight: 1.4 },
     { test: (h, a) => h === a, target: draw, weight: 1.4 },
@@ -539,7 +559,7 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   add(odds.over35, odds.under35, (h, a) => h + a > 3, 0.6);
   add(odds.homeScores, undefined, (h) => h > 0, 0.5);
   add(odds.awayScores, undefined, (_, a) => a > 0, 0.5);
-  const { constraints: cs, fit, inputError: fitError } = withoutContradictions(all);
+  const { constraints: cs, fit, inputError: fitError } = withoutContradictions(all, priorTotal);
   const contradictory = mispriced || fitError > CONTRADICTION;
   let lh = fit.home,
     la = fit.away;
@@ -559,7 +579,9 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   const member = (ps: number[]) => normalize(ps.map((p, i) => p * (tilt[i] ?? 1)));
   const plain = adjustedPlain;
   const calibrated = member(matchMarkets(marketPlain, cs));
-  const dc = member(matchMarkets(distribution(marketLambdaHome, marketLambdaAway, true), cs));
+  const dc = member(
+    matchMarkets(distribution(marketLambdaHome, marketLambdaAway, true, leagueRho), cs),
+  );
   const correlation = options.context?.final ? -0.12 : options.context?.derby ? 0.05 : -0.02;
   // A signed, centered interaction kernel supports negative dependence; classical shared-component
   // bivariate Poisson cannot have negative covariance. This is a transparent approximation.
@@ -679,3 +701,4 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
 export function valueBet(probability: number, odds: number): number {
   return probability * odds - 1;
 }
+
