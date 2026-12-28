@@ -32,7 +32,11 @@ export async function findEspnMatchOdds(input: { leagueId: number; eventId: stri
   if (!home || !away) return { odds: null, oddsSource: undefined, estimated: false };
   return { odds: oddsFromAverages({ homeFor: home.scored / home.played, homeAgainst: home.conceded / home.played,
     awayFor: away.scored / away.played, awayAgainst: away.conceded / away.played,
+<<<<<<< HEAD
     homePlayed: home.played, awayPlayed: away.played, overall: true }), oddsSource: "estimated" as const, estimated: true };
+=======
+    homePlayed: home.played, awayPlayed: away.played }), oddsSource: "estimated" as const, estimated: true };
+>>>>>>> 822bb91ed97ab1400557c0d6545a7d5b6e03bddf
 }
 
 /** Only public ESPN data, fixed hosts and allowlisted leagues; no user credentials. */
