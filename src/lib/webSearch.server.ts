@@ -127,12 +127,26 @@ export function searchQuery(message: string): string {
   return (message.split("\n\nPODACI IZ APLIKACIJE")[0] ?? "").trim();
 }
 
+const PROBLEM_NOTE: Record<string, string> = {
+  blocked: "Izvor pretrage je blokirao zahtjev.",
+  offline: "Web pretraga trenutačno nije dostupna.",
+  key: "Tavily ključ za pretragu nije prihvaćen.",
+  quota: "Ograničenje web pretrage je trenutačno potrošeno.",
+};
+
 /** Results as a block the model reads with the question. */
 export function resultsBlock(found: WebFound, query: string): string {
-  if (!found.results.length)
-    return `REZULTATI S INTERNETA\nPretraga za "${query.slice(0, 120)}" nije vratila rezultate. Reci korisniku što nisi mogao provjeriti.`;
+  if (!found.results.length) {
+    const reason = PROBLEM_NOTE[found.problem] ?? "Nema pronađenih stranica.";
+    return [
+      "REZULTATI S INTERNETA",
+      `Pretraga za "${query.slice(0, 120)}" nije vratila provjerene rezultate. (${reason})`,
+      "Reci korisniku izravno da web pretraga nije dala podatke i NE izmišljaj ozljede, sastave, formu, H2H, termine ni kvote.",
+    ].join("\n");
+  }
+  const via = found.engine === "tavily" ? "Tavily" : "DuckDuckGo";
   return [
-    `REZULTATI S INTERNETA (pretraga: "${query.slice(0, 120)}")`,
+    `REZULTATI S INTERNETA (${via}, pretraga: "${query.slice(0, 120)}")`,
     ...found.results.map((r, i) => `${i + 1}. ${r.title} — ${r.url}\n   ${r.snippet}`),
   ].join("\n");
 }
