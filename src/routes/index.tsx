@@ -249,8 +249,8 @@ function ScoreOracle() {
     setEstimated(Boolean(f.estimated));
     setSelected(null);
     if (f.odds) {
-      setResult(calculatePrediction(f.odds, { estimated: Boolean(f.estimated), estimatedMarkets: f.estimatedMarkets ?? [] }));
-      setResultOdds(f.odds);
+     setResult(calculatePrediction(f.odds, { estimated: Boolean(f.estimated), estimatedMarkets: f.estimatedMarkets ?? [], ...(f.league ? { league: f.league } : {}) }));  
+  setResultOdds(f.odds);
       setExample(false);
     } else setExample(true);
     void navigate({ search: {} });
@@ -329,8 +329,8 @@ function ScoreOracle() {
     for (const key of ["homeXg", "awayXg", "homeXga", "awayXga", "homeShots", "awayShots"] as const)
       if (statsInputs[key]?.trim()) stats[key] = Number(statsInputs[key]);
     if (h2hText.trim()) stats.h2h = h2hText;
-    const options: ModelOptions = { stats, context, ...(estimated ? { estimated } : {}), estimatedMarkets };
-    adjustedLambdas(1, 1, options);
+       const options: ModelOptions = { stats, context, ...(estimated ? { estimated } : {}), ...(matchLeague ? { league: matchLeague } : {}), estimatedMarkets };
+   adjustedLambdas(1, 1, options);
     return options;
   }
   async function calculate() {
@@ -1725,3 +1725,6 @@ function SlidersIcon() {
     </svg>
   );
 }
+
+  
+    
