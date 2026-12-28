@@ -1,4 +1,4 @@
-import { calculatePrediction, oddsFromAverages, type Odds, type ModelOptions } from "./calculationEngine";
+ import { calculatePrediction, oddsFromAverages, type Odds, type ModelOptions } from "./calculationEngine";
 import { fairHints, OPTIONAL_MARKETS } from "./marketHints";
 import type { Fixture } from "./appData";
 
@@ -20,7 +20,11 @@ export function completeMatchOdds(f: Fixture): Fixture {
   const estimated = !f.odds || Boolean(f.estimated);
   const generated = new Set<keyof Odds>(f.estimatedMarkets ?? []);
   if (estimated) Object.keys(base).forEach((k) => generated.add(k as keyof Odds));
-  const options: ModelOptions = { estimated, estimatedMarkets: [...generated] };
+  const options: ModelOptions = {
+    estimated,
+    estimatedMarkets: [...generated],
+    ...(f.league ? { league: f.league } : {}),
+  };
   const hints = fairHints(calculatePrediction(base, options));
   const odds: Odds = { ...base };
   for (const key of OPTIONAL_MARKETS) {
