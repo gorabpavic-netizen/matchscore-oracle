@@ -44,6 +44,9 @@ export type Fixture = {
   status?: string | undefined;
   /** Odds derived from team averages, not from bookmakers. */
   estimated?: boolean | undefined;
+  /** Synthetic display prices, excluded from independent market evidence. */
+  estimatedMarkets?: (keyof Odds)[] | undefined;
+  estimateBasis?: "season" | "baseline" | undefined;
   /** Already looked up; nobody has prices or statistics for it. */
   checked?: boolean | undefined;
   actual?: string | undefined;
@@ -135,6 +138,7 @@ export const entrySchema = z.object({
     stats: statsSchema.optional(),
     context: z.record(z.string(), z.boolean()).optional(),
     estimated: z.boolean().optional(),
+    estimatedMarkets: z.array(z.enum(["home", "draw", "away", "bttsYes", "bttsNo", "over25", "under25", "over15", "under15", "over35", "under35", "homeScores", "awayScores"])).optional(),
   }),
   favorite: z.boolean(),
   homeTeam: z.string().max(100).optional(),

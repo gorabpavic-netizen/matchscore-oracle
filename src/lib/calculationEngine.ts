@@ -42,6 +42,8 @@ export type ModelOptions = {
   context?: MatchContext;
   /** True when the odds were derived from team goal averages because no bookmaker odds exist. */
   estimated?: boolean;
+  /** Model-derived display prices are not independent evidence. 1X2 remains the base prior. */
+  estimatedMarkets?: (keyof Odds)[];
 };
 export function parseH2H(
   text: string,
@@ -176,8 +178,8 @@ export type Prediction = {
 };
 export const WARNINGS = {
   estimated: {
-    en: "No bookmaker odds were available. Estimated from season goal averages, so less reliable.",
-    hr: "Kvote kladionica nisu bile dostupne. Procjena iz prosjeka golova u sezoni, zato manje pouzdana.",
+    en: "No bookmaker odds were available. Model estimates are less reliable, especially without team statistics.",
+    hr: "Kvote kladionica nisu bile dostupne. Procjene modela manje su pouzdane, osobito bez statistike timova.",
   },
   disagree: {
     en: "These markets disagree. Treat the prediction with extra caution.",
@@ -492,6 +494,11 @@ const SHRINK_GAMES = 8;
 /** Typical margin on a one-sided price, where the opposite odds are unknown. */
 const ONE_SIDED_MARGIN = 1.05;
 export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Prediction {
+  if (options.estimatedMarkets?.length) {
+    odds = { ...odds };
+    for (const key of options.estimatedMarkets)
+      if (key !== "home" && key !== "draw" && key !== "away") delete odds[key];
+  }
   Object.values(odds).forEach((v) => {
     if (v === undefined) return;
     if (!Number.isFinite(v) || v < 1.01 || v > 100)

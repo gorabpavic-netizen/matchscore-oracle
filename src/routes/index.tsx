@@ -58,6 +58,7 @@ import { WorkspaceTabs } from "@/components/oracle/WorkspaceTabs";
 import { ResultsExtras } from "@/components/oracle/ResultsExtras";
 import { MarketValidationBanner } from "@/components/oracle/MarketValidationBanner";
 import { fairHints } from "@/lib/marketHints";
+import { completeMatchOdds, canLoadMatchOdds } from "@/lib/automaticOdds";
 import { shareImage } from "@/lib/downloads";
 
 export const Route = createFileRoute("/")({
@@ -188,6 +189,8 @@ function ScoreOracle() {
   const [matchId, setMatchId] = useState("");
   const [kickoff, setKickoff] = useState("");
   const [estimated, setEstimated] = useState(false);
+  const [estimatedMarkets, setEstimatedMarkets] = useState<(keyof Odds)[]>([]);
+  const [estimateBasis, setEstimateBasis] = useState<Fixture["estimateBasis"]>();
   const [apiKey, setApiKey] = useState("");
   // Reloads odds of saved predictions 1–2 hours before kick-off and recalculates them.
   usePreKickoffRefresh(apiKey, history, setHistory, lang);
@@ -202,6 +205,8 @@ function ScoreOracle() {
   const [resultOdds, setResultOdds] = useState<Odds>(DEFAULTS);
   const [fab, setFab] = useState(false);
   function openEntry(e: Entry) {
+    setEstimatedMarkets(e.options.estimatedMarkets ?? []);
+    setEstimateBasis(undefined);
     setInputs(Object.fromEntries(Object.entries(e.odds).map(([k, v]) => [k, String(v)])));
     setStatsInputs(
       Object.fromEntries(
@@ -226,6 +231,10 @@ function ScoreOracle() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function openFixture(f: Fixture) {
+    if (!canLoadMatchOdds(f)) return;
+    f = completeMatchOdds(f);
+    setEstimatedMarkets(f.estimatedMarkets ?? []);
+    setEstimateBasis(f.estimateBasis);
     setHomeTeam(f.home);
     setAwayTeam(f.away);
     setMatchLeague(f.league);
@@ -240,7 +249,7 @@ function ScoreOracle() {
     setEstimated(Boolean(f.estimated));
     setSelected(null);
     if (f.odds) {
-      setResult(calculatePrediction(f.odds, { estimated: Boolean(f.estimated) }));
+      setResult(calculatePrediction(f.odds, { estimated: Boolean(f.estimated), estimatedMarkets: f.estimatedMarkets ?? [] }));
       setResultOdds(f.odds);
       setExample(false);
     } else setExample(true);
@@ -320,7 +329,7 @@ function ScoreOracle() {
     for (const key of ["homeXg", "awayXg", "homeXga", "awayXga", "homeShots", "awayShots"] as const)
       if (statsInputs[key]?.trim()) stats[key] = Number(statsInputs[key]);
     if (h2hText.trim()) stats.h2h = h2hText;
-    const options: ModelOptions = { stats, context, ...(estimated ? { estimated } : {}) };
+    const options: ModelOptions = { stats, context, ...(estimated ? { estimated } : {}), estimatedMarkets };
     adjustedLambdas(1, 1, options);
     return options;
   }
@@ -441,9 +450,12 @@ function ScoreOracle() {
         : t("Low", "Niska");
   const isFavorite = history.some((e) => e.id === selected && e.favorite);
   /** Prices typed by hand are real market odds again. */
-  function changeOdds(next: (p: Record<string, string>) => Record<string, string>) {
+  function changeOdds(next: (p: Record<string, string>) => Record<string, string>, key?: string) {
     setInputs(next);
-    setEstimated(false);
+    const remaining = key ? estimatedMarkets.filter(k => k !== key) : [];
+    setEstimatedMarkets(remaining);
+    setEstimated(remaining.some(k => k === "home" || k === "draw" || k === "away"));
+    if (!key) setEstimateBasis(undefined);
   }
   /** Typing other teams detaches the form from the match picked earlier. */
   function renameTeam(set: (v: string) => void, value: string) {
@@ -456,6 +468,7 @@ function ScoreOracle() {
     return (
       <label className="odds-field" key={key}>
         <span className="field-label">{label}</span>
+        {estimatedMarkets.includes(key as keyof Odds) && <span className="field-desc">{t("Model estimate · not bookmaker odds", "Procjena modela · nije kvota kladionice")}</span>}
         {desc && <span className="field-desc">{desc}</span>}
         <span className="number-wrap">
           <button
@@ -465,7 +478,7 @@ function ScoreOracle() {
               changeOdds((p) => ({
                 ...p,
                 [key]: Math.max(1.01, Number(p[key] || 2) - 0.1).toFixed(2),
-              }))
+              }), key)
             }
           >
             <Minus size={12} />
@@ -479,7 +492,7 @@ function ScoreOracle() {
             step="0.01"
             placeholder={hints[key] ? `≈ ${hints[key]}` : "2.00"}
             value={inputs[key] ?? ""}
-            onChange={(e) => changeOdds((p) => ({ ...p, [key]: e.target.value }))}
+            onChange={(e) => changeOdds((p) => ({ ...p, [key]: e.target.value }), key)}
             className={
               inputs[key] && (Number(inputs[key]) < 1.01 || Number(inputs[key]) > 100)
                 ? "invalid"
@@ -493,7 +506,7 @@ function ScoreOracle() {
               changeOdds((p) => ({
                 ...p,
                 [key]: Math.min(100, Number(p[key] || 2) + 0.1).toFixed(2),
-              }))
+              }), key)
             }
           >
             <Plus size={12} />
@@ -677,6 +690,14 @@ function ScoreOracle() {
                     ))}
                   </div>
                 </div>
+                {estimatedMarkets.length > 0 && <p className="notice" role="status">
+                  {estimateBasis === "baseline"
+                    ? t("No bookmaker odds or team statistics were found. This is a basic estimate, not a team-specific prediction.", "Nisu pronađene kvote kladionica ni statistika timova. Ovo je osnovna procjena, ne prognoza temeljena na timovima.")
+                    : estimated
+                      ? t("Odds are estimated from team statistics, not bookmaker prices.", "Kvote su procijenjene iz statistike timova, nisu cijene kladionica.")
+                      : t("Available bookmaker prices were preserved. Missing markets were filled with model estimates.", "Dostupne kvote kladionica su sačuvane. Nedostajuća tržišta dopunjena su procjenom modela.")}
+                  {" "}{t("Estimated markets do not count as extra evidence or increase confidence.", "Procijenjena tržišta ne računaju se kao dodatni podaci i ne povećavaju pouzdanost.")}
+                </p>}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();

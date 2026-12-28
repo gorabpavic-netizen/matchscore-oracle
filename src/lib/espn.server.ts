@@ -1,4 +1,5 @@
- import { ESPN_LEAGUES, readEspnFixtures, readEspnSummaryOdds } from "./espnData";
+import { ESPN_LEAGUES, readEspnFixtures, readEspnSummaryOdds, readEspnStandings } from "./espnData";
+import { oddsFromAverages } from "./calculationEngine";
 import { addDays } from "./footballData";
 import type { Fixture } from "./appData";
 
@@ -12,6 +13,27 @@ async function read(url: string): Promise<unknown> {
 }
 
 const MAX_SUMMARY_ENRICH = 24;
+
+/** On-demand lookup is not subject to the list's first-24 enrichment limit. */
+export async function findEspnMatchOdds(input: { leagueId: number; eventId: string }) {
+  const slug = ESPN_LEAGUES[input.leagueId];
+  if (!slug) return { odds: null, oddsSource: undefined, estimated: false };
+  const summary = await read(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${input.eventId}`).catch(() => null);
+  const prices = readEspnSummaryOdds(summary);
+  if (prices) return { odds: prices.odds, oddsSource: prices.source, estimated: false };
+  // Summary supplies team IDs; never match teams by their possibly ambiguous names.
+  const doc = summary as { header?: { competitions?: { competitors?: { homeAway?: string; team?: { id?: string } }[] }[] } } | null;
+  const teams = doc?.header?.competitions?.[0]?.competitors ?? [];
+  const homeId = teams.find(t => t.homeAway === "home")?.team?.id;
+  const awayId = teams.find(t => t.homeAway === "away")?.team?.id;
+  if (!homeId || !awayId) return { odds: null, oddsSource: undefined, estimated: false };
+  const standings = await read(`https://site.api.espn.com/apis/v2/sports/soccer/${slug}/standings`).catch(() => null);
+  const stats = readEspnStandings(standings), home = stats.get(homeId), away = stats.get(awayId);
+  if (!home || !away) return { odds: null, oddsSource: undefined, estimated: false };
+  return { odds: oddsFromAverages({ homeFor: home.scored / home.played, homeAgainst: home.conceded / home.played,
+    awayFor: away.scored / away.played, awayAgainst: away.conceded / away.played,
+    homePlayed: home.played, awayPlayed: away.played }), oddsSource: "estimated" as const, estimated: true };
+}
 
 /** Only public ESPN data, fixed hosts and allowlisted leagues; no user credentials. */
 export async function findEspnMatches(input: {

@@ -76,6 +76,8 @@ export function applyFreshOdds(
     return { entry, scoreChanged: false, before, after: before };
   }
   const options = { ...e.options };
+  // Fresh provider prices replace old display estimates, including their provenance.
+  delete options.estimatedMarkets;
   if (estimated) options.estimated = true;
   else delete options.estimated;
   const entry: Entry = {
