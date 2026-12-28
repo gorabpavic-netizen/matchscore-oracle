@@ -129,8 +129,8 @@ export function WorkspaceTabs(p: Props) {
       new Map(
         fixtures.flatMap((f) =>
           f.odds
-                    ? [[f.id, calculatePrediction(f.odds, { estimated: Boolean(f.estimated) })] as const]
-    : [],
+    ? [[f.id, calculatePrediction(f.odds, { estimated: Boolean(f.estimated), ...(f.league ? { league: f.league } : {}) })] as const]
+ : [],
         ),
       ),
     [fixtures],
@@ -1054,3 +1054,5 @@ function ActualResult({
 }
 
         
+
+   
