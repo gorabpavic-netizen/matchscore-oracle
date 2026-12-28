@@ -1,3 +1,6 @@
+import { resolveLeagueProfile } from "./leagueProfiles";
+import { shinProbabilities } from "./marketSharpness";
+
 /** Client-only statistical model. No prediction service or historical training data. */
 export type Odds = {
   home: number;
@@ -40,8 +43,12 @@ export type MatchContext = {
 export type ModelOptions = {
   stats?: AdvancedStats;
   context?: MatchContext;
+  /** Optional league name or id (e.g. "Bundesliga", "Serie A", "SuperSport HNL"). */
+  league?: string;
   /** True when the odds were derived from team goal averages because no bookmaker odds exist. */
   estimated?: boolean;
+  /** Model-derived display prices are not independent evidence. 1X2 remains the base prior. */
+  estimatedMarkets?: (keyof Odds)[];
 };
 export function parseH2H(
   text: string,
@@ -82,29 +89,43 @@ export function adjustedLambdas(
         value > (key.includes("Shots") ? 40 : 10))
     )
       throw new Error("Advanced stats must be 0–10 goals or 0–40 shots on target.");
-  if (stats.homeXg !== undefined)
-    home =
-      0.6 *
-        (stats.awayXga !== undefined ? ((stats.homeXg + stats.awayXga) / 2) * 1.15 : stats.homeXg) +
-      0.4 * home;
-  if (stats.awayXg !== undefined)
-    away =
-      0.6 *
-        (stats.homeXga !== undefined ? ((stats.awayXg + stats.homeXga) / 2) * 0.85 : stats.awayXg) +
-      0.4 * away;
+  const profile = options.league ? resolveLeagueProfile(options.league) : null;
+  const leagueAvgHome = profile ? profile.avgHomeGoals : TYPICAL_HOME;
+  const leagueAvgAway = profile ? profile.avgAwayGoals : TYPICAL_AWAY;
+  if (stats.homeXg !== undefined) {
+    // Use geometric mean when opponent xGA is provided to avoid inflating expected goals
+    // and avoid double-counting home advantage already present in home/away splits.
+    const rawHome =
+      stats.awayXga !== undefined
+        ? Math.sqrt(Math.max(0.01, stats.homeXg * Math.max(0.01, stats.awayXga)))
+        : stats.homeXg;
+    const targetHome = Math.min(leagueAvgHome * 3.5, Math.max(0.1, rawHome));
+    home = 0.65 * targetHome + 0.35 * home;
+  }
+  if (stats.awayXg !== undefined) {
+    const rawAway =
+      stats.homeXga !== undefined
+        ? Math.sqrt(Math.max(0.01, stats.awayXg * Math.max(0.01, stats.homeXga)))
+        : stats.awayXg;
+    const targetAway = Math.min(leagueAvgAway * 3.5, Math.max(0.1, rawAway));
+    away = 0.65 * targetAway + 0.35 * away;
+  }
   const h2h = parseH2H(stats.h2h ?? "");
   if (h2h) {
-    home = 0.8 * home + 0.2 * h2h.home;
-    away = 0.8 * away + 0.2 * h2h.away;
+    // Scale H2H weight gently with sample size (max 20% at 5 matches).
+    const h2hWeight = Math.min(0.2, 0.05 * h2h.count);
+    home = (1 - h2hWeight) * home + h2hWeight * h2h.home;
+    away = (1 - h2hWeight) * away + h2hWeight * h2h.away;
   }
   if (context.homeMissing) home *= 0.85;
   if (context.awayMissing) away *= 0.85;
-  if (context.homeManager) home *= 1.12;
-  if (context.awayManager) away *= 1.12;
-  if (context.homeFatigue || context.fatigue) home *= 0.9;
-  if (context.awayFatigue || context.fatigue) away *= 0.9;
+  if (context.homeManager) home *= 1.05;
+  if (context.awayManager) away *= 1.05;
+  if (context.homeFatigue || context.fatigue) home *= 0.92;
+  if (context.awayFatigue || context.fatigue) away *= 0.92;
+  // Derbies empirically tend to be slightly tighter and lower-scoring, not +20% goal fests.
   const common =
-    (context.derby ? 1.2 : 1) * (context.final ? 0.9 : 1) * (context.weather ? 0.92 : 1);
+    (context.derby ? 0.94 : 1) * (context.final ? 0.9 : 1) * (context.weather ? 0.92 : 1);
   return {
     home: Math.max(0.01, Math.min(10, home * common)),
     away: Math.max(0.01, Math.min(10, away * common)),
@@ -176,8 +197,8 @@ export type Prediction = {
 };
 export const WARNINGS = {
   estimated: {
-    en: "No bookmaker odds were available. Estimated from season goal averages, so less reliable.",
-    hr: "Kvote kladionica nisu bile dostupne. Procjena iz prosjeka golova u sezoni, zato manje pouzdana.",
+    en: "No bookmaker odds were available. Model estimates are less reliable, especially without team statistics.",
+    hr: "Kvote kladionica nisu bile dostupne. Procjene modela manje su pouzdane, osobito bez statistike timova.",
   },
   disagree: {
     en: "These markets disagree. Treat the prediction with extra caution.",
@@ -218,10 +239,10 @@ export function dixonColesFactor(
   la: number,
   rho = -0.13,
 ): number {
-  if (h === 0 && a === 0) return 1 - lh * la * rho;
-  if (h === 1 && a === 0) return 1 + la * rho;
-  if (h === 0 && a === 1) return 1 + lh * rho;
-  if (h === 1 && a === 1) return 1 - rho;
+  if (h === 0 && a === 0) return Math.max(0, 1 - lh * la * rho);
+  if (h === 1 && a === 0) return Math.max(0, 1 + la * rho);
+  if (h === 0 && a === 1) return Math.max(0, 1 + lh * rho);
+  if (h === 1 && a === 1) return Math.max(0, 1 - rho);
   return 1;
 }
 function normalize(xs: number[]): number[] {
@@ -243,11 +264,11 @@ function poissonVector(lambda: number): number[] {
   for (let i = 1; i < SIZE; i++) values.push(((values[i - 1] ?? 0) * lambda) / i);
   return values;
 }
-function distribution(lh: number, la: number, dc = false): number[] {
+function distribution(lh: number, la: number, dc = false, baseRho = RHO): number[] {
   const hs = poissonVector(lh),
     as = poissonVector(la);
   // Bound negative rho so all low-score correction factors remain nonnegative.
-  const rho = Math.max(RHO, -0.99 / Math.max(lh, la));
+  const rho = Math.max(baseRho, -0.99 / Math.max(lh, la));
   return normalize(
     cells.map(
       (c) =>
@@ -361,7 +382,11 @@ const PRIOR_TOTAL_GOALS = 2.7;
 const PRIOR_WEIGHT = 0.025;
 type MarketFit = { home: number; away: number; error: number };
 /** Expected goals of both teams that come closest to all given markets. */
-function fitMarkets(constraints: Constraint[], goalsPrior = false): MarketFit {
+function fitMarkets(
+  constraints: Constraint[],
+  goalsPrior = false,
+  priorTotal = PRIOR_TOTAL_GOALS,
+): MarketFit {
   const weighted = constraints.map((c) => ({
     ...c,
     hit: cells.map((cell) => (c.test(cell.home, cell.away) ? 1 : 0)),
@@ -383,7 +408,7 @@ function fitMarkets(constraints: Constraint[], goalsPrior = false): MarketFit {
     );
   };
   const loss = (lh: number, la: number) =>
-    marketLoss(lh, la) + (goalsPrior ? PRIOR_WEIGHT * (lh + la - PRIOR_TOTAL_GOALS) ** 2 : 0);
+    marketLoss(lh, la) + (goalsPrior ? PRIOR_WEIGHT * (lh + la - priorTotal) ** 2 : 0);
   let lh = 1.5,
     la = 1.2,
     best = Infinity;
@@ -427,7 +452,10 @@ function fitMarkets(constraints: Constraint[], goalsPrior = false): MarketFit {
  * Leaves out goal markets that contradict the match odds, one at a time, always the one whose
  * removal helps most. The 1X2 odds stay: they are the most reliable prices on offer.
  */
-function withoutContradictions(constraints: Constraint[]): {
+function withoutContradictions(
+  constraints: Constraint[],
+  priorTotal = PRIOR_TOTAL_GOALS,
+): {
   constraints: Constraint[];
   fit: MarketFit;
   /** Error with every market included, so the removal does not hide how bad the input was. */
@@ -435,14 +463,14 @@ function withoutContradictions(constraints: Constraint[]): {
 } {
   const onlyMatchOdds = (cs: Constraint[]) => cs.every((c) => !c.optional);
   let current = constraints;
-  let fit = fitMarkets(current, onlyMatchOdds(current));
+  let fit = fitMarkets(current, onlyMatchOdds(current), priorTotal);
   const inputError = fit.error;
   while (fit.error > CONTRADICTION) {
     const options = current
       .filter((c) => c.optional)
       .map((dropped) => {
         const rest = current.filter((c) => c !== dropped);
-        return { rest, fit: fitMarkets(rest, onlyMatchOdds(rest)) };
+        return { rest, fit: fitMarkets(rest, onlyMatchOdds(rest), priorTotal) };
       });
     if (!options.length) break;
     const best = options.reduce((a, b) => (b.fit.error < a.fit.error ? b : a));
@@ -462,17 +490,33 @@ export function oddsFromAverages(a: {
   awayAgainst: number;
   homePlayed: number;
   awayPlayed: number;
+  /** True when averages are overall season stats (not home/away splits), so home advantage is applied symmetrically. */
+  overall?: boolean;
 }): Odds {
   const shrink = (value: number, typical: number, played: number) =>
     (value * played + typical * SHRINK_GAMES) / (played + SHRINK_GAMES);
-  const lh =
-    (shrink(a.homeFor, TYPICAL_HOME, a.homePlayed) *
-      shrink(a.awayAgainst, TYPICAL_HOME, a.awayPlayed)) /
-    TYPICAL_HOME;
-  const la =
-    (shrink(a.awayFor, TYPICAL_AWAY, a.awayPlayed) *
-      shrink(a.homeAgainst, TYPICAL_AWAY, a.homePlayed)) /
-    TYPICAL_AWAY;
+  let lh: number;
+  let la: number;
+  if (a.overall) {
+    const avg = (TYPICAL_HOME + TYPICAL_AWAY) / 2;
+    const homeBoost = Math.sqrt(TYPICAL_HOME / TYPICAL_AWAY);
+    lh =
+      ((shrink(a.homeFor, avg, a.homePlayed) * shrink(a.awayAgainst, avg, a.awayPlayed)) / avg) *
+      homeBoost;
+    la =
+      (shrink(a.awayFor, avg, a.awayPlayed) * shrink(a.homeAgainst, avg, a.homePlayed)) /
+      avg /
+      homeBoost;
+  } else {
+    lh =
+      (shrink(a.homeFor, TYPICAL_HOME, a.homePlayed) *
+        shrink(a.awayAgainst, TYPICAL_HOME, a.awayPlayed)) /
+      TYPICAL_HOME;
+    la =
+      (shrink(a.awayFor, TYPICAL_AWAY, a.awayPlayed) *
+        shrink(a.homeAgainst, TYPICAL_AWAY, a.homePlayed)) /
+      TYPICAL_AWAY;
+  }
   const ps = distribution(Math.min(6, Math.max(0.2, lh)), Math.min(6, Math.max(0.2, la)), true);
   const fair = (test: Constraint["test"]) =>
     Math.round(Math.min(100, Math.max(1.01, 1 / Math.max(total(ps, test), EPS))) * 100) / 100;
@@ -492,12 +536,25 @@ const SHRINK_GAMES = 8;
 /** Typical margin on a one-sided price, where the opposite odds are unknown. */
 const ONE_SIDED_MARGIN = 1.05;
 export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Prediction {
+  if (options.estimatedMarkets?.length) {
+    odds = { ...odds };
+    for (const key of options.estimatedMarkets)
+      if (key !== "home" && key !== "draw" && key !== "away") delete odds[key];
+  }
   Object.values(odds).forEach((v) => {
     if (v === undefined) return;
     if (!Number.isFinite(v) || v < 1.01 || v > 100)
       throw new Error("Odds must be between 1.01 and 100.");
   });
-  const [home = 0, draw = 0, away = 0] = removeMargin([odds.home, odds.draw, odds.away]);
+  const profile = options.league ? resolveLeagueProfile(options.league) : null;
+  const priorTotal = profile
+    ? profile.avgHomeGoals + profile.avgAwayGoals
+    : PRIOR_TOTAL_GOALS;
+  const leagueRho = profile ? profile.rho : RHO;
+  const shin1x2 = shinProbabilities(odds.home, odds.draw, odds.away);
+  const [home = 0, draw = 0, away = 0] = shin1x2
+    ? [shin1x2.home, shin1x2.draw, shin1x2.away]
+    : removeMargin([odds.home, odds.draw, odds.away]);
   const all: Constraint[] = [
     { test: (h, a) => h > a, target: home, weight: 1.4 },
     { test: (h, a) => h === a, target: draw, weight: 1.4 },
@@ -532,7 +589,7 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   add(odds.over35, odds.under35, (h, a) => h + a > 3, 0.6);
   add(odds.homeScores, undefined, (h) => h > 0, 0.5);
   add(odds.awayScores, undefined, (_, a) => a > 0, 0.5);
-  const { constraints: cs, fit, inputError: fitError } = withoutContradictions(all);
+  const { constraints: cs, fit, inputError: fitError } = withoutContradictions(all, priorTotal);
   const contradictory = mispriced || fitError > CONTRADICTION;
   let lh = fit.home,
     la = fit.away;
@@ -552,7 +609,9 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   const member = (ps: number[]) => normalize(ps.map((p, i) => p * (tilt[i] ?? 1)));
   const plain = adjustedPlain;
   const calibrated = member(matchMarkets(marketPlain, cs));
-  const dc = member(matchMarkets(distribution(marketLambdaHome, marketLambdaAway, true), cs));
+  const dc = member(
+    matchMarkets(distribution(marketLambdaHome, marketLambdaAway, true, leagueRho), cs),
+  );
   const correlation = options.context?.final ? -0.12 : options.context?.derby ? 0.05 : -0.02;
   // A signed, centered interaction kernel supports negative dependence; classical shared-component
   // bivariate Poisson cannot have negative covariance. This is a transparent approximation.
@@ -577,14 +636,25 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     ),
   );
   const hasXg = options.stats?.homeXg !== undefined || options.stats?.awayXg !== undefined;
+  const hasFullXg =
+    options.stats?.homeXg !== undefined &&
+    options.stats?.awayXg !== undefined &&
+    options.stats?.homeXga !== undefined &&
+    options.stats?.awayXga !== undefined;
   const xgLambda = adjustedLambdas(marketLambdaHome, marketLambdaAway, options);
   const specifications = [
-    { name: "Market implied", weight: 0.25, ps: calibrated },
-    { name: "Poisson", weight: 0.2, ps: plain },
-    { name: "Dixon–Coles", weight: 0.15, ps: dc },
-    { name: "Bivariate approximation", weight: 0.15, ps: bivariate },
+    { name: "Market implied", weight: hasFullXg ? 0.22 : 0.28, ps: calibrated },
+    { name: "Poisson", weight: hasFullXg ? 0.14 : 0.2, ps: plain },
+    { name: "Dixon–Coles", weight: hasFullXg ? 0.17 : 0.2, ps: dc },
+    { name: "Bivariate approximation", weight: hasFullXg ? 0.12 : 0.15, ps: bivariate },
     ...(hasXg
-      ? [{ name: "xG model", weight: 0.15, ps: distribution(xgLambda.home, xgLambda.away) }]
+      ? [
+          {
+            name: "xG model",
+            weight: hasFullXg ? 0.3 : 0.18,
+            ps: distribution(xgLambda.home, xgLambda.away, true, leagueRho),
+          },
+        ]
       : []),
   ];
   const weightSum = specifications.reduce((sum, m) => sum + m.weight, 0);
@@ -640,14 +710,16 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   if (anomalous) warnings.push(WARNINGS.disagree.en);
   if (options.stats?.homeShots !== undefined || options.stats?.awayShots !== undefined)
     warnings.push(WARNINGS.shots.en);
+  const expHome = expected("home");
+  const expAway = expected("away");
   return {
     topScores,
     models,
-    firstScorerHome: xgLambda.home / (xgLambda.home + xgLambda.away),
+    firstScorerHome: expHome / Math.max(expHome + expAway, EPS),
     matrix,
     predictedScore,
-    expectedHome: expected("home"),
-    expectedAway: expected("away"),
+    expectedHome: expHome,
+    expectedAway: expAway,
     confidenceDetails,
     marketLambdaHome,
     marketLambdaAway,
@@ -672,3 +744,4 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
 export function valueBet(probability: number, odds: number): number {
   return probability * odds - 1;
 }
+

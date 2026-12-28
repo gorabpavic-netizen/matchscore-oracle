@@ -8,12 +8,16 @@ import {
   MAX_MESSAGE,
   PROVIDER_NAMES,
   TIMEZONE,
+  calculatorContext,
+  dailySlateContext,
   explainAiProblem,
   fixtureContext,
+  isSlateQuestion,
   mentionedFixtures,
   parseReply,
   readChat,
   writeChat,
+  type ActiveCalculation,
   type AiSettings,
   type ChatMessage,
   keyMismatch,
@@ -54,9 +58,10 @@ type Props = {
   lang: "en" | "hr";
   /** Matches already loaded in the Matches tab, often with full Bet365 odds from API-Football. */
   fixtures: Fixture[];
+  activeCalc?: ActiveCalculation | null | undefined;
   onSettings: () => void;
 };
-export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
+export function AiChatPanel({ settings, lang, fixtures, activeCalc, onSettings }: Props) {
   const hr = lang === "hr";
   const t = (en: string, h: string) => (hr ? h : en);
   const ask = useServerFn(askAiAssistant);
@@ -112,7 +117,13 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
     setError("");
     setBusy(true);
     try {
-      const facts = fixtureContext(mentionedFixtures(question, known));
+      const mentioned = mentionedFixtures(question, known);
+      const blocks = [
+        fixtureContext(mentioned),
+        !mentioned.length && isSlateQuestion(question) ? dailySlateContext(known, 6) : "",
+        calculatorContext(activeCalc),
+      ].filter(Boolean);
+      const facts = blocks.join("\n\n");
       const turns = next.slice(-MAX_HISTORY).map((m, i, all) => ({
         role: m.role,
         text: i === all.length - 1 && facts ? `${m.text}\n\n${facts}` : m.text,
@@ -152,10 +163,13 @@ export function AiChatPanel({ settings, lang, fixtures, onSettings }: Props) {
 
   const examples = [
     t(
-      "When does Dinamo play next and what's your score?",
-      "Kad igra Dinamo i koji rezultat predviđaš?",
+      "Build me a smart 2–3 leg ticket from upcoming matches",
+      "Sastavi mi pametan tiket (2–3 para) od nadolazećih utakmica",
     ),
-    t("Full analysis: Arsenal – Chelsea", "Kompletna analiza: Arsenal – Chelsea"),
+    t(
+      "Analyse my current Calculator match for safe & value picks",
+      "Analiziraj moj trenutni meč iz kalkulatora (sigurniji i value tipovi)",
+    ),
     t(
       "Which matches this weekend look like goal fests?",
       "Koje utakmice ovaj vikend mirišu na golijadu?",

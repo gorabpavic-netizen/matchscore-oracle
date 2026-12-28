@@ -191,9 +191,10 @@ export async function askAi(input: {
     return { turns, sources: f.results.map(({ title, url }) => ({ title, url })) };
   };
   if (input.provider === "gemini") {
-    const gemini = (turns: AiTurn[], grounded: boolean) =>
+    let usedModel = input.model;
+    const gemini = (turns: AiTurn[], grounded: boolean, modelName = usedModel) =>
       send(
-        `${GEMINI}/models/${encodeURIComponent(input.model)}:generateContent`,
+        `${GEMINI}/models/${encodeURIComponent(modelName)}:generateContent`,
         {
           method: "POST",
           headers: { "x-goog-api-key": input.key, "Content-Type": "application/json" },
@@ -204,19 +205,31 @@ export async function askAi(input: {
               parts: [{ text: m.text }],
             })),
             ...(grounded ? { tools: [{ google_search: {} }] } : {}),
-            generationConfig: { temperature: 0.5 },
+            generationConfig: { temperature: 0.2 },
           }),
         },
         110000,
       );
     let extra: Source[] = [];
     let r = await gemini(input.messages, input.web && !input.searchKey);
+    // If the selected model name doesn't exist for this key (e.g. retired or alias), pick the strongest available Gemini model.
+    if (r && r.response.status === 404) {
+      const checked = await testAi("gemini", input.key);
+      const preferred =
+        checked.models.find((m) => /2\.5-pro|2\.5-flash/i.test(m) && !/lite|preview/i.test(m)) ??
+        checked.models.find((m) => /2\.5-flash|2\.0-flash|flash/i.test(m)) ??
+        checked.models[0];
+      if (preferred && preferred !== usedModel) {
+        usedModel = preferred;
+        r = await gemini(input.messages, input.web && !input.searchKey, usedModel);
+      }
+    }
     const keyRefused =
       r && !r.response.ok && problemOf(r.response.status, r.body).problem === "key";
     // With a search key, or when Google Search grounding is over its free limit: search for it.
     if (input.web && !keyRefused && (input.searchKey || !r || !r.response.ok)) {
       const s = await searched();
-      const again = await gemini(s.turns, false);
+      const again = await gemini(s.turns, false, usedModel);
       if (again) {
         r = again;
         extra = s.sources;
@@ -254,7 +267,7 @@ export async function askAi(input: {
       searchWidget: c?.groundingMetadata?.searchEntryPoint?.renderedContent ?? "",
       problem: "",
       detail: "",
-      via: "",
+      via: usedModel === input.model ? "" : usedModel,
     };
   }
   const toMessages = (turns: AiTurn[]) => [
@@ -282,7 +295,7 @@ export async function askAi(input: {
           body: JSON.stringify({
             model: m,
             messages,
-            temperature: 0.5,
+            temperature: 0.2,
             ...(tools ? { tools: [{ type: "browser_search" }], tool_choice: "auto" } : {}),
           }),
         },
@@ -328,7 +341,7 @@ export async function askAi(input: {
         body: JSON.stringify({
           model,
           messages,
-          temperature: 0.5,
+          temperature: 0.2,
           ...(web ? { plugins: [{ id: "web", max_results: 5 }] } : {}),
         }),
       },
@@ -406,3 +419,4 @@ function readChoice(r: Sent, via: string, extra: Source[] = []): AiReply {
   ].filter((x) => !seen.has(x.url) && seen.add(x.url));
   return { text, sources: sources.slice(0, 8), searchWidget: "", problem: "", detail: "", via };
 }
+

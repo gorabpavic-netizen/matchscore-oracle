@@ -44,6 +44,9 @@ export type Fixture = {
   status?: string | undefined;
   /** Odds derived from team averages, not from bookmakers. */
   estimated?: boolean | undefined;
+  /** Synthetic display prices, excluded from independent market evidence. */
+  estimatedMarkets?: (keyof Odds)[] | undefined;
+  estimateBasis?: "season" | "baseline" | undefined;
   /** Already looked up; nobody has prices or statistics for it. */
   checked?: boolean | undefined;
   actual?: string | undefined;
@@ -82,8 +85,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   lang: "en",
   light: false,
   sound: false,
-  details: false,
-  alternatives: 3,
+  details: true,
+  alternatives: 5,
   heatmap: true,
   comparison: true,
   autoRefresh: false,
@@ -131,10 +134,12 @@ export const entrySchema = z.object({
   id: z.string().uuid(),
   time: z.string().datetime(),
   odds: oddsSchema,
-  options: z.object({
+   options: z.object({
     stats: statsSchema.optional(),
     context: z.record(z.string(), z.boolean()).optional(),
+    league: z.string().max(100).optional(),
     estimated: z.boolean().optional(),
+    estimatedMarkets: z.array(z.enum(["home", "draw", "away", "bttsYes", "bttsNo", "over25", "under25", "over15", "under15", "over35", "under35", "homeScores", "awayScores"])).optional(),
   }),
   favorite: z.boolean(),
   homeTeam: z.string().max(100).optional(),
@@ -152,8 +157,15 @@ export const entrySchema = z.object({
 export function hydrateEntry(value: unknown): Entry {
   const validated = entrySchema.parse(value);
   const e = JSON.parse(JSON.stringify(validated)) as Omit<Entry, "result">;
-  return { ...e, result: calculatePrediction(e.odds, e.options) };
+  return {
+    ...e,
+    result: calculatePrediction(e.odds, {
+      ...e.options,
+      ...(e.options.league ?? e.league ? { league: e.options.league ?? e.league } : {}),
+    }),
+  };
 }
+
 function cell(value: string): string {
   return '"' + (/^[=+@\-\t\r]/.test(value) ? "'" + value : value).replaceAll('"', '""') + '"';
 }

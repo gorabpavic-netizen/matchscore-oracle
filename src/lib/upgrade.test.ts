@@ -37,20 +37,20 @@ describe("upgrade product rules", () => {
       stats: { homeXg: 1.85, awayXg: 1.42, homeXga: 0.95, awayXga: 1.18 },
     });
     expect(p.models).toHaveLength(5);
-    expect(p.models[4]?.weight).toBeCloseTo(0.15 / 0.9);
+    expect(p.models[4]?.weight).toBeCloseTo(0.3 / 0.95);
   });
-  it("blends home xG and opposing xGA with home advantage", () =>
+  it("blends home xG and opposing xGA using geometric mean without double-counting home advantage", () =>
     expect(adjustedLambdas(1.5, 1.2, { stats: { homeXg: 1.85, awayXga: 1.18 } }).home).toBeCloseTo(
-      0.6 * (((1.85 + 1.18) / 2) * 1.15) + 0.4 * 1.5,
+      0.65 * Math.sqrt(1.85 * 1.18) + 0.35 * 1.5,
     ));
-  it("blends away xG and opposing xGA with away penalty", () =>
+  it("blends away xG and opposing xGA using geometric mean without double-counting away penalty", () =>
     expect(adjustedLambdas(1.5, 1.2, { stats: { awayXg: 1.42, homeXga: 0.95 } }).away).toBeCloseTo(
-      0.6 * (((1.42 + 0.95) / 2) * 0.85) + 0.4 * 1.2,
+      0.65 * Math.sqrt(1.42 * 0.95) + 0.35 * 1.2,
     ));
-  it("fatigue reduces both expected goal values by 10%", () =>
+  it("fatigue reduces both expected goal values by 8%", () =>
     expect(adjustedLambdas(2, 1, { context: { fatigue: true } })).toEqual({
-      home: 1.8,
-      away: 0.9,
+      home: 1.84,
+      away: 0.92,
     }));
   it("confidence awards the specified factors, not win probability", () => {
     const full = { ...odds, bttsYes: 1.75, bttsNo: 2.05, over25: 1.8, under25: 2 };

@@ -241,6 +241,7 @@ export function readEspnFixtures(
         awayAgainst: a.conceded / a.played,
         homePlayed: h.played,
         awayPlayed: a.played,
+        overall: true,
       });
       oddsSource = "estimated";
       estimated = true;

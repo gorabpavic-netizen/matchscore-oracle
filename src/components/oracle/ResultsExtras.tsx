@@ -1,5 +1,8 @@
 import { type Odds, type Prediction, removeMargin } from "@/lib/calculationEngine";
+import { shinProbabilities } from "@/lib/marketSharpness";
+import { topTicketPicks } from "@/lib/ticketPicks";
 import { type Preferences } from "@/lib/appData";
+
 export function ResultsExtras({
   result,
   odds,
@@ -11,7 +14,10 @@ export function ResultsExtras({
 }) {
   const t = (en: string, hr: string) => (prefs.lang === "hr" ? hr : en);
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
-  const implied = removeMargin([odds.home, odds.draw, odds.away]);
+  const shin = shinProbabilities(odds.home, odds.draw, odds.away);
+  const implied = shin
+    ? [shin.home, shin.draw, shin.away]
+    : removeMargin([odds.home, odds.draw, odds.away]);
   const rows = [
     { name: t("Home win", "Domaćin"), p: result.homeWin, market: implied[0] },
     { name: t("Draw", "Neriješeno"), p: result.draw, market: implied[1] },
@@ -29,6 +35,14 @@ export function ResultsExtras({
         odds.over25 && odds.under25 ? removeMargin([odds.over25, odds.under25])[0] : undefined,
     },
   ];
+  const ticketPicks = topTicketPicks(result, odds, undefined, 5);
+  const tierLabel = (tier: "safe" | "balanced" | "value") =>
+    tier === "value"
+      ? t("VALUE", "VALUE")
+      : tier === "safe"
+        ? t("SAFER", "SIGURNIJE")
+        : t("BALANCED", "BALANS");
+
   return (
     <section className="panel extras-panel">
       <div className="panel-heading">
@@ -46,6 +60,65 @@ export function ResultsExtras({
             </span>
           ))}
         </div>
+
+        {ticketPicks.length > 0 && (
+          <div className="rounded-lg border border-border bg-secondary/40 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-xs uppercase tracking-wider text-primary">
+                {t("Smart ticket picks", "Pametni pickovi za tiket")}
+              </strong>
+              <span className="text-[11px] text-muted-foreground">
+                {t("Higher hit-rate than exact score", "Veća šansa od točnog rezultata")}
+              </span>
+            </div>
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {ticketPicks.map((pk, idx) => (
+                <div
+                  key={pk.id}
+                  className={`flex items-center justify-between gap-2 rounded-md border border-border/80 bg-card px-2.5 py-2 text-xs ${
+                    ticketPicks.length % 2 === 1 && idx === ticketPicks.length - 1
+                      ? "sm:col-span-2"
+                      : ""
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-foreground truncate">
+                      {prefs.lang === "hr" ? pk.labelHr : pk.labelEn}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {t("Fair", "Fer")} {pk.fairOdd.toFixed(2)}
+                      {pk.bookOdd !== undefined ? ` · ${t("Odd", "Kvota")} ${pk.bookOdd.toFixed(2)}` : ""}
+                      {pk.ev !== undefined
+                        ? ` · EV ${pk.ev >= 0 ? "+" : ""}${(pk.ev * 100).toFixed(1)}%`
+                        : ""}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-bold text-foreground">{pct(pk.probability)}</div>
+                    <div
+                      className={`text-[10px] font-semibold ${
+                        pk.tier === "value"
+                          ? "text-gold"
+                          : pk.tier === "safe"
+                            ? "text-primary"
+                            : "text-muted-foreground"
+                      }`}
+                    >
+                      {tierLabel(pk.tier)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              {t(
+                "Tip: keep tickets to 2–3 selections. Combining 6+ legs multiplies variance even on strong favorites.",
+                "Savjet: drži tiket na 2–3 para. Spajanje 6+ parova naglo ruši vjerojatnost prolaza čak i na favoritima.",
+              )}
+            </p>
+          </div>
+        )}
+
         <div className="probability-rows">
           {rows.slice(0, 3).map((row, i) => (
             <div key={row.name}>
@@ -64,7 +137,7 @@ export function ResultsExtras({
         </p>
         {prefs.comparison && (
           <table className="market-table">
-            <caption>{t("Market vs. ensemble", "Tržište i ensemble")}</caption>
+            <caption>{t("Market vs. ensemble (Shin)", "Tržište i ensemble (Shin)")}</caption>
             <thead>
               <tr>
                 <th>{t("Market", "Tržište")}</th>

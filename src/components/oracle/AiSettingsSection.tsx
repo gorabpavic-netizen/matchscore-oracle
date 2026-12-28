@@ -173,8 +173,8 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
         </a>
         .{" "}
         {t(
-          "It is sent only to that provider, never to Lovable AI, and is not saved in history.",
-          "Šalje se samo tom pružatelju, nikad Lovable AI-ju, i ne sprema se u povijest.",
+          "It is sent only to that provider and is not saved in history.",
+          "Šalje se samo tom pružatelju i ne sprema se u povijest.",
         )}
       </p>
       {settings.provider === "openrouter" && (

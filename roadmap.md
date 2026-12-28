@@ -9,3 +9,8 @@
 ## ESPN restoration
 - [x] Restore ESPN match source without changing the calculator or other features
 - [x] Verify ESPN loading, source switching and tests (71 passed; real ESPN fixtures verified in browser)
+
+## Automatic match odds
+- [ ] Check selected ESPN/API-Football match details and fill missing markets with labelled estimates
+- [ ] Preserve real prices and exclude synthetic markets from independent model evidence and saved predictions
+- [ ] Verify tests and the calculator flow in the browser

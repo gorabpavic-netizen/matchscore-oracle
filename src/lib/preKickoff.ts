@@ -75,7 +75,12 @@ export function applyFreshOdds(
     const entry = { ...e, refreshedAt: stamp };
     return { entry, scoreChanged: false, before, after: before };
   }
-  const options = { ...e.options };
+  const options = {
+    ...e.options,
+    ...(e.league ? { league: e.league } : {}),
+  };
+  // Fresh provider prices replace old display estimates, including their provenance.
+  delete options.estimatedMarkets;
   if (estimated) options.estimated = true;
   else delete options.estimated;
   const entry: Entry = {

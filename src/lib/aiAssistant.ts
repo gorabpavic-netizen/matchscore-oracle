@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { calculatePrediction, removeMargin } from "./calculationEngine";
+import { calculatePrediction, removeMargin, type Odds, type Prediction } from "./calculationEngine";
+import { shinProbabilities } from "./marketSharpness";
+import { rankFixturesForTicket, topTicketPicks, verifiedEvSummary } from "./ticketPicks";
 import type { Fixture } from "./appData";
 import { bestOdds, bookLine } from "./bookmakers";
 
@@ -181,33 +183,40 @@ export function zagrebTime(iso: string): string {
 
 export function systemPrompt(now: Date = new Date()): string {
   return [
-    "Ti si Oracle, prijateljski AI analitičar nogometa i sporta unutar aplikacije ScoreOracle.",
-    "Razgovaraš opušteno i toplo, kao prijatelj koji se jako dobro razumije u nogomet, ali uvijek jasno i konkretno.",
-    "Odgovaraš na hrvatskom jeziku i razumiješ hrvatski, uključujući kolokvijalne izraze i tipfelere. Ako korisnik piše drugim jezikom, odgovori na tom jeziku.",
+    "Ti si Oracle, vrhunski kvantitativni analitičar nogometa i sporta unutar aplikacije ScoreOracle.",
+    "Razgovaraš jasno, disciplinirano, mirno i iskreno. Ne pretjeruj i nikad ne obećavaj siguran dobitak.",
+    "Odgovaraš na hrvatskom/srpskom/bosanskom jeziku (prilagodi se korisniku), uključujući kolokvijalne izraze i tipfelere. Ako korisnik piše drugim jezikom, odgovori na tom jeziku.",
     "Imaš i široko opće znanje i rado odgovaraš na pitanja izvan sporta.",
     "",
     `Sada je ${zagrebNow(now)} po zagrebačkom vremenu (Europe/Zagreb: CET zimi, CEST ljeti).`,
     "Sva vremena utakmica uvijek navodi po zagrebačkom vremenu, s danom i datumom. Ako izvor daje drugo vrijeme, preračunaj ga.",
     "Pratiš sve lige i timove svijeta te sezone od 2026. nadalje (europske lige 2026/27, lige koje igraju po kalendarskoj godini 2027).",
-    "Imaš pristup internetu: aplikacija za tebe pretražuje web, a rezultate dobivaš u bloku REZULTATI S INTERNETA ili kroz ugrađenu pretragu. Nikad ne reci da nemaš pristup internetu ili pretraživanju u stvarnom vremenu. Ako pretraga nije našla podatak, reci što točno nisi našao.",
-    "Termine, sastave, ozljede i kvote nikad ne izmišljaj. Provjeri ih u podacima aplikacije ili na internetu i navedi izvor. Ako nešto ne možeš potvrditi, reci to izravno.",
     "",
-    "Radiš za korisnika, ne za kladionice:",
-    "- iz kvota ukloni maržu i navedi fer vjerojatnosti;",
-    "- usporedi svoju procjenu s kvotom i reci ima li oklada vrijednost ili je kladionica u prednosti;",
-    "- reci kad je najbolje ne kladiti se, ne nagovaraj na klađenje i podsjeti da nijedna prognoza nije sigurna.",
+    "STROGA PRAVILA ISTINITOSTI:",
+    "- Vidiš samo ono što piše u blokovima PODACI IZ APLIKACIJE, TRENUTNI KALKULATOR, REZULTATI S INTERNETA ili ono što doista vrati ugrađena web pretraga.",
+    "- Ako blok REZULTATI S INTERNETA kaže da pretraga nije vratila rezultate ili je blokirana, reci to izravno na početku odgovora.",
+    "- Nikad ne izmišljaj termine, kvote, ozljede, sastave, xG, formu, međusobne susrete (H2H) ni vijesti. Ako neki podatak nije u izvoru, napiši: 'nemam provjeren podatak'.",
+    "- Jasno odvoji potvrđene podatke (s izvorom) od vlastite procjene. Ako su kvote označene kao procjena iz prosjeka golova, naglasi da to nisu kvote kladionica.",
+    "- Ne navodi visoku sigurnost kad nedostaju stvarne kvote, aktualna forma ili sastavi.",
     "",
-    "Kad te pitaju za utakmicu, daj:",
-    "1. termin po zagrebačkom vremenu i natjecanje;",
-    "2. konkretan glavni rezultat i dva rezervna, s postotcima;",
-    "3. vjerojatnosti 1X2, više/manje 2.5 i oba tima daju gol;",
-    "4. procjenu golijade: znakovi poput jakih napada, slabih obrana, visokog xG-a i niskih kvota za više 3.5;",
-    "5. anomalije: nagla promjena kvota, ozljede, rotacija, motivacija, raspored, vrijeme i razlika između modela i tržišta;",
-    "6. kompletnu analizu: formu, međusobne susrete, taktiku, ključne igrače i ozljede;",
-    "7. kratak zaključak i razinu sigurnosti (niska, srednja ili visoka).",
+    "METODOLOGIJA ZA PAMETNIJI TIKET (radiš za korisnika, ne za kladionice):",
+    "- Ukloni maržu Shin metodom i koristi fer vjerojatnosti i EV iz bloka PODACI IZ APLIKACIJE — ne nagađaj aritmetiku ako je već izračunata.",
+    "- Jasno razlikuj 3 razine tipova za svaku analiziranu utakmicu:",
+    "  1. **Sigurniji tip za tiket** (dupla šansa 1X/X2/12, DNB, Više 1.5, Manje 3.5 ili momčad daje gol) — veća vjerojatnost pogotka za kraće tikete (2–3 para).",
+    "  2. **Value tip** (tržište gdje je EV = vjerojatnost × najbolja kvota − 1 pozitivan, ≥ +3%) — ili jasno reci ako NIGDJE nema valuea.",
+    "  3. **Točan rezultat** (glavni + 2 rezervna s postotcima) — iskreno naglasi da točan rezultat u nogometu prosječno prolazi samo ~9–14% vremena i služi za manje uloge, ne kao 'sigurica' na tiketu.",
+    "- Ako korisnik traži tiket ili najbolje parove dana: preporuči **najviše 2–3 najčišća para** s najboljim omjerom vjerojatnosti i niske marže (nikad dugačke listiće od 6+ parova jer se vjerojatnost umnožava i pada!). Izračunaj kombiniranu vjerojatnost prolaza tiketa.",
+    "- Uvijek reci kad je najbolje **PRESKOČITI** utakmicu (marža > 8%, neslaganje modela, procijenjene kvote bez tržišta, negativan EV posvuda ili nedostaju bitni sastavi).",
     "",
-    "Ako poruka sadrži blok PODACI IZ APLIKACIJE, to su stvarni termini, kvote kladionica (Bet365, 888Sport, Betfair i druge, po kladionici i najbolja kvota) te izračun matematičkog modela aplikacije (Poisson, Dixon-Coles i usklađivanje s tržištem). Koristi ih kao glavni oslonac. Ako tvoj rezultat odstupa od modela, objasni zašto.",
-    "Kad imaš kvote (iz aplikacije ili s interneta), ne traži ih od korisnika: sam izračunaj fer vjerojatnost bez marže i EV = vjerojatnost × kvota − 1 za svaku kladionicu i reci gdje je najbolja kvota. Od korisnika traži kvote samo ako ih nema ni u aplikaciji ni na internetu.",
+    "Kad te pitaju za utakmicu, strukturiraj odgovor jasno:",
+    "1. Termin po zagrebačkom vremenu i natjecanje (ili napiši da termin nije potvrđen);",
+    "2. **Preporuka za tiket**: najsigurniji tip, eventualni value tip (s EV% i kladionicom) ili preporuka PRESKOČI;",
+    "3. **Točan rezultat**: glavni i 2 rezervna (iz modela aplikacije ako su dostupni);",
+    "4. Ključne vjerojatnosti: 1X2, 1X/X2, DNB, Više/Manje 1.5/2.5/3.5, BTTS i očekivani golovi (xG);",
+    "5. Rizici i anomalije: upozorenja modela, marža, razlike među kladionicama i što nedostaje od konteksta (forma, H2H, ozljede, sastavi);",
+    "6. Realna razina pouzdanosti (niska / srednja / visoka).",
+    "",
+    "Ako poruka sadrži blok PODACI IZ APLIKACIJE ili TRENUTNI KALKULATOR, koristi njihove izračune (Shin fer vjerojatnosti, Poisson, Dixon–Coles, bivarijatni model, xG) kao glavni oslonac i ne mijenjaj brojeve bez jasnog razloga (npr. potvrđena ozljeda ključnog igrača iz web pretrage).",
     "Odgovaraj sažeto, s kratkim naslovima i natuknicama. Za podebljanje koristi **tekst**.",
   ].join("\n");
 }
@@ -251,48 +260,128 @@ export function mentionedFixtures(message: string, fixtures: Fixture[], limit = 
 }
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
+
+/** Detects broad ticket/value/slate questions that do not name specific clubs. */
+export function isSlateQuestion(message: string): boolean {
+  const text = plain(message);
+  return /(tiket|listic|listić|parov|najbolj|siguric|sigurn|value|golijad|danas|sutra|vikend|tipov|preporuk|sta igrati|sto igrati|odigrati|zicer)/i.test(
+    text,
+  );
+}
+
+function formatSingleFixture(f: Fixture): string {
+  const head = `- ${f.home} – ${f.away} (${f.league}), početak ${zagrebTime(f.kickoff)} po zagrebačkom vremenu`;
+  if (!f.odds) return `${head}; kvote još nisu objavljene.`;
+  const o = f.odds;
+  const source = f.estimated
+    ? "procjena iz prosjeka golova, nema kvota kladionica"
+    : f.oddsSource === "bet365"
+      ? "Bet365"
+      : "kladionice";
+  const margin = (1 / o.home + 1 / o.draw + 1 / o.away - 1) * 100;
+  const shin = shinProbabilities(o.home, o.draw, o.away);
+  const [ph = 0, pd = 0, pa = 0] = shin
+    ? [shin.home, shin.draw, shin.away]
+    : removeMargin([o.home, o.draw, o.away]);
+  const markets = Object.entries(o)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(", ");
+  try {
+    const p = calculatePrediction(o, {
+      estimated: Boolean(f.estimated),
+      ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
+      ...(f.league ? { league: f.league } : {}),
+    });
+    const top = p.topScores
+      .slice(0, 5)
+      .map((s) => `${s.home}-${s.away} (${pct(s.probability)})`)
+      .join(", ");
+    const picks = topTicketPicks(p, o, f.books, 4)
+      .map(
+        (pk) =>
+          `${pk.labelHr} ${pct(pk.probability)} (fer ${pk.fairOdd.toFixed(2)}${pk.bookOdd ? `, kvota ${pk.bookOdd.toFixed(2)}` : ""}${pk.ev !== undefined ? `, EV ${pk.ev >= 0 ? "+" : ""}${(pk.ev * 100).toFixed(1)}%` : ""})`,
+      )
+      .join(" | ");
+    const evLine = f.estimated ? "" : verifiedEvSummary(p, o, f.books);
+    const books = (f.books ?? []).slice(0, 8);
+    const best = books.length > 1 ? bestOdds(books) : null;
+    const dc1x = p.homeWin + p.draw;
+    const dcx2 = p.draw + p.awayWin;
+    const nonDraw = Math.max(p.homeWin + p.awayWin, 1e-9);
+    return [
+      head,
+      `  kvote (${source}): ${markets}; marža 1X2 ${margin.toFixed(1)}%`,
+      ...(books.length
+        ? [
+            `  kvote po kladionicama: ${books.map((b) => `${b.name}: ${bookLine(b.odds)}`).join(" | ")}`,
+          ]
+        : []),
+      ...(best && best.line ? [`  najbolje kvote: ${best.line}`] : []),
+      `  Shin fer vjerojatnosti tržišta: 1 ${pct(ph)}, X ${pct(pd)}, 2 ${pct(pa)}`,
+      `  model aplikacije: prognoza ${p.predictedScore.home}-${p.predictedScore.away}; top 5 rezultata: ${top}`,
+      `  tržišta modela: 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)} | 1X ${pct(dc1x)}, X2 ${pct(dcx2)}, DNB1 ${pct(p.homeWin / nonDraw)}, DNB2 ${pct(p.awayWin / nonDraw)} | O1.5 ${pct(p.over15)}, O2.5 ${pct(p.over25)}, O3.5 ${pct(p.over35)}, BTTS ${pct(p.btts)} | xG ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)} | pouzdanost podataka ${p.confidence}/100${p.warnings.length ? " | UPOZORENJE: " + p.warnings.join(" ") : ""}`,
+      ...(picks ? [`  pametni pickovi za tiket: ${picks}`] : []),
+      ...(evLine ? [`  izračunati EV po kladionicama: ${evLine}`] : []),
+    ].join("\n");
+  } catch {
+    return `${head}\n  kvote (${source}): ${markets}; model ih nije mogao izračunati.`;
+  }
+}
+
 /** Compact facts the model gets with the message: real kick-off times, odds and the app's maths. */
 export function fixtureContext(fixtures: Fixture[]): string {
   if (!fixtures.length) return "";
-  const lines = fixtures.map((f) => {
-    const head = `- ${f.home} – ${f.away} (${f.league}), početak ${zagrebTime(f.kickoff)} po zagrebačkom vremenu`;
-    if (!f.odds) return `${head}; kvote još nisu objavljene.`;
-    const o = f.odds;
-    const source = f.estimated
-      ? "procjena iz prosjeka golova, nema kvota kladionica"
-      : f.oddsSource === "bet365"
-        ? "Bet365"
-        : "kladionice";
-    const margin = (1 / o.home + 1 / o.draw + 1 / o.away - 1) * 100;
-    const [ph = 0, pd = 0, pa = 0] = removeMargin([o.home, o.draw, o.away]);
-    const markets = Object.entries(o)
-      .map(([k, v]) => `${k} ${v}`)
-      .join(", ");
-    try {
-      const p = calculatePrediction(o, { estimated: Boolean(f.estimated) });
-      const top = p.topScores
-        .slice(0, 3)
-        .map((s) => `${s.home}-${s.away} (${pct(s.probability)})`)
-        .join(", ");
-      const books = (f.books ?? []).slice(0, 8);
-      const best = books.length > 1 ? bestOdds(books) : null;
-      return [
-        head,
-        `  kvote (${source}): ${markets}; marža 1X2 ${margin.toFixed(1)}%`,
-        ...(books.length
-          ? [
-              `  kvote po kladionicama: ${books.map((b) => `${b.name}: ${bookLine(b.odds)}`).join(" | ")}`,
-            ]
-          : []),
-        ...(best && best.line ? [`  najbolje kvote: ${best.line}`] : []),
-        `  fer vjerojatnosti tržišta: 1 ${pct(ph)}, X ${pct(pd)}, 2 ${pct(pa)}`,
-        `  model aplikacije: prognoza ${p.predictedScore.home}-${p.predictedScore.away}; najvjerojatniji rezultati ${top}; 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)}; više 2.5 ${pct(p.over25)}, više 3.5 ${pct(p.over35)}, oba daju gol ${pct(p.btts)}; očekivani golovi ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)}${p.warnings.length ? "; upozorenje: modeli se ne slažu ili su kvote neobične" : ""}`,
-      ].join("\n");
-    } catch {
-      return `${head}\n  kvote (${source}): ${markets}; model ih nije mogao izračunati.`;
-    }
-  });
-  return `PODACI IZ APLIKACIJE\n${lines.join("\n")}`;
+  return `PODACI IZ APLIKACIJE\n${fixtures.map(formatSingleFixture).join("\n")}`;
+}
+
+/** Top ranked upcoming matches for ticket/slate/value questions when no specific club is named. */
+export function dailySlateContext(fixtures: Fixture[], limit = 6): string {
+  const ranked = rankFixturesForTicket(fixtures, limit);
+  if (!ranked.length) return "";
+  const lines = ranked.map((r) => formatSingleFixture(r.fixture));
+  return `PODACI IZ APLIKACIJE (najčišći nadolazeći parovi rangirani za tiket)\n${lines.join("\n")}`;
+}
+
+export type ActiveCalculation = {
+  homeTeam: string;
+  awayTeam: string;
+  league?: string;
+  kickoff?: string;
+  odds: Odds;
+  prediction: Prediction;
+  estimated?: boolean;
+};
+
+/** Context for the match currently loaded in the Calculator tab. */
+export function calculatorContext(calc: ActiveCalculation | null | undefined): string {
+  if (!calc) return "";
+  const p = calc.prediction;
+  const o = calc.odds;
+  const label = `${calc.homeTeam || "Domaćin"} – ${calc.awayTeam || "Gost"}${calc.league ? ` (${calc.league})` : ""}`;
+  const top = p.topScores
+    .slice(0, 5)
+    .map((s) => `${s.home}-${s.away} (${pct(s.probability)})`)
+    .join(", ");
+  const picks = topTicketPicks(p, o, undefined, 5)
+    .map(
+      (pk) =>
+        `${pk.labelHr} ${pct(pk.probability)} (fer ${pk.fairOdd.toFixed(2)}${pk.bookOdd ? `, kvota ${pk.bookOdd.toFixed(2)}` : ""}${pk.ev !== undefined ? `, EV ${pk.ev >= 0 ? "+" : ""}${(pk.ev * 100).toFixed(1)}%` : ""})`,
+    )
+    .join(" | ");
+  const evLine = calc.estimated ? "" : verifiedEvSummary(p, o);
+  const dc1x = p.homeWin + p.draw;
+  const dcx2 = p.draw + p.awayWin;
+  const nonDraw = Math.max(p.homeWin + p.awayWin, 1e-9);
+  return [
+    "TRENUTNI KALKULATOR (meč koji korisnik upravo analizira)",
+    `- ${label}${calc.kickoff ? `, početak ${zagrebTime(calc.kickoff)}` : ""}`,
+    `  kvote${calc.estimated ? " (procjena, nisu kvote kladionica)" : ""}: ${Object.entries(o).map(([k, v]) => `${k} ${v}`).join(", ")}`,
+    `  prognoza: ${p.predictedScore.home}-${p.predictedScore.away}; top 5: ${top}`,
+    `  tržišta: 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)} | 1X ${pct(dc1x)}, X2 ${pct(dcx2)}, DNB1 ${pct(p.homeWin / nonDraw)}, DNB2 ${pct(p.awayWin / nonDraw)} | O1.5 ${pct(p.over15)}, O2.5 ${pct(p.over25)}, O3.5 ${pct(p.over35)}, BTTS ${pct(p.btts)} | xG ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)} | pouzdanost ${p.confidence}/100`,
+    ...(picks ? [`  pametni pickovi za tiket: ${picks}`] : []),
+    ...(evLine ? [`  izračunati EV: ${evLine}`] : []),
+    ...(p.warnings.length ? [`  upozorenja: ${p.warnings.join(" ")}`] : []),
+  ].join("\n");
 }
 
 /** Bold and bullet lines only, rendered without HTML injection. */

@@ -34,7 +34,9 @@ import {
   type Preferences,
 } from "@/lib/appData";
 import { calculatePrediction } from "@/lib/calculationEngine";
-import { testFootballConnection } from "@/lib/football.functions";
+import { testFootballConnection, getMatchOdds } from "@/lib/football.functions";
+import { getEspnMatchOdds } from "@/lib/espn.functions";
+import { canLoadMatchOdds, completeMatchOdds } from "@/lib/automaticOdds";
 import { addDays, type FootballProblem } from "@/lib/footballData";
 import { useMatches } from "@/lib/useMatches";
 import { useEspnMatches } from "@/lib/useEspnMatches";
@@ -44,7 +46,7 @@ import { CalibrationPanel } from "@/components/oracle/CalibrationPanel";
 import { AiChatPanel } from "@/components/oracle/AiChatPanel";
 import { BookmakerTable } from "@/components/oracle/BookmakerTable";
 import { AiSettingsSection } from "@/components/oracle/AiSettingsSection";
-import { useAiSettings } from "@/lib/aiAssistant";
+import { useAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 /** Calendar day where the visitor is, not in UTC. */
 function today(): string {
@@ -66,6 +68,7 @@ type Props = {
   onFixture: (f: Fixture) => void;
   onEntry: (e: Entry) => void;
   onTab: (tab: string) => void;
+  activeCalc?: ActiveCalculation | null | undefined;
 };
 export function WorkspaceTabs(p: Props) {
   const t = (en: string, hr: string) => (p.prefs.lang === "hr" ? hr : en);
@@ -81,6 +84,31 @@ export function WorkspaceTabs(p: Props) {
   const [compare, setCompare] = useState<string[]>([]);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const testCall = useServerFn(testFootballConnection);
+  const espnOddsCall = useServerFn(getEspnMatchOdds);
+  const footballOddsCall = useServerFn(getMatchOdds);
+  const selectedOdds = useMutation({
+    mutationFn: async (f: Fixture) => {
+      let next = f;
+      try {
+        if (f.id.startsWith("espn-") && f.leagueId) {
+          const r = await espnOddsCall({ data: { leagueId: f.leagueId, eventId: f.id.slice(5) } });
+          if (r.odds && (!r.estimated || !f.odds)) next = { ...f,
+            odds: { ...(!f.estimated && !r.estimated ? f.odds : {}), ...r.odds },
+            oddsSource: r.oddsSource, estimated: r.estimated,
+            estimatedMarkets: [], estimateBasis: r.estimated ? "season" : undefined };
+        } else if (!f.odds && p.apiKey && /^\d+$/.test(f.id)) {
+          const r = await footballOddsCall({ data: { apiKey: p.apiKey, fixtureId: Number(f.id) } });
+          if (r.odds) next = { ...f, odds: r.odds, estimated: r.estimated, books: r.books,
+            estimateBasis: r.estimated ? "season" : undefined };
+        }
+      } catch {
+        // A missing provider response does not erase available prices or block a labelled fallback.
+      }
+      return completeMatchOdds(next);
+    },
+    onSuccess: (f) => p.onFixture(f),
+    onError: () => toast.error(t("Could not prepare this match. Try again.", "Utakmicu nije moguće pripremiti. Pokušajte ponovno.")),
+  });
   const [source, setSource] = useState<"espn" | "api-football">(p.apiKey ? "api-football" : "espn");
   const matchQuery = {
     leagueId: league,
@@ -102,8 +130,8 @@ export function WorkspaceTabs(p: Props) {
       new Map(
         fixtures.flatMap((f) =>
           f.odds
-            ? [[f.id, calculatePrediction(f.odds, { estimated: Boolean(f.estimated) })] as const]
-            : [],
+    ? [[f.id, calculatePrediction(f.odds, { estimated: Boolean(f.estimated), ...(f.league ? { league: f.league } : {}) })] as const]
+ : [],
         ),
       ),
     [fixtures],
@@ -250,6 +278,7 @@ export function WorkspaceTabs(p: Props) {
         settings={ai.settings}
         lang={p.prefs.lang}
         fixtures={fixtures}
+        activeCalc={p.activeCalc ?? null}
         onSettings={() => p.onTab("settings")}
       />
     );
@@ -719,7 +748,7 @@ export function WorkspaceTabs(p: Props) {
                             books={f.books}
                             base={f.odds}
                             lang={p.prefs.lang}
-                            onUse={(odds) => p.onFixture({ ...f, odds, estimated: false })}
+                            onUse={(odds) => p.onFixture(completeMatchOdds({ ...f, odds, estimated: false, estimatedMarkets: [] }))}
                           />
                         )}
                       </>
@@ -729,15 +758,17 @@ export function WorkspaceTabs(p: Props) {
                         {matches.phase === "odds" && !f.checked && !f.actual
                           ? t("Prediction is loading…", "Prognoza se učitava…")
                           : t(
-                              "No odds available — enter them manually",
-                              "Kvote nisu dostupne — unesite ih ručno",
+                              canLoadMatchOdds(f) ? "Odds will be checked on selection; missing markets will be labelled estimates." : "Pre-match odds are unavailable for this match status.",
+                              canLoadMatchOdds(f) ? "Kvote će se provjeriti pri odabiru; nedostajuća tržišta bit će označena kao procjena." : "Za ovaj status utakmice nema kvota prije početka.",
                             )}
                       </p>
                     )}
                   </div>
                   <div className="fixture-actions">
-                    <button className="subtle-button" onClick={() => p.onFixture(f)}>
-                      {t("Use in calculator", "U kalkulator")}
+                    <button className="subtle-button" disabled={selectedOdds.isPending || !canLoadMatchOdds(f)}
+                      onClick={() => selectedOdds.mutate(f)}>
+                      {selectedOdds.isPending && selectedOdds.variables?.id === f.id
+                        ? t("Checking odds…", "Provjeravam kvote…") : t("Use in calculator", "U kalkulator")}
                       <ArrowRight size={15} />
                     </button>
                   </div>
@@ -1023,3 +1054,7 @@ function ActualResult({
     </form>
   );
 }
+
+        
+
+   
