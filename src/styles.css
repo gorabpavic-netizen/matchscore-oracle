@@ -1958,16 +1958,16 @@ footer {
 }
 /* Upgrade: four-tab workspace, private history and data management. */
 .header-inner {
-  max-width: 1380px;
-  gap: 14px;
+  max-width: 1420px;
+  gap: 12px;
 }
 .header-nav {
-  gap: 13px;
+  gap: 10px;
   margin-left: 0;
 }
 .header-nav button {
-  font-size: 12px;
-  gap: 5px;
+  font-size: 11.5px;
+  gap: 4px;
 }
 .header-tools .offline-pill {
   display: none;

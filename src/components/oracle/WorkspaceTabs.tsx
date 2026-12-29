@@ -53,6 +53,7 @@ import { GoalPulseTab } from "@/components/oracle/GoalPulseTab";
 import { getGoalPulseDetail, getGoalPulseLive } from "@/lib/goalpulse.functions";
 import { MarketDeskTab } from "@/components/oracle/MarketDeskTab";
 import { HalfTimeIqTab } from "@/components/oracle/HalfTimeIqTab";
+import { OddPulseTab } from "@/components/oracle/OddPulseTab";
 import { useAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 function safeH2h(raw: string | undefined): string | undefined {
@@ -175,7 +176,7 @@ export function WorkspaceTabs(p: Props) {
   };
   const espnMatches = useEspnMatches(
     matchQuery,
-    source === "espn" && (p.tab === "matches" || p.tab === "council" || p.tab === "goalpulse" || p.tab === "marketdesk" || p.tab === "halftimeiq"),
+    source === "espn" && (p.tab === "matches" || p.tab === "council" || p.tab === "goalpulse" || p.tab === "marketdesk" || p.tab === "halftimeiq" || p.tab === "oddpulse"),
   );
   const footballMatches = useMatches(p.apiKey, matchQuery);
   const matches = source === "espn" ? espnMatches : footballMatches;
@@ -251,7 +252,7 @@ export function WorkspaceTabs(p: Props) {
   const { load } = matches;
   // Opening the tab with a key is enough: matches load by themselves unless fresh ones are saved.
   useEffect(() => {
-    if ((p.tab === "matches" || p.tab === "council" || p.tab === "goalpulse" || p.tab === "marketdesk" || p.tab === "halftimeiq") && navigator.onLine) void load(false);
+    if ((p.tab === "matches" || p.tab === "council" || p.tab === "goalpulse" || p.tab === "marketdesk" || p.tab === "halftimeiq" || p.tab === "oddpulse") && navigator.onLine) void load(false);
   }, [p.tab, load]);
   useEffect(() => {
     if (!p.prefs.autoRefresh || p.tab !== "matches" || !p.apiKey) return;
@@ -404,6 +405,23 @@ export function WorkspaceTabs(p: Props) {
         onOpenFixture={(f) => selectedOdds.mutate(f)}
         onOpenSettings={() => p.onTab("settings")}
         onRunCouncil={councilCall}
+      />
+    );
+  if (p.tab === "oddpulse")
+    return (
+      <OddPulseTab
+        lang={p.prefs.lang}
+        fixtures={fixtures}
+        entries={p.entries}
+        loadingFixtures={matches.phase !== "idle"}
+        onRefreshFixtures={() => {
+          setSource("espn");
+          setRangeDays(7);
+          void espnMatches.load(true);
+        }}
+        onOpenFixture={(f) => selectedOdds.mutate(f)}
+        onFetchLive={getGoalPulseLive}
+        onFetchDetail={getGoalPulseDetail}
       />
     );
   if (p.tab === "ai")

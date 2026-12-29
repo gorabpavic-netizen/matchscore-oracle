@@ -26,6 +26,7 @@ import {
   Minus,
   Moon,
   Plus,
+  Radar,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -182,7 +183,7 @@ function ScoreOracle() {
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [valueProbability, setValueProbability] = useState("");
   const [valueOdds, setValueOdds] = useState("");
-  const tab = ["matches", "council", "goalpulse", "marketdesk", "halftimeiq", "ai", "history", "settings"].includes(search.tab ?? "")
+  const tab = ["matches", "council", "goalpulse", "marketdesk", "halftimeiq", "oddpulse", "ai", "history", "settings"].includes(search.tab ?? "")
     ? search.tab!
     : "calculator";
   const historyTab = tab !== "calculator";
@@ -569,6 +570,7 @@ function ScoreOracle() {
               { id: "goalpulse", en: "GoalPulse", hr: "GoalPulse", icon: <Target size={16} /> },
               { id: "marketdesk", en: "MarketDesk", hr: "MarketDesk", icon: <FileText size={16} /> },
               { id: "halftimeiq", en: "HalfTimeIQ", hr: "HalfTimeIQ", icon: <Layers size={16} /> },
+              { id: "oddpulse", en: "OddPulse", hr: "OddPulse", icon: <Radar size={16} /> },
               { id: "ai", en: "AI analyst", hr: "AI analitičar", icon: <Bot size={16} /> },
               { id: "history", en: "History", hr: "Povijest", icon: <History size={16} /> },
               { id: "settings", en: "Settings", hr: "Postavke", icon: <Layers3 size={16} /> },
