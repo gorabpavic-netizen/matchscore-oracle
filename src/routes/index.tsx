@@ -30,6 +30,7 @@ import {
   Sun,
   Target,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   WifiOff,
@@ -179,7 +180,7 @@ function ScoreOracle() {
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [valueProbability, setValueProbability] = useState("");
   const [valueOdds, setValueOdds] = useState("");
-  const tab = ["matches", "ai", "history", "settings"].includes(search.tab ?? "")
+  const tab = ["matches", "council", "goalpulse", "ai", "history", "settings"].includes(search.tab ?? "")
     ? search.tab!
     : "calculator";
   const historyTab = tab !== "calculator";
@@ -562,6 +563,8 @@ function ScoreOracle() {
             {[
               { id: "calculator", en: "Calculator", hr: "Kalkulator", icon: <Zap size={16} /> },
               { id: "matches", en: "Matches", hr: "Utakmice", icon: <Globe2 size={16} /> },
+              { id: "council", en: "AI Council", hr: "AI vijeće", icon: <Users size={16} /> },
+              { id: "goalpulse", en: "GoalPulse", hr: "GoalPulse", icon: <Target size={16} /> },
               { id: "ai", en: "AI analyst", hr: "AI analitičar", icon: <Bot size={16} /> },
               { id: "history", en: "History", hr: "Povijest", icon: <History size={16} /> },
               { id: "settings", en: "Settings", hr: "Postavke", icon: <Layers3 size={16} /> },

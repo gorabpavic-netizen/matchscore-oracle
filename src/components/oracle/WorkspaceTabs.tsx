@@ -47,6 +47,10 @@ import { CalibrationPanel } from "@/components/oracle/CalibrationPanel";
 import { AiChatPanel } from "@/components/oracle/AiChatPanel";
 import { BookmakerTable } from "@/components/oracle/BookmakerTable";
 import { AiSettingsSection } from "@/components/oracle/AiSettingsSection";
+import { CouncilTab } from "@/components/oracle/CouncilTab";
+import { runCouncil } from "@/lib/council.functions";
+import { GoalPulseTab } from "@/components/oracle/GoalPulseTab";
+import { getGoalPulseDetail, getGoalPulseLive } from "@/lib/goalpulse.functions";
 import { useAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 function safeH2h(raw: string | undefined): string | undefined {
@@ -113,6 +117,9 @@ export function WorkspaceTabs(p: Props) {
   const testCall = useServerFn(testFootballConnection);
   const espnOddsCall = useServerFn(getEspnMatchOdds);
   const footballOddsCall = useServerFn(getMatchOdds);
+  const councilCall = useServerFn(runCouncil);
+  const gpLiveCall = useServerFn(getGoalPulseLive);
+  const gpDetailCall = useServerFn(getGoalPulseDetail);
   const [rangeDays, setRangeDays] = useState<1 | 3 | 7>(1);
   const [matchSearch, setMatchSearch] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "real" | "upcoming">("all");
@@ -164,7 +171,10 @@ export function WorkspaceTabs(p: Props) {
     date,
     days: activeDays,
   };
-  const espnMatches = useEspnMatches(matchQuery, source === "espn" && p.tab === "matches");
+  const espnMatches = useEspnMatches(
+    matchQuery,
+    source === "espn" && (p.tab === "matches" || p.tab === "council" || p.tab === "goalpulse"),
+  );
   const footballMatches = useMatches(p.apiKey, matchQuery);
   const matches = source === "espn" ? espnMatches : footballMatches;
   const { fixtures, stamp } = matches;
@@ -239,7 +249,7 @@ export function WorkspaceTabs(p: Props) {
   const { load } = matches;
   // Opening the tab with a key is enough: matches load by themselves unless fresh ones are saved.
   useEffect(() => {
-    if (p.tab === "matches" && navigator.onLine) void load(false);
+    if ((p.tab === "matches" || p.tab === "council" || p.tab === "goalpulse") && navigator.onLine) void load(false);
   }, [p.tab, load]);
   useEffect(() => {
     if (!p.prefs.autoRefresh || p.tab !== "matches" || !p.apiKey) return;
@@ -328,6 +338,40 @@ export function WorkspaceTabs(p: Props) {
     { value: String(ALL_LEAGUES), label: t("All leagues", "Sve lige") },
     ...LEAGUES.map((l) => ({ value: String(l.id), label: l.name })),
   ];
+  if (p.tab === "council")
+    return (
+      <CouncilTab
+        lang={p.prefs.lang}
+        fixtures={fixtures}
+        entries={p.entries}
+        loadingFixtures={matches.phase !== "idle"}
+        onRefreshFixtures={() => {
+          setSource("espn");
+          setRangeDays(3);
+          void espnMatches.load(true);
+        }}
+        onOpenFixture={(f) => selectedOdds.mutate(f)}
+        onOpenSettings={() => p.onTab("settings")}
+        onRunCouncil={councilCall}
+      />
+    );
+  if (p.tab === "goalpulse")
+    return (
+      <GoalPulseTab
+        lang={p.prefs.lang}
+        fixtures={fixtures}
+        entries={p.entries}
+        loadingFixtures={matches.phase !== "idle"}
+        onRefreshFixtures={() => {
+          setSource("espn");
+          setRangeDays(7);
+          void espnMatches.load(true);
+        }}
+        onOpenFixture={(f) => selectedOdds.mutate(f)}
+        onFetchLive={gpLiveCall}
+        onFetchDetail={gpDetailCall}
+      />
+    );
   if (p.tab === "ai")
     return (
       <AiChatPanel

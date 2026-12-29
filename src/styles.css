@@ -2529,15 +2529,17 @@ footer {
     border-top: 1px solid var(--border);
     border-bottom: 0;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(7, 1fr);
   }
   .header-nav button {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 5px;
-    font-size: 10px;
-    padding: 8px 0;
+    gap: 3px;
+    font-size: 8px;
+    padding: 8px 1px;
+    white-space: nowrap;
+    overflow: hidden;
   }
   .header-nav button.active:after {
     bottom: auto;
