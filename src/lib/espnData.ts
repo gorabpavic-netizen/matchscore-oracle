@@ -189,6 +189,10 @@ export type EspnSummaryContext = {
   awayAvgAgainst?: number;
   homeRecentGames?: number;
   awayRecentGames?: number;
+  homeRestDays?: number;
+  awayRestDays?: number;
+  homeInjuries?: number;
+  awayInjuries?: number;
 };
 
 function parseFormEntry(raw: unknown): {
@@ -197,17 +201,20 @@ function parseFormEntry(raw: unknown): {
   avgFor?: number;
   avgAgainst?: number;
   games: number;
+  lastGameIso?: string;
 } | null {
   const block = object(raw);
   const teamId = typeof object(block["team"])["id"] === "string" ? String(object(block["team"])["id"]) : undefined;
   const events = list(block["events"]);
   if (!events.length) return null;
-  let gf = 0;
-  let ga = 0;
+  let wSum = 0;
+  let gfWeighted = 0;
+  let gaWeighted = 0;
   let games = 0;
+  let lastGameIso: string | undefined;
   const letters: string[] = [];
-  for (const rawEv of events) {
-    const ev = object(rawEv);
+  for (let idx = 0; idx < events.length; idx++) {
+    const ev = object(events[idx]);
     const homeId = typeof ev["homeTeamId"] === "string" ? ev["homeTeamId"] : undefined;
     const awayId = typeof ev["awayTeamId"] === "string" ? ev["awayTeamId"] : undefined;
     const hs = Number(ev["homeTeamScore"]);
@@ -216,19 +223,50 @@ function parseFormEntry(raw: unknown): {
     const isHome = teamId && homeId ? teamId === homeId : ev["atVs"] === "vs";
     const isAway = teamId && awayId ? teamId === awayId : ev["atVs"] === "@";
     if (!isHome && !isAway) continue;
-    gf += isHome ? hs : as;
-    ga += isHome ? as : hs;
+    if (!lastGameIso && typeof ev["gameDate"] === "string" && Number.isFinite(Date.parse(ev["gameDate"]))) {
+      lastGameIso = ev["gameDate"];
+    }
+    // Exponential time decay: newest match (index 0) carries 1.0, older matches decay by 0.82^n.
+    const w = Math.pow(0.82, games);
+    wSum += w;
+    gfWeighted += w * (isHome ? hs : as);
+    gaWeighted += w * (isHome ? as : hs);
     games++;
     const res = String(ev["gameResult"] ?? "").toUpperCase();
     if (res === "W" || res === "D" || res === "L") letters.push(res);
   }
-  if (!games) return null;
+  if (!games || wSum <= 0) return null;
   return {
     ...(teamId ? { teamId } : {}),
     ...(letters.length ? { form: letters.slice(0, 5).join("") } : {}),
-    avgFor: round2(gf / games),
-    avgAgainst: round2(ga / games),
+    avgFor: round2(gfWeighted / wSum),
+    avgAgainst: round2(gaWeighted / wSum),
     games,
+    ...(lastGameIso ? { lastGameIso } : {}),
+  };
+}
+
+function parseInjuryCounts(doc: Record<string, unknown>, homeId?: string, awayId?: string): {
+  homeInjuries?: number;
+  awayInjuries?: number;
+} {
+  const blocks = list(doc["injuries"]).map(object);
+  if (!blocks.length) return {};
+  const countActive = (teamId: string | undefined) => {
+    if (!teamId) return undefined;
+    const row = blocks.find((b) => String(object(b["team"])["id"] ?? "") === teamId);
+    if (!row) return undefined;
+    const items = list(row["injuries"]).map(object);
+    const active = items.filter((item) =>
+      /out|doubtful|suspend|injur/i.test(String(item["status"] ?? object(item["type"])["description"] ?? "")),
+    ).length;
+    return active > 0 ? active : 0;
+  };
+  const h = countActive(homeId);
+  const a = countActive(awayId);
+  return {
+    ...(h !== undefined ? { homeInjuries: h } : {}),
+    ...(a !== undefined ? { awayInjuries: a } : {}),
   };
 }
 
@@ -242,11 +280,12 @@ function parseRecord(rawCompetitor: Record<string, unknown>): string | undefined
   return undefined;
 }
 
-/** Extracts real form, W-D-L records, recent goal averages, and home-first H2H from an ESPN summary. */
+/** Extracts real form, W-D-L records, time-decayed goal averages, rest days, injuries, and H2H from an ESPN summary. */
 export function readEspnSummaryContext(body: unknown): EspnSummaryContext {
   const doc = object(body);
   const comps = list(object(doc["header"])["competitions"]);
   const comp0 = object(comps[0]);
+  const kickoffMs = typeof comp0["date"] === "string" ? Date.parse(comp0["date"]) : NaN;
   const competitors = list(comp0["competitors"]).map(object);
   const homeComp = competitors.find((c) => c["homeAway"] === "home") ?? {};
   const awayComp = competitors.find((c) => c["homeAway"] === "away") ?? {};
@@ -271,18 +310,32 @@ export function readEspnSummaryContext(body: unknown): EspnSummaryContext {
   const lastFive = list(doc["lastFiveGames"]).map(parseFormEntry).filter((x): x is NonNullable<typeof x> => Boolean(x));
   const homeL5 = lastFive.find((x) => (homeId && x.teamId === homeId)) ?? lastFive[0];
   const awayL5 = lastFive.find((x) => (awayId && x.teamId === awayId)) ?? (lastFive.length > 1 ? lastFive[1] : undefined);
+  const restFrom = (iso?: string) => {
+    if (!iso || !Number.isFinite(kickoffMs)) return undefined;
+    const prev = Date.parse(iso);
+    if (!Number.isFinite(prev) || prev >= kickoffMs) return undefined;
+    return Math.max(1, Math.min(21, Math.round((kickoffMs - prev) / 86400_000)));
+  };
   if (homeL5 && homeL5 !== awayL5) {
     if (!ctx.homeForm && homeL5.form) ctx.homeForm = homeL5.form;
     if (homeL5.avgFor !== undefined) ctx.homeAvgFor = homeL5.avgFor;
     if (homeL5.avgAgainst !== undefined) ctx.homeAvgAgainst = homeL5.avgAgainst;
     ctx.homeRecentGames = homeL5.games;
+    const r = restFrom(homeL5.lastGameIso);
+    if (r !== undefined) ctx.homeRestDays = r;
   }
   if (awayL5 && awayL5 !== homeL5) {
     if (!ctx.awayForm && awayL5.form) ctx.awayForm = awayL5.form;
     if (awayL5.avgFor !== undefined) ctx.awayAvgFor = awayL5.avgFor;
     if (awayL5.avgAgainst !== undefined) ctx.awayAvgAgainst = awayL5.avgAgainst;
     ctx.awayRecentGames = awayL5.games;
+    const r = restFrom(awayL5.lastGameIso);
+    if (r !== undefined) ctx.awayRestDays = r;
   }
+
+  const inj = parseInjuryCounts(doc, homeId, awayId);
+  if (inj.homeInjuries !== undefined) ctx.homeInjuries = inj.homeInjuries;
+  if (inj.awayInjuries !== undefined) ctx.awayInjuries = inj.awayInjuries;
 
   // Head-to-head formatted current-home-first (at most 5 matches for parseH2H).
   const series = list(doc["seasonseries"]).map(object);

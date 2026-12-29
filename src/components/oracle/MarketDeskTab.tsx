@@ -28,6 +28,7 @@ import {
   type DeskRiskLevel,
   type HtFtCode,
 } from "@/lib/marketDesk";
+import { computeQuarterKelly } from "@/lib/unifiedEngine";
 
 const RECORDS_KEY = "scoreoracle-marketdesk-v1";
 const CONTEXT_KEY = "scoreoracle-marketdesk-ctx-v1";
@@ -525,6 +526,11 @@ export function MarketDeskTab({
                           <span className="rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
                             xG {activeEval.lambdaHome.toFixed(2)} – {activeEval.lambdaAway.toFixed(2)}
                           </span>
+                          {activeEval.over35Prob !== undefined && (
+                            <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
+                              {activeEval.noArbitrageOk !== false ? "✓ " : ""}O3.5 {pct(activeEval.over35Prob)} · Top-4 {pct(activeEval.top4ClusterProb ?? 0)}
+                            </span>
+                          )}
                         </div>
                         <h3 className="mt-1 text-lg font-bold tracking-tight">
                           {activeEval.home}{" "}
@@ -658,6 +664,9 @@ export function MarketDeskTab({
                                 <div className="font-bold">
                                   {m.edgePct > 0 ? "+" : ""}
                                   {m.edgePct.toFixed(1)}%
+                                  {m.quarterKellyPct && m.quarterKellyPct > 0
+                                    ? ` · ¼K ${m.quarterKellyPct.toFixed(1)}%`
+                                    : ""}
                                 </div>
                               </div>
                             )}
@@ -704,6 +713,9 @@ export function MarketDeskTab({
                                   {cell.code} {pct(cell.probability)}
                                 </span>
                               ))}
+                              <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-400">
+                                Top-3 = {pct(activeEval.top3Coverage)}
+                              </span>
                               <span className="rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-amber-300">
                                 1/X+2/X {pct(activeEval.equalizerProb)}
                               </span>
@@ -742,8 +754,8 @@ export function MarketDeskTab({
                   </h3>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {t(
-                      `Two-half Poisson (2H trailing-chase adjusted): 1st Half λ=${activeEval.lambda1H.toFixed(2)} (45%) · 2nd Half λ=${activeEval.lambda2H.toFixed(2)} (55%) · Equalizer 1/X+2/X ${pct(activeEval.equalizerProb)}.`,
-                      `Dvodijelni Poisson (2H pritisak gubitnika): 1. pol. λ=${activeEval.lambda1H.toFixed(2)} (45%) · 2. pol. λ=${activeEval.lambda2H.toFixed(2)} (55%) · Izjednačenje 1/X+2/X ${pct(activeEval.equalizerProb)}.`,
+                      `6-segment Markov HT/FT + Bayesian reversal shrinkage: 1H λ=${activeEval.lambda1H.toFixed(2)} (45%) · 2H λ=${activeEval.lambda2H.toFixed(2)} (55%) · Top-3=${pct(activeEval.top3Coverage)} · 1/X+2/X=${pct(activeEval.equalizerProb)} · Reversal 1/2+2/1=${pct(activeEval.reversalProb)}.`,
+                      `6-segmentni Markov HT/FT + Bayesova korekcija preokreta: 1H λ=${activeEval.lambda1H.toFixed(2)} (45%) · 2H λ=${activeEval.lambda2H.toFixed(2)} (55%) · Top-3=${pct(activeEval.top3Coverage)} · 1/X+2/X=${pct(activeEval.equalizerProb)} · Preokret 1/2+2/1=${pct(activeEval.reversalProb)}.`,
                     )}
                   </p>
                 </div>
@@ -754,10 +766,11 @@ export function MarketDeskTab({
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {activeEval.htftMatrix.map((cell) => {
                 const rawOdd = Number(evOddInputs[cell.code] ?? "");
-                const evPct =
-                  Number.isFinite(rawOdd) && rawOdd > 1.01
-                    ? computeEvPct(cell.probability, rawOdd)
-                    : null;
+                const validOdd = Number.isFinite(rawOdd) && rawOdd > 1.01;
+                const evPct = validOdd ? computeEvPct(cell.probability, rawOdd) : null;
+                const kelly = validOdd
+                  ? computeQuarterKelly(cell.probability, rawOdd, { isLongshot9Way: true })
+                  : null;
                 const isTop = cell.code === activeEval.topHtFt.code;
                 return (
                   <div
@@ -790,7 +803,7 @@ export function MarketDeskTab({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
                       <input
                         type="number"
                         step="0.05"
@@ -816,6 +829,11 @@ export function MarketDeskTab({
                           ? t("Enter odd → EV", "Upiši kvotu → EV")
                           : `EV ${evPct > 0 ? "+" : ""}${evPct.toFixed(1)}%`}
                       </span>
+                      {kelly?.worthPlaying && (
+                        <span className="rounded border border-emerald-500/40 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-400">
+                          0.25× Kelly {kelly.quarterKellyPct.toFixed(1)}%
+                        </span>
+                      )}
                     </div>
                   </div>
                 );

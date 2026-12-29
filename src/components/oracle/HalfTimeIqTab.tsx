@@ -39,6 +39,7 @@ import {
   type HtFtDecision,
   type HtFtIqRecord,
 } from "@/lib/halftimeIq";
+import { computeQuarterKelly } from "@/lib/unifiedEngine";
 
 type SubView = "slate" | "combo" | "models" | "log";
 type DecisionFilter = "all" | "actionable" | "early" | "cagey" | "skip";
@@ -692,10 +693,11 @@ export function HalfTimeIqTab({
                           const isRunning = runningId === ev.fixtureId;
                           const rawOdd = evInputs[ev.fixtureId] ?? "";
                           const oddNum = Number(rawOdd);
-                          const evVal =
-                            rawOdd && Number.isFinite(oddNum) && oddNum > 1.01
-                              ? computeEvPct(ev.decisionProb, oddNum)
-                              : null;
+                          const validOdd = Boolean(rawOdd && Number.isFinite(oddNum) && oddNum > 1.01);
+                          const evVal = validOdd ? computeEvPct(ev.decisionProb, oddNum) : null;
+                          const kelly = validOdd
+                            ? computeQuarterKelly(ev.decisionProb, oddNum, { isLongshot9Way: true })
+                            : null;
 
                           return (
                             <article
@@ -733,6 +735,16 @@ export function HalfTimeIqTab({
                                       {ev.councilMode !== "statistical" && (
                                         <span className="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.2 text-[9px] font-bold uppercase text-primary">
                                           {ev.councilMode === "ai-live" ? "LIVE AI" : "HYBRID AI"}
+                                        </span>
+                                      )}
+                                      {(ev.fatigueAlertEn || ev.fatigueAlertHr) && (
+                                        <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.2 text-[9px] font-semibold text-amber-300">
+                                          {hr ? ev.fatigueAlertHr : ev.fatigueAlertEn}
+                                        </span>
+                                      )}
+                                      {ev.stoppageMinutes2H !== undefined && (
+                                        <span className="rounded border border-border bg-background/60 px-1.5 py-0.2 font-mono text-[9px] text-muted-foreground">
+                                          2H +{ev.stoppageMinutes2H.toFixed(1)}&apos; · {t("Card shock", "Šok kart.")} {pct(ev.redCardShockProb ?? 0.12)}
                                         </span>
                                       )}
                                     </div>
@@ -793,19 +805,24 @@ export function HalfTimeIqTab({
                                   </div>
                                 </div>
                                 <div className="rounded-lg border border-border/80 bg-background/50 px-3 py-2">
-                                  <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                                     <span>3. {t("9-Combo Top 3", "Top 3 HT/FT")}</span>
-                                    {ev.equalizerRisk !== "low" && (
-                                      <span
-                                        className={`rounded px-1.5 py-0.2 text-[9px] font-bold tabular-nums ${
-                                          ev.equalizerRisk === "high"
-                                            ? "bg-rose-500/15 text-rose-300"
-                                            : "bg-amber-500/15 text-amber-300"
-                                        }`}
-                                      >
-                                        {ev.equalizerCode} {pct(ev.equalizerProb)}
+                                    <div className="flex items-center gap-1">
+                                      <span className="rounded bg-emerald-500/12 px-1.5 py-0.2 text-[9px] font-bold tabular-nums text-emerald-400">
+                                        {pct(ev.top3Coverage)}
                                       </span>
-                                    )}
+                                      {ev.equalizerRisk !== "low" && (
+                                        <span
+                                          className={`rounded px-1.5 py-0.2 text-[9px] font-bold tabular-nums ${
+                                            ev.equalizerRisk === "high"
+                                              ? "bg-rose-500/15 text-rose-300"
+                                              : "bg-amber-500/15 text-amber-300"
+                                          }`}
+                                        >
+                                          {ev.equalizerCode} {pct(ev.equalizerProb)}
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
                                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
                                     {ev.top3Matrix.map((cell, idx) => (
@@ -901,6 +918,7 @@ export function HalfTimeIqTab({
                                         >
                                           EV {evVal >= 0 ? "+" : ""}
                                           {evVal.toFixed(1)}%
+                                          {kelly?.worthPlaying ? ` · ¼K ${kelly.quarterKellyPct.toFixed(1)}%` : ""}
                                         </span>
                                       ) : (
                                         <span className="text-[10px] text-muted-foreground">EV</span>

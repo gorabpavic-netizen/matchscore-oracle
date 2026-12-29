@@ -1,6 +1,7 @@
 import { type BookOdds, type Odds, type Prediction, removeMargin } from "@/lib/calculationEngine";
 import { shinProbabilities } from "@/lib/marketSharpness";
 import { topTicketPicks } from "@/lib/ticketPicks";
+import { buildUnifiedScoreMatrix } from "@/lib/unifiedEngine";
 import { type Preferences } from "@/lib/appData";
 
 function FormBadges({ form }: { form: string }) {
@@ -47,6 +48,14 @@ export function ResultsExtras({
   const implied = shin
     ? [shin.home, shin.draw, shin.away]
     : removeMargin([odds.home, odds.draw, odds.away]);
+  const unified = buildUnifiedScoreMatrix({
+    lambdaHome: result.expectedHome,
+    lambdaAway: result.expectedAway,
+  });
+  const top4Cluster = result.topScores
+    .slice(0, 4)
+    .reduce((sum, item) => sum + item.probability, 0);
+
   const rows = [
     { name: t("Home win", "Domaćin"), p: result.homeWin, market: implied[0] },
     { name: t("Draw", "Neriješeno"), p: result.draw, market: implied[1] },
@@ -62,6 +71,12 @@ export function ResultsExtras({
       p: result.over25,
       market:
         odds.over25 && odds.under25 ? removeMargin([odds.over25, odds.under25])[0] : undefined,
+    },
+    {
+      name: t("Over 3.5 (tail)", "Više 3.5 (rep)"),
+      p: unified.over35,
+      market:
+        odds.over35 && odds.under35 ? removeMargin([odds.over35, odds.under35])[0] : undefined,
     },
   ];
   const ticketPicks = topTicketPicks(result, odds, books, 5);
@@ -88,11 +103,31 @@ export function ResultsExtras({
               ({t("total", "ukupno")} {(result.expectedHome + result.expectedAway).toFixed(2)})
             </span>
           </span>
-          <span className="text-muted-foreground">
-            {t("Margin", "Marža")}:{" "}
-            <strong className="text-foreground">
-              {((1 / odds.home + 1 / odds.draw + 1 / odds.away - 1) * 100).toFixed(1)}%
-            </strong>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-muted-foreground">
+              {t("Top-4 Cluster", "Top-4 klaster")}:{" "}
+              <strong className="text-primary">{pct(top4Cluster)}</strong>
+            </span>
+            <span className="text-muted-foreground">
+              O3.5: <strong className="text-foreground">{pct(unified.over35)}</strong>
+            </span>
+            <span className="text-muted-foreground">
+              {t("Margin", "Marža")}:{" "}
+              <strong className="text-foreground">
+                {((1 / odds.home + 1 / odds.draw + 1 / odds.away - 1) * 100).toFixed(1)}%
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/5 px-3 py-1.5 text-[11px]">
+          <span className="font-medium text-emerald-400">
+            {unified.noArbitrageOk
+              ? t("✓ Unified 11×11 Matrix · No-Arbitrage Coherent", "✓ Jedinstvena 11×11 matrica · Konzistentna bez kontradikcija")
+              : t("Unified 11×11 Matrix check", "Provjera 11×11 matrice")}
+          </span>
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {unified.coherenceChecks.join(" · ")}
           </span>
         </div>
 

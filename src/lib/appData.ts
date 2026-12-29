@@ -60,13 +60,19 @@ export type Fixture = {
   awayRecord?: string | undefined;
   /** Recent H2H scores formatted current-home-first (e.g. "2-1, 1-1, 0-2"). */
   h2h?: string | undefined;
-  /** Recent goals per game computed from last-5 results when available. */
+  /** Recent goals per game computed from time-decayed last-5 results when available. */
   homeAvgFor?: number | undefined;
   homeAvgAgainst?: number | undefined;
   awayAvgFor?: number | undefined;
   awayAvgAgainst?: number | undefined;
   homeRecentGames?: number | undefined;
   awayRecentGames?: number | undefined;
+  /** Days since previous match computed from ESPN schedule/summary timestamps. */
+  homeRestDays?: number | undefined;
+  awayRestDays?: number | undefined;
+  /** Count of Out/Doubtful/Suspended players reported in pre-match summary. */
+  homeInjuries?: number | undefined;
+  awayInjuries?: number | undefined;
 };
 export const LEAGUES = [
   { id: 39, name: "Premier League" },

@@ -175,10 +175,11 @@ test("readEspnSummaryContext parses form, records, goal averages, and home-first
   assert.equal(ctx.awayForm, "LLDWL");
   assert.equal(ctx.homeRecord, "10-2-3 (32 pts)");
   assert.equal(ctx.awayRecord, "4-3-8 (15 pts)");
-  assert.equal(ctx.homeAvgFor, 2.5);
-  assert.equal(ctx.homeAvgAgainst, 0.5);
-  assert.equal(ctx.awayAvgFor, 0.5);
-  assert.equal(ctx.awayAvgAgainst, 1.5);
+  // Exponential time decay (0.82^n): recent game (idx 0) carries 1.00, older game (idx 1) carries 0.82
+  assert.equal(ctx.homeAvgFor, 2.45);
+  assert.equal(ctx.homeAvgAgainst, 0.45);
+  assert.equal(ctx.awayAvgFor, 0.45);
+  assert.equal(ctx.awayAvgAgainst, 1.55);
   assert.equal(ctx.h2h, "3-1, 2-2");
 });
 

@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { calculatePrediction, removeMargin, type Odds, type Prediction } from "./calculationEngine";
+import {
+  calculatePrediction,
+  fixtureModelOptions,
+  removeMargin,
+  type Odds,
+  type Prediction,
+} from "./calculationEngine";
 import { shinProbabilities } from "./marketSharpness";
 import { rankFixturesForTicket, topTicketPicks, verifiedEvSummary } from "./ticketPicks";
+import { buildUnifiedScoreMatrix, formatUnifiedToolOutput } from "./unifiedEngine";
 import type { Fixture } from "./appData";
 import { bestOdds, bookLine } from "./bookmakers";
 
@@ -27,6 +34,9 @@ export type ChatMessage = {
   sources?: Source[];
   /** Set when another provider or model answered than the one picked in Settings. */
   via?: string;
+  /** Trace of the 5-layer quant + news guardrail pipeline executed for this answer. */
+  toolSteps?: string[] | undefined;
+  noArbitrageOk?: boolean | undefined;
 };
 export type Source = { title: string; url: string };
 export type AiProblem =
@@ -216,7 +226,13 @@ export function systemPrompt(now: Date = new Date()): string {
     "5. Rizici i anomalije: upozorenja modela, marža, razlike među kladionicama i što nedostaje od konteksta (forma, H2H, ozljede, sastavi);",
     "6. Realna razina pouzdanosti (niska / srednja / visoka).",
     "",
-    "Ako poruka sadrži blok PODACI IZ APLIKACIJE ili TRENUTNI KALKULATOR, koristi njihove izračune (Shin fer vjerojatnosti, Poisson, Dixon–Coles, bivarijatni model, xG) kao glavni oslonac i ne mijenjaj brojeve bez jasnog razloga (npr. potvrđena ozljeda ključnog igrača iz web pretrage).",
+    "5-SLOJNA ARHITEKTURA ALATA (nikad ne pogađaš napamet):",
+    "- Sloj 1 (Quant Engine): Sva tržišta (1X2, 1X/X2, BTTS, O1.5/2.5/3.5, Točan rezultat Top-4 klaster, HT/FT) izlaze iz JEDINSTVENE 11×11 matrice u bloku [UNIFIED QUANT ENGINE]. Nikad ne izmišljaj vlastite vjerojatnosti.",
+    "- Sloj 2 & 3 (News Scout & Ograničena korekcija): Nestrukturirane vijesti (ozljede, kiša/vjetar, rotacija, derbi tenzije) smiju pomaknuti parametre motora samo strogo ograničeno (±8% / raspon [0.88, 1.08] xG, [0.90, 1.12] tempo), nakon čega koristiš preračunati izlaz motora.",
+    "- Sloj 4 (Guardrail bez arbitraže): Uvijek poštuj konzistentnost matrice (Σ 1X2 = 100%, O1.5 ≥ O2.5 ≥ O3.5, BTTS ≤ O1.5) i navedi raspon pouzdanosti (CI ±%). Nikad ne preporučuj npr. 0:0 kao najvjerojatniji uz Over 2.5!",
+    "- Sloj 5 (Čovjeku razumljiv izlaz): Za +EV prilike spomeni disciplinirani 0,25× Kelly ulog umjesto rizičnog agresivnog ulaganja.",
+    "",
+    "Ako poruka sadrži blok PODACI IZ APLIKACIJE, [UNIFIED QUANT ENGINE] ili TRENUTNI KALKULATOR, koristi njihove izračune (Shin fer vjerojatnosti, Poisson, Dixon–Coles, bivarijatni model, negativna binomna O3.5 repna distribucija, 6-segmentni HT/FT Markov, xG) kao glavni oslonac.",
     "Odgovaraj sažeto, s kratkim naslovima i natuknicama. Za podebljanje koristi **tekst**.",
   ].join("\n");
 }
@@ -288,10 +304,9 @@ function formatSingleFixture(f: Fixture): string {
     .join(", ");
   try {
     const p = calculatePrediction(o, {
+      ...fixtureModelOptions(f),
       estimated: Boolean(f.estimated),
       ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
-      ...(f.league ? { league: f.league } : {}),
-      ...(f.h2h ? { stats: { h2h: f.h2h } } : {}),
     });
     const top = p.topScores
       .slice(0, 5)
@@ -314,6 +329,7 @@ function formatSingleFixture(f: Fixture): string {
       f.awayForm ? `${f.away} forma ${f.awayForm}${f.awayRecord ? ` (${f.awayRecord})` : ""}` : "",
       f.h2h ? `H2H (domaćin prvi): ${f.h2h}` : "",
     ].filter(Boolean);
+    const unifiedBlock = formatUnifiedToolOutput(f);
     return [
       head,
       `  kvote (${source}): ${markets}; marža 1X2 ${margin.toFixed(1)}%`,
@@ -329,6 +345,7 @@ function formatSingleFixture(f: Fixture): string {
       `  tržišta modela: 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)} | 1X ${pct(dc1x)}, X2 ${pct(dcx2)}, DNB1 ${pct(p.homeWin / nonDraw)}, DNB2 ${pct(p.awayWin / nonDraw)} | O1.5 ${pct(p.over15)}, O2.5 ${pct(p.over25)}, O3.5 ${pct(p.over35)}, BTTS ${pct(p.btts)} | xG ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)} | pouzdanost podataka ${p.confidence}/100${p.warnings.length ? " | UPOZORENJE: " + p.warnings.join(" ") : ""}`,
       ...(picks ? [`  pametni pickovi za tiket: ${picks}`] : []),
       ...(evLine ? [`  izračunati EV po kladionicama: ${evLine}`] : []),
+      unifiedBlock,
     ].join("\n");
   } catch {
     return `${head}\n  kvote (${source}): ${markets}; model ih nije mogao izračunati.`;
@@ -388,13 +405,24 @@ export function calculatorContext(calc: ActiveCalculation | null | undefined): s
     calc.awayForm ? `${calc.awayTeam || "Gost"} forma ${calc.awayForm}` : "",
     calc.h2h ? `H2H: ${calc.h2h}` : "",
   ].filter(Boolean);
+  const unified = buildUnifiedScoreMatrix({
+    lambdaHome: p.expectedHome,
+    lambdaAway: p.expectedAway,
+  });
+  const htTop3 = [...unified.htftMatrix]
+    .sort((a, b) => b.probability - a.probability)
+    .slice(0, 3)
+    .map((c) => `${c.code} ${pct(c.probability)}`)
+    .join(", ");
   return [
     "TRENUTNI KALKULATOR (meč koji korisnik upravo analizira)",
     `- ${label}${calc.kickoff ? `, početak ${zagrebTime(calc.kickoff)}` : ""}`,
     `  kvote${calc.estimated ? " (procjena, nisu kvote kladionica)" : ""}: ${Object.entries(o).map(([k, v]) => `${k} ${v}`).join(", ")}`,
     ...(formBits.length ? [`  forma i H2H: ${formBits.join(" | ")}`] : []),
-    `  prognoza: ${p.predictedScore.home}-${p.predictedScore.away}; top 5: ${top}`,
-    `  tržišta: 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)} | 1X ${pct(dc1x)}, X2 ${pct(dcx2)}, DNB1 ${pct(p.homeWin / nonDraw)}, DNB2 ${pct(p.awayWin / nonDraw)} | O1.5 ${pct(p.over15)}, O2.5 ${pct(p.over25)}, O3.5 ${pct(p.over35)}, BTTS ${pct(p.btts)} | xG ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)} | pouzdanost ${p.confidence}/100`,
+    `  prognoza: ${p.predictedScore.home}-${p.predictedScore.away}; top 5: ${top} (Top-4 klaster ${pct(unified.top4ClusterProb)})`,
+    `  tržišta: 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)} | 1X ${pct(dc1x)}, X2 ${pct(dcx2)}, DNB1 ${pct(p.homeWin / nonDraw)}, DNB2 ${pct(p.awayWin / nonDraw)} | O1.5 ${pct(p.over15)}, O2.5 ${pct(p.over25)}, O3.5 (heavy-tail) ${pct(unified.over35)}, BTTS ${pct(p.btts)} | xG ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)} | pouzdanost ${p.confidence}/100`,
+    `  HT/FT (6-seg. Markov, 2H ~${unified.stoppageMinutes2H}' nadoknade): Top-3 [${htTop3}] (pokrivenost ${pct(unified.htftTop3Coverage)})`,
+    `  [UNIFIED QUANT ENGINE · NO-ARBITRAGE ${unified.noArbitrageOk ? "OK" : "CHECK"}]: ${unified.coherenceChecks.join(" · ")}`,
     ...(picks ? [`  pametni pickovi za tiket: ${picks}`] : []),
     ...(evLine ? [`  izračunati EV: ${evLine}`] : []),
     ...(p.warnings.length ? [`  upozorenja: ${p.warnings.join(" ")}`] : []),

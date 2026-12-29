@@ -50,6 +50,7 @@ import {
   type SavedFilterPreset,
   type SimMarketKey,
 } from "@/lib/oddpulse";
+import { computeQuarterKelly } from "@/lib/unifiedEngine";
 
 type SubView = "goals" | "sim" | "filters" | "sharp" | "log";
 
@@ -226,11 +227,13 @@ export function OddPulseTab({
           if (bookOdd === null) return m;
           const ev = m.probability * bookOdd - 1;
           const edgePct = Math.round(ev * 1000) / 10;
+          const kelly = computeQuarterKelly(m.probability, bookOdd);
           return {
             ...m,
             bookOdd,
             edgePct,
             evPer10: Math.round(ev * 10 * 100) / 100,
+            kellyQuarterPct: kelly.quarterKellyPct,
             isValue: edgePct >= 2.0,
           };
         }),
@@ -692,7 +695,11 @@ export function OddPulseTab({
                                     }`}
                                   >
                                     ({call.edgePct > 0 ? "+" : ""}
-                                    {call.edgePct.toFixed(1)}% · {eur(call.evPer10 ?? 0)})
+                                    {call.edgePct.toFixed(1)}% · {eur(call.evPer10 ?? 0)}
+                                    {(() => {
+                                      const k = computeQuarterKelly(call.probability, call.bookOdd);
+                                      return k.worthPlaying ? ` · ¼K ${k.quarterKellyPct.toFixed(1)}%` : "";
+                                    })()})
                                   </span>
                                 )}
                               </div>
@@ -883,6 +890,9 @@ export function OddPulseTab({
                         <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
                           {t("Total", "Ukupno")}: {activeSim.expectedTotal.toFixed(2)} {t("goals", "golova")}
                           {activeGoalsVerdict ? ` · O3.5 ${pct(activeGoalsVerdict.over35Prob)}` : ""}
+                          {activeSim.stoppageMinutes2H !== undefined
+                            ? ` · 2H +${activeSim.stoppageMinutes2H.toFixed(1)}' · Red ${((activeSim.redCardShockRate ?? 0.038) * 100).toFixed(1)}%`
+                            : ""}
                         </div>
                       </div>
                       <div className="rounded-xl border border-border bg-card/70 p-3.5">
@@ -1043,7 +1053,7 @@ export function OddPulseTab({
                                       {t(m.labelEn, m.labelHr)}
                                       {m.isValue && (
                                         <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
-                                          +EV
+                                          +EV{m.kellyQuarterPct && m.kellyQuarterPct > 0 ? ` · ¼K ${m.kellyQuarterPct.toFixed(1)}%` : ""}
                                         </span>
                                       )}
                                     </span>

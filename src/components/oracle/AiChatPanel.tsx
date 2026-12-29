@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useServerFn } from "@tanstack/react-start";
 import { Bot, Send, Settings2, Trash2, User } from "lucide-react";
 import { askAiAssistant } from "@/lib/aiAssistant.functions";
 import { getEspnMatches } from "@/lib/espn.functions";
@@ -58,14 +57,15 @@ type Props = {
   lang: "en" | "hr";
   /** Matches already loaded in the Matches tab, often with full Bet365 odds from API-Football. */
   fixtures: Fixture[];
-  activeCalc?: ActiveCalculation | null | undefined;
+  /** Match currently analysed in the Calculator tab, if any. */
+  activeCalc?: ActiveCalculation | null;
   onSettings: () => void;
 };
 export function AiChatPanel({ settings, lang, fixtures, activeCalc, onSettings }: Props) {
   const hr = lang === "hr";
   const t = (en: string, h: string) => (hr ? h : en);
-  const ask = useServerFn(askAiAssistant);
-  const espn = useServerFn(getEspnMatches);
+  const ask = askAiAssistant;
+  const espn = getEspnMatches;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -149,7 +149,14 @@ export function AiChatPanel({ settings, lang, fixtures, activeCalc, onSettings }
       }
       const done: ChatMessage[] = [
         ...next,
-        { role: "assistant", text: r.text, sources: r.sources, ...(r.via ? { via: r.via } : {}) },
+        {
+          role: "assistant",
+          text: r.text,
+          sources: r.sources,
+          ...(r.via ? { via: r.via } : {}),
+          ...(r.toolSteps?.length ? { toolSteps: r.toolSteps } : {}),
+          ...(r.noArbitrageOk !== undefined ? { noArbitrageOk: r.noArbitrageOk } : {}),
+        },
       ];
       setMessages(done);
       writeChat(done);
@@ -163,16 +170,16 @@ export function AiChatPanel({ settings, lang, fixtures, activeCalc, onSettings }
 
   const examples = [
     t(
-      "Build me a smart 2–3 leg ticket from upcoming matches",
-      "Sastavi mi pametan tiket (2–3 para) od nadolazećih utakmica",
+      "Build me a smart 2–3 leg ticket using unified Top-4 & 0.25× Kelly",
+      "Sastavi mi pametan tiket (2–3 para) uz Top-4 klaster i 0,25× Kelly",
     ),
     t(
-      "Analyse my current Calculator match for safe & value picks",
-      "Analiziraj moj trenutni meč iz kalkulatora (sigurniji i value tipovi)",
+      "Analyse my Calculator match: BTTS, O2.5/O3.5 heavy-tail and HT/FT",
+      "Analiziraj moj meč iz kalkulatora: BTTS, O2.5/O3.5 rep i HT/FT",
     ),
     t(
-      "Which matches this weekend look like goal fests?",
-      "Koje utakmice ovaj vikend mirišu na golijadu?",
+      "Which weekend matches show high-variance Over 3.5 or card-shock risk?",
+      "Koje utakmice za vikend imaju visoki Over 3.5 rep ili rizik kartona?",
     ),
   ];
 
@@ -186,8 +193,8 @@ export function AiChatPanel({ settings, lang, fixtures, activeCalc, onSettings }
           </h2>
           <p>
             {t(
-              "Your friendly football specialist. On your side, not the bookmaker's.",
-              "Vaš prijateljski nogometni specijalist. Na vašoj strani, ne na strani kladionice.",
+              "5-layer quant orchestrator (11×11 matrix + bounded news + no-arbitrage guardrail). 100% free.",
+              "5-slojni kvantitativni orkestrator (11×11 matrica + ograničene vijesti + no-arbitrage zaštita). 100 % besplatno.",
             )}
           </p>
         </div>
@@ -218,8 +225,8 @@ export function AiChatPanel({ settings, lang, fixtures, activeCalc, onSettings }
               <div className="space-y-2 text-sm text-muted-foreground">
                 <p>
                   {t(
-                    "Hi! Ask me about any match, team or league. Kick-off times are in Zagreb time.",
-                    "Bok! Pitaj me za bilo koju utakmicu, momčad ili ligu. Termine govorim po zagrebačkom vremenu.",
+                    "Hi! I run your question through our unified 11×11 quant engine and bounded live-news checks. Kick-off times are in Zagreb time.",
+                    "Bok! Svako pitanje provlačim kroz jedinstvenu 11×11 matricu i ograničenu provjeru vijesti uživo. Termine govorim po zagrebačkom vremenu.",
                   )}
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -244,6 +251,18 @@ export function AiChatPanel({ settings, lang, fixtures, activeCalc, onSettings }
                   ) : (
                     <p className="whitespace-pre-wrap">{m.text}</p>
                   )}
+                  {m.role === "assistant" && m.toolSteps?.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border/60 pt-2">
+                      {m.toolSteps.map((step, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded bg-background/70 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                        >
+                          {step}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                   {m.sources?.length ? (
                     <p className="mt-2 text-xs text-muted-foreground">
                       {t("Sources", "Izvori")}:{" "}

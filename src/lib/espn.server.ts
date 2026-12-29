@@ -68,6 +68,10 @@ function applySummaryContext(target: Fixture, ctx: EspnSummaryContext): void {
   if (ctx.awayRecentGames !== undefined) {
     target.awayRecentGames = Math.max(target.awayRecentGames ?? 0, ctx.awayRecentGames);
   }
+  if (ctx.homeRestDays !== undefined) target.homeRestDays = ctx.homeRestDays;
+  if (ctx.awayRestDays !== undefined) target.awayRestDays = ctx.awayRestDays;
+  if (ctx.homeInjuries !== undefined) target.homeInjuries = ctx.homeInjuries;
+  if (ctx.awayInjuries !== undefined) target.awayInjuries = ctx.awayInjuries;
 }
 
 function estimateFromRecentForm(ctx: EspnSummaryContext) {

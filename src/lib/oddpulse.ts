@@ -6,6 +6,7 @@ import {
   type Odds,
 } from "./calculationEngine";
 import { shinProbabilities } from "./marketSharpness";
+import { computeQuarterKelly } from "./unifiedEngine";
 
 export type SimMarketKey =
   | "home"
@@ -37,6 +38,7 @@ export type SimMarketResult = {
   bookOdd: number | null;
   edgePct: number | null;
   evPer10: number | null;
+  kellyQuarterPct?: number | undefined;
   isValue: boolean;
   /** Optional key on Fixture.odds for cross-referencing real bookmaker price. */
   oddsField?: keyof Odds;
@@ -60,6 +62,8 @@ export type MonteCarloSummary = {
   markets: SimMarketResult[];
   topScores: { score: string; probability: number }[];
   intervals: GoalIntervalBand[];
+  stoppageMinutes2H?: number | undefined;
+  redCardShockRate?: number | undefined;
   elapsedMs: number;
 };
 
@@ -229,8 +233,8 @@ export const BUILT_IN_FILTERS: SavedFilterPreset[] = [
   },
 ];
 
-/** Realistic football scoring intensity per 15-min band (sums to 1.0). */
-const INTERVAL_WEIGHTS = [0.125, 0.145, 0.165, 0.16, 0.175, 0.23] as const;
+/** Realistic non-homogeneous football scoring hazard per 15-min band (sums to 1.0, peaking in 31–45+' and 76–90+'). */
+const INTERVAL_WEIGHTS = [0.13, 0.145, 0.17, 0.16, 0.175, 0.22] as const;
 const INTERVAL_LABELS = ["0–15'", "16–30'", "31–45+'", "46–60'", "61–75'", "76–90+'"] as const;
 
 const MARKET_META: {
@@ -408,12 +412,17 @@ export function runMonteCarloMatch(
 ): MonteCarloSummary {
   const started = typeof performance !== "undefined" ? performance.now() : Date.now();
   const safeIter = Math.max(1_000, Math.min(200_000, Math.floor(iterations)));
-  const { lambdaHome, lambdaAway, overdispersionSigma } = deriveExpectedGoals(fixture);
+  const { lambdaHome, lambdaAway, overdispersionSigma, leakyDefense } = deriveExpectedGoals(fixture);
   const rng = mulberry32(seedOverride ?? hashSeed(`${fixture.id}:${fixture.home}:${fixture.away}`));
 
   const baseLH = INTERVAL_WEIGHTS.map((w) => lambdaHome * w);
   const baseLA = INTERVAL_WEIGHTS.map((w) => lambdaAway * w);
   const halfVar = 0.5 * overdispersionSigma * overdispersionSigma;
+  const homeFatigue = fixture.homeRestDays !== undefined && fixture.homeRestDays <= 3;
+  const awayFatigue = fixture.awayRestDays !== undefined && fixture.awayRestDays <= 3;
+  const stoppageMinutes2H = leakyDefense ? 5.6 : 4.9;
+  const stoppageMult = 1 + Math.max(0, stoppageMinutes2H - 4.5) * 0.015;
+  const redCardRatePerBand = 0.008; // ~3.9% match red-card probability across intervals 1..5
 
   let homeWins = 0;
   let draws = 0;
@@ -427,6 +436,7 @@ export function runMonteCarloMatch(
   let homeToScore = 0;
   let sumH = 0;
   let sumA = 0;
+  let redCardMatches = 0;
 
   // Score grid capped at 0..6 for top score tracking
   const scoreGrid = new Uint32Array(49);
@@ -438,15 +448,67 @@ export function runMonteCarloMatch(
     let h = 0;
     let a = 0;
     let ht = 0;
+    let redHomeMult = 1;
+    let redAwayMult = 1;
+    let hadRed = false;
     // Match-tempo Gamma-Poisson overdispersion multiplier (E[tempo] ≈ 1.0)
     const z = (rng() + rng() - 1) * 2.44948974;
     const tempo = Math.min(2.15, Math.max(0.42, Math.exp(overdispersionSigma * z - halfVar)));
-    let chaseH = 1;
-    let chaseA = 1;
 
     for (let b = 0; b < 6; b++) {
-      const mh = tempo * (b >= 3 ? chaseH : 1);
-      const ma = tempo * (b >= 3 ? chaseA : 1);
+      // Discrete Red Card / 10-vs-11 tactical shock in intervals 1..5
+      if (b >= 1 && redHomeMult === 1 && redAwayMult === 1) {
+        const cardRoll = rng();
+        if (cardRoll < redCardRatePerBand) {
+          hadRed = true;
+          if (rng() < 0.5) {
+            redHomeMult = 0.68;
+            redAwayMult = 1.28;
+          } else {
+            redAwayMult = 0.68;
+            redHomeMult = 1.28;
+          }
+        }
+      }
+
+      // Zero-sum / mean-calibrated Markov game-state chase & late fatigue drift
+      let chaseH = 1;
+      let chaseA = 1;
+      if (b === 1 || b === 2) {
+        if (h < a) {
+          chaseH = 1.03;
+          chaseA = 0.97;
+        } else if (h > a) {
+          chaseH = 0.97;
+          chaseA = 1.03;
+        }
+      } else if (b >= 3) {
+        if (h < a) {
+          chaseH = b === 5 ? 1.18 : 1.12;
+          chaseA = b === 5 ? 0.88 : 0.92;
+        } else if (h > a) {
+          chaseH = b === 5 ? 0.89 : 0.93;
+          chaseA = b === 5 ? 1.16 : 1.10;
+        } else if (b === 5) {
+          chaseH = 0.97;
+          chaseA = 0.97;
+        }
+      }
+      // 55'–70' & 75'+ bench sprint asymmetry + 2H stoppage time expansion (52–56 min 2H)
+      if (b >= 4) {
+        if (homeFatigue) {
+          chaseH *= 0.95;
+          chaseA *= 1.06;
+        }
+        if (awayFatigue) {
+          chaseA *= 0.95;
+          chaseH *= 1.06;
+        }
+      }
+      const stopMult = b === 5 ? stoppageMult : 1;
+
+      const mh = tempo * chaseH * redHomeMult * stopMult;
+      const ma = tempo * chaseA * redAwayMult * stopMult;
       const gh = samplePoisson(Math.exp(-(baseLH[b]! * mh)), rng);
       const ga = samplePoisson(Math.exp(-(baseLA[b]! * ma)), rng);
       if (gh > 0) {
@@ -462,15 +524,9 @@ export function runMonteCarloMatch(
       }
       if (b === 2) {
         ht = h + a;
-        if (h < a) {
-          chaseH = 1.15;
-          chaseA = 0.94;
-        } else if (h > a) {
-          chaseH = 0.95;
-          chaseA = 1.12;
-        }
       }
     }
+    if (hadRed) redCardMatches++;
 
     sumH += h;
     sumA += a;
@@ -543,6 +599,7 @@ export function runMonteCarloMatch(
     }
 
     const ev = bookOdd !== null ? computeEdgeAndEv10(probability, bookOdd) : null;
+    const kelly = bookOdd !== null ? computeQuarterKelly(probability, bookOdd) : null;
     return {
       key: meta.key,
       labelEn: meta.labelEn,
@@ -553,6 +610,7 @@ export function runMonteCarloMatch(
       bookOdd,
       edgePct: ev ? ev.edgePct : null,
       evPer10: ev ? ev.evPer10 : null,
+      kellyQuarterPct: kelly ? kelly.quarterKellyPct : 0,
       isValue: Boolean(ev && ev.edgePct >= 2.0),
       ...(meta.oddsField ? { oddsField: meta.oddsField } : {}),
     };
@@ -592,6 +650,8 @@ export function runMonteCarloMatch(
     markets,
     topScores: topScores.slice(0, 6),
     intervals,
+    stoppageMinutes2H,
+    redCardShockRate: Math.round((redCardMatches / safeIter) * 1000) / 1000,
     elapsedMs,
   };
 }

@@ -7,6 +7,12 @@ import {
   removeMargin,
   type Odds,
 } from "./calculationEngine";
+import {
+  computeTabularMetaEnsemble,
+  extractTimeDecayedFormStats,
+  rankedProbabilityScore,
+} from "./syndicateEngine";
+import { buildUnifiedScoreMatrix } from "./unifiedEngine";
 import type { Fixture } from "./appData";
 
 export type Outcome1X2 = "1" | "X" | "2";
@@ -127,6 +133,12 @@ export type CouncilConsensus = {
   bttsAgentsYes: number;
   /** Derived directly from `predictedScore` (home + away >= 3 -> true). */
   over25Yes: boolean;
+  /** Unified 11×11 matrix Top-4 exact score cluster coverage (0–1). */
+  unifiedTop4ClusterProb?: number | undefined;
+  /** Unified 11×11 matrix Over 3.5 heavy-tail probability (0–1). */
+  unifiedOver35Prob?: number | undefined;
+  /** True when consensus 1X2 & unified matrix pass no-arbitrage monotonicity checks. */
+  noArbitrageOk?: boolean | undefined;
   summaryEn: string;
   summaryHr: string;
   mode: CouncilMode;
@@ -156,11 +168,14 @@ export type AgentAccuracyRow = {
   evaluated: number;
   hits1X2: number;
   hitRate: number;
+  dcHits: number;
+  dcRate: number;
   exactHits: number;
   exactRate: number;
   bttsHits: number;
   bttsRate: number;
   avgBrier: number;
+  avgRps: number;
 };
 
 export type QuickAskId = "top3" | "consensus" | "btts" | "low-scoring" | "disagreement";
@@ -393,16 +408,29 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
       : [`Margin ${margin.toFixed(1)}%`, `1X2 ${odds.home}/${odds.draw}/${odds.away}`],
   };
 
-  // 2) Tactical Form Analyst — Dixon–Coles shifted gently by verified last-5 form
-  const formDelta =
-    homeFormScore !== null && awayFormScore !== null ? (homeFormScore - awayFormScore) * 0.22 : 0;
-  const dcLH = Math.max(0.25, Math.min(4.2, base.expectedHome * (1 + formDelta * 0.6)));
-  const dcLA = Math.max(0.25, Math.min(4.2, base.expectedAway * (1 - formDelta * 0.6)));
+  // 2) Tactical Form Analyst — Dixon–Coles shifted by exponential Time-Decayed Form & Fatigue
+  const homeDecay = extractTimeDecayedFormStats({
+    form: fixture.homeForm,
+    record: fixture.homeRecord,
+    avgFor: fixture.homeAvgFor,
+    avgAgainst: fixture.homeAvgAgainst,
+    recentGames: fixture.homeRecentGames,
+  });
+  const awayDecay = extractTimeDecayedFormStats({
+    form: fixture.awayForm,
+    record: fixture.awayRecord,
+    avgFor: fixture.awayAvgFor,
+    avgAgainst: fixture.awayAvgAgainst,
+    recentGames: fixture.awayRecentGames,
+  });
+  const formDelta = (homeDecay.weightedWinRate - awayDecay.weightedWinRate) * 0.24 + (homeDecay.momentumDelta - awayDecay.momentumDelta) * 0.12;
+  const dcLH = Math.max(0.25, Math.min(4.2, base.expectedHome * (1 + formDelta * 0.58)));
+  const dcLA = Math.max(0.25, Math.min(4.2, base.expectedAway * (1 - formDelta * 0.58)));
   const dcSum = summarizeMatrix(buildDixonColesMatrix(dcLH, dcLA));
   const dcOut = pickOutcome(dcSum.h, dcSum.d, dcSum.a);
   const tacticalVerdict: AgentVerdict = {
     agentId: "tactical",
-    modelLabel: "Dixon–Coles + Form",
+    modelLabel: "Dixon–Coles + Time Decay",
     source: "statistical",
     outcome: dcOut,
     homeProb: dcSum.h,
@@ -412,52 +440,61 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
     confidence: Math.round(Math.max(dcSum.h, dcSum.d, dcSum.a) * 100),
     reasoningEn:
       homeFormScore !== null && awayFormScore !== null
-        ? `Dixon–Coles adjusted for recent form (${fixture.homeForm} vs ${fixture.awayForm}) points to ${labelOutcome(dcOut, fixture.home, fixture.away, false)} with projected score ${dcSum.score}.`
-        : `Dixon–Coles low-score correlation points to ${labelOutcome(dcOut, fixture.home, fixture.away, false)} (${dcSum.score}).`,
+        ? `Dixon–Coles with exponential time-decay weighting (${fixture.homeForm} vs ${fixture.awayForm}, Elo ${Math.round(homeDecay.estimatedElo)} vs ${Math.round(awayDecay.estimatedElo)}) points to ${labelOutcome(dcOut, fixture.home, fixture.away, false)} (${dcSum.score}).`
+        : `Dixon–Coles low-score correlation with Elo (${Math.round(homeDecay.estimatedElo)} vs ${Math.round(awayDecay.estimatedElo)}) points to ${labelOutcome(dcOut, fixture.home, fixture.away, false)} (${dcSum.score}).`,
     reasoningHr:
       homeFormScore !== null && awayFormScore !== null
-        ? `Dixon–Coles uz korekciju za formu (${fixture.homeForm} protiv ${fixture.awayForm}) ukazuje na ${labelOutcome(dcOut, fixture.home, fixture.away, true)} (${dcSum.score}).`
-        : `Dixon–Coles model s korelacijom malih rezultata ukazuje na ${labelOutcome(dcOut, fixture.home, fixture.away, true)} (${dcSum.score}).`,
+        ? `Dixon–Coles uz eksponencijalno vremensko ponderiranje (${fixture.homeForm} protiv ${fixture.awayForm}, Elo ${Math.round(homeDecay.estimatedElo)} vs ${Math.round(awayDecay.estimatedElo)}) bira ${labelOutcome(dcOut, fixture.home, fixture.away, true)} (${dcSum.score}).`
+        : `Dixon–Coles model s korelacijom malih rezultata i Elo rejtingom (${Math.round(homeDecay.estimatedElo)} vs ${Math.round(awayDecay.estimatedElo)}) bira ${labelOutcome(dcOut, fixture.home, fixture.away, true)} (${dcSum.score}).`,
     keyFactors: [
+      `Elo ${Math.round(homeDecay.estimatedElo)}/${Math.round(awayDecay.estimatedElo)}`,
       ...(fixture.homeForm ? [`Home ${fixture.homeForm}`] : []),
       ...(fixture.awayForm ? [`Away ${fixture.awayForm}`] : []),
       `λ ${dcLH.toFixed(2)}–${dcLA.toFixed(2)}`,
     ],
   };
 
-  // 3) Live News Scout — Independent Poisson model weighted with ESPN recent goal avg if present
-  const avgH =
-    fixture.homeAvgFor !== undefined && fixture.awayAvgAgainst !== undefined
-      ? (fixture.homeAvgFor + fixture.awayAvgAgainst) / 2
-      : base.expectedHome;
-  const avgA =
-    fixture.awayAvgFor !== undefined && fixture.homeAvgAgainst !== undefined
-      ? (fixture.awayAvgFor + fixture.homeAvgAgainst) / 2
-      : base.expectedAway;
-  const sLH = Math.max(0.25, Math.min(4.2, base.expectedHome * 0.72 + avgH * 0.28));
-  const sLA = Math.max(0.25, Math.min(4.2, base.expectedAway * 0.72 + avgA * 0.28));
+  // 3) Tabular Meta-Ensemble (Elo + Shin + Decayed Form + Rest/Injury GBDT-style features)
+  const tabular = computeTabularMetaEnsemble({
+    homeOdd: odds.home,
+    drawOdd: odds.draw,
+    awayOdd: odds.away,
+    homeElo: homeDecay.estimatedElo,
+    awayElo: awayDecay.estimatedElo,
+    homeDecayedForm: homeDecay.weightedWinRate,
+    awayDecayedForm: awayDecay.weightedWinRate,
+    lambdaHome: base.expectedHome,
+    lambdaAway: base.expectedAway,
+    homeRestDays: fixture.homeRestDays,
+    awayRestDays: fixture.awayRestDays,
+    homeInjuries: fixture.homeInjuries,
+    awayInjuries: fixture.awayInjuries,
+  });
+  const sLH = tabular.adjustedLambdaHome;
+  const sLA = tabular.adjustedLambdaAway;
   const pSum = summarizeMatrix(buildPoissonMatrix(sLH, sLA));
-  const pOut = pickOutcome(pSum.h, pSum.d, pSum.a);
+  const [tabH, tabD, tabA] = normalizeTriplet(
+    tabular.homeProb * 0.72 + pSum.h * 0.28,
+    tabular.drawProb * 0.72 + pSum.d * 0.28,
+    tabular.awayProb * 0.72 + pSum.a * 0.28,
+  );
+  const pOut = pickOutcome(tabH, tabD, tabA);
   const scoutVerdict: AgentVerdict = {
     agentId: "scout",
-    modelLabel: "Poisson + Recent Splits",
+    modelLabel: "Elo + Tabular Ensemble",
     source: "statistical",
     outcome: pOut,
-    homeProb: pSum.h,
-    drawProb: pSum.d,
-    awayProb: pSum.a,
+    homeProb: tabH,
+    drawProb: tabD,
+    awayProb: tabA,
     predictedScore: pSum.score,
-    confidence: Math.round(Math.max(pSum.h, pSum.d, pSum.a) * 100),
-    reasoningEn:
-      fixture.homeAvgFor !== undefined && fixture.awayAvgFor !== undefined
-        ? `Combining live recent goal tempo (${fixture.homeAvgFor.toFixed(1)} vs ${fixture.awayAvgFor.toFixed(1)} scored/game) yields ${labelOutcome(pOut, fixture.home, fixture.away, false)} (${pSum.score}). Run live agents to check injuries & morale.`
-        : `Pure Poisson simulation projects ${labelOutcome(pOut, fixture.home, fixture.away, false)} (${pSum.score}). Run live agents to check injuries, morale & lineups.`,
-    reasoningHr:
-      fixture.homeAvgFor !== undefined && fixture.awayAvgFor !== undefined
-        ? `Kombinacija nedavnog tempa golova (${fixture.homeAvgFor.toFixed(1)} naspram ${fixture.awayAvgFor.toFixed(1)} po utakmici) daje ${labelOutcome(pOut, fixture.home, fixture.away, true)} (${pSum.score}). Pokreni agente uživo za provjeru ozljeda i morala.`
-        : `Poisson simulacija golova predviđa ${labelOutcome(pOut, fixture.home, fixture.away, true)} (${pSum.score}). Pokreni agente uživo za ozljede, moral i sastave.`,
+    confidence: Math.round(Math.max(tabH, tabD, tabA) * 100),
+    reasoningEn: `Tabular meta-ensemble (Elo ${Math.round(homeDecay.estimatedElo)} vs ${Math.round(awayDecay.estimatedElo)}, rest ${fixture.homeRestDays ?? "?"}d/${fixture.awayRestDays ?? "?"}d, injuries ${fixture.homeInjuries ?? 0}/${fixture.awayInjuries ?? 0}) projects ${labelOutcome(pOut, fixture.home, fixture.away, false)} (${pSum.score}).`,
+    reasoningHr: `Tablični meta-ansambl (Elo ${Math.round(homeDecay.estimatedElo)} vs ${Math.round(awayDecay.estimatedElo)}, odmor ${fixture.homeRestDays ?? "?"}d/${fixture.awayRestDays ?? "?"}d, izostanci ${fixture.homeInjuries ?? 0}/${fixture.awayInjuries ?? 0}) bira ${labelOutcome(pOut, fixture.home, fixture.away, true)} (${pSum.score}).`,
     keyFactors: [
       ...(fixture.homeRecord ? [fixture.homeRecord] : []),
+      ...(fixture.homeRestDays || fixture.awayRestDays ? [`Rest ${fixture.homeRestDays ?? "-"}d/${fixture.awayRestDays ?? "-"}d`] : []),
+      ...(fixture.homeInjuries || fixture.awayInjuries ? [`Inj ${fixture.homeInjuries ?? 0}/${fixture.awayInjuries ?? 0}`] : []),
       `λ ${sLH.toFixed(2)}–${sLA.toFixed(2)}`,
     ],
   };
@@ -490,7 +527,7 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
     keyFactors: [`xG ${bLH.toFixed(2)}–${bLA.toFixed(2)}`, `H2H ${h2h?.count ?? 0}`],
   };
 
-  // 5) Contrarian Risk Auditor — Shrinks extreme favorites toward football base rates (draw protection)
+  // 5) Contrarian Risk Auditor — Bayesian shrinkage toward historical base rates (draw protection)
   const shrink = margin > 7.5 || fixture.estimated ? 0.24 : 0.16;
   const [aH, aD, aA] = normalizeTriplet(
     base.homeWin * (1 - shrink) + 0.42 * shrink,
@@ -506,7 +543,7 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
       : `${base.predictedScore.home}–${base.predictedScore.away}`;
   const auditorVerdict: AgentVerdict = {
     agentId: "auditor",
-    modelLabel: "Base-Rate Risk Audit",
+    modelLabel: "Bayesian Base-Rate Audit",
     source: "statistical",
     outcome: aOut,
     homeProb: aH,
@@ -631,6 +668,13 @@ export function computeCouncilConsensus(
   const summaryEn = `Consensus calls ${labelOutcome(outcome, home, away, false)} at ${confidenceScore}% average probability (${agreementCount} of ${total} agents agree). Average score: ${alignedAvg.score}${diffNoteEn} Derived from score → BTTS ${bttsYes ? "Yes" : "No"}, Total ${over25Yes ? "Over 2.5" : "Under 2.5"}.`;
   const summaryHr = `Konsenzus bira ${labelOutcome(outcome, home, away, true)} uz ${confidenceScore}% prosječne vjerojatnosti (${agreementCount} od ${total} agenata se slaže). Prosječni rezultat: ${alignedAvg.score}${diffNoteHr} Izvedeno iz rezultata → Oba daju gol: ${bttsYes ? "Da" : "Ne"}, Golovi: ${over25Yes ? "Više 2.5" : "Manje 2.5"}.`;
 
+  const unified = buildUnifiedScoreMatrix({
+    lambdaHome: Math.max(0.25, allAvg.avgH || 1.3),
+    lambdaAway: Math.max(0.25, allAvg.avgA || 1.1),
+  });
+  const noArbitrageOk =
+    unified.noArbitrageOk && Math.abs(homeProb + drawProb + awayProb - 1) <= 0.005;
+
   return {
     outcome,
     homeProb,
@@ -647,6 +691,9 @@ export function computeCouncilConsensus(
     bttsYes,
     bttsAgentsYes,
     over25Yes,
+    unifiedTop4ClusterProb: unified.top4ClusterProb,
+    unifiedOver35Prob: unified.over35,
+    noArbitrageOk,
     summaryEn,
     summaryHr,
     mode,
@@ -686,9 +733,11 @@ export function computeAgentLeaderboard(
     const meta = COUNCIL_AGENTS.find((a) => a.id === id);
     let evaluated = 0;
     let hits1X2 = 0;
+    let dcHits = 0;
     let exactHits = 0;
     let bttsHits = 0;
     let brierSum = 0;
+    let rpsSum = 0;
 
     for (const rec of settled) {
       const actualPair = parseScorePair(rec.actual ?? "");
@@ -713,14 +762,29 @@ export function computeAgentLeaderboard(
       const pickPair = parseScorePair(pick.predictedScore);
       const pickBtts = pickPair ? pickPair[0] >= 1 && pickPair[1] >= 1 : false;
 
+      const dc1X = pick.homeProb + pick.drawProb;
+      const dcX2 = pick.drawProb + pick.awayProb;
+      const dc12 = pick.homeProb + pick.awayProb;
+      const dcHit =
+        dc1X >= dcX2 && dc1X >= dc12
+          ? actualOut !== "2"
+          : dcX2 >= dc1X && dcX2 >= dc12
+            ? actualOut !== "1"
+            : actualOut !== "X";
+
       evaluated++;
       if (pick.outcome === actualOut) hits1X2++;
+      if (dcHit) dcHits++;
       if (pick.predictedScore.replace(/\s*[-:]\s*/, "–") === actualScore) exactHits++;
       if (pickBtts === actualBtts) bttsHits++;
       const y1 = actualOut === "1" ? 1 : 0;
       const yx = actualOut === "X" ? 1 : 0;
       const y2 = actualOut === "2" ? 1 : 0;
       brierSum += (pick.homeProb - y1) ** 2 + (pick.drawProb - yx) ** 2 + (pick.awayProb - y2) ** 2;
+      rpsSum += rankedProbabilityScore(
+        { home: pick.homeProb, draw: pick.drawProb, away: pick.awayProb },
+        actualOut,
+      );
     }
 
     return {
@@ -730,11 +794,14 @@ export function computeAgentLeaderboard(
       evaluated,
       hits1X2,
       hitRate: evaluated ? round1((hits1X2 / evaluated) * 100) : 0,
+      dcHits,
+      dcRate: evaluated ? round1((dcHits / evaluated) * 100) : 0,
       exactHits,
       exactRate: evaluated ? round1((exactHits / evaluated) * 100) : 0,
       bttsHits,
       bttsRate: evaluated ? round1((bttsHits / evaluated) * 100) : 0,
       avgBrier: evaluated ? round4(brierSum / evaluated) : 0,
+      avgRps: evaluated ? round4(rpsSum / evaluated) : 0,
     };
   });
 }

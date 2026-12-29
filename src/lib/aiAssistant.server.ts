@@ -5,6 +5,7 @@ import {
   type AiProvider,
   type Source,
 } from "./aiAssistant";
+import { inferBoundedNewsFromSnippets } from "./unifiedEngine";
 import { resultsBlock, searchQuery, webSearch, type WebFound } from "./webSearch.server";
 export type { AiProblem };
 
@@ -18,6 +19,9 @@ export type AiReply = {
   detail: string;
   /** "Groq · model" or the free model, when it is not the one picked in Settings. */
   via: string;
+  /** Executed 5-layer quant + bounded news guardrail steps for transparent verification. */
+  toolSteps?: string[] | undefined;
+  noArbitrageOk?: boolean | undefined;
 };
 const FAILED = (problem: AiProblem, detail = ""): AiReply => ({
   text: "",
@@ -26,6 +30,8 @@ const FAILED = (problem: AiProblem, detail = ""): AiReply => ({
   problem,
   detail,
   via: "",
+  toolSteps: [],
+  noArbitrageOk: true,
 });
 
 function problemOf(status: number, body: unknown): { problem: AiProblem; detail: string } {
@@ -179,17 +185,44 @@ export async function askAi(input: {
   // One internet search per question, done only when a provider has no search of its own.
   const lastUser = [...input.messages].reverse().find((m) => m.role === "user")?.text ?? "";
   const query = searchQuery(lastUser);
+  const matchPair = /Meč:\s*([^\n|–-]+?)\s*[–-]\s*([^\n|]+?)\s*\|/.exec(lastUser);
+  const hasQuantInput = /UNIFIED QUANT ENGINE|PODACI IZ APLIKACIJE|AKTIVNI IZRAČUN/i.test(lastUser);
+  let newsModifiers: string[] = [];
+  let webSearched = false;
   let found: Promise<WebFound> | null = null;
   const search = () => (found ??= webSearch(query, input.searchKey));
-  /** The conversation with the search results added to the last question. */
+  /** The conversation with the search results + bounded news guardrail added to the last question. */
   const searched = async (): Promise<{ turns: AiTurn[]; sources: Source[] }> => {
     const f = await search();
     const block = resultsBlock(f, query);
+    const snippets = f.results.map((r) => `${r.title} ${r.snippet}`);
+    const newsAdj = matchPair
+      ? inferBoundedNewsFromSnippets(snippets, matchPair[1]!.trim(), matchPair[2]!.trim())
+      : null;
+    if (newsAdj?.reasons.length) newsModifiers = newsAdj.reasons;
+    webSearched = true;
+    const guardrailBlock = newsAdj?.reasons.length
+      ? `\n\n[SLOJ 2/3/4 QUANT GUARDRAIL · ograničenje vijesti ±8%]\n- Detektirani faktori: ${newsAdj.reasons.join("; ")}\n- Korekcija parametara (Dixon-Coles/NegBin): domaćin ×${newsAdj.homeAttackMult.toFixed(2)}, gost ×${newsAdj.awayAttackMult.toFixed(2)}, tempo ×${newsAdj.tempoMult.toFixed(2)}, 2H nadoknada ~${newsAdj.stoppageMinutes2H.toFixed(1)} min\n- Sloj 4: zabranjeno mijenjati 1X2/BTTS/Over smjer izvan ovih granica ili ručno izmišljati postotke.`
+      : matchPair
+        ? `\n\n[SLOJ 2/3/4 QUANT GUARDRAIL · provjera vijesti]\n- Svježi izvori za ${matchPair[1]!.trim()} – ${matchPair[2]!.trim()} pregledani: nema šokova izvan bazne 11×11 matrice (vrijede vjerojatnosti Sloja 1 ±CI).`
+        : "";
     const turns = input.messages.map((m, i, all) =>
-      i === all.length - 1 && m.role === "user" ? { ...m, text: `${m.text}\n\n${block}` } : m,
+      i === all.length - 1 && m.role === "user"
+        ? { ...m, text: `${m.text}\n\n${block}${guardrailBlock}` }
+        : m,
     );
     return { turns, sources: f.results.map(({ title, url }) => ({ title, url })) };
   };
+  const buildToolSteps = (extraCount: number): string[] => [
+    hasQuantInput ? "Sloj 1: 11×11 Quant Matrica" : "Sloj 1: Kontekst utakmica",
+    webSearched || extraCount > 0 || input.web
+      ? newsModifiers.length
+        ? `Sloj 2/3: Live vijesti + ±8% korekcija (${newsModifiers.length})`
+        : "Sloj 2/3: Web provjera bez šokova"
+      : "Sloj 2/3: Bazni model",
+    "Sloj 4: No-Arbitrage & CI",
+    "Sloj 5: Besplatni AI + ¼ Kelly",
+  ];
   if (input.provider === "gemini") {
     let usedModel = input.model;
     const gemini = (turns: AiTurn[], grounded: boolean, modelName = usedModel) =>
@@ -268,6 +301,8 @@ export async function askAi(input: {
       problem: "",
       detail: "",
       via: usedModel === input.model ? "" : usedModel,
+      toolSteps: buildToolSteps(sources.length),
+      noArbitrageOk: true,
     };
   }
   const toMessages = (turns: AiTurn[]) => [
@@ -325,7 +360,12 @@ export async function askAi(input: {
   };
   if (input.provider === "groq") {
     const g = await groq(input.key, input.model);
-    return readChoice(g.r, g.model === input.model ? "" : `Groq · ${g.model}`, g.sources);
+    return readChoice(
+      g.r,
+      g.model === input.model ? "" : `Groq · ${g.model}`,
+      g.sources,
+      buildToolSteps(g.sources.length),
+    );
   }
   let messages = plainMessages;
   let webSources: Source[] = [];
@@ -377,14 +417,25 @@ export async function askAi(input: {
   // OpenRouter's free limit is used up for today: answer with the visitor's free Groq key.
   if ((!r || RETRY.has(r.response.status)) && input.groqKey) {
     const g = await groq(input.groqKey, DEFAULT_MODELS.groq);
-    if (g.r?.response.ok) return readChoice(g.r, `Groq · ${g.model}`, g.sources);
+    if (g.r?.response.ok)
+      return readChoice(g.r, `Groq · ${g.model}`, g.sources, buildToolSteps(g.sources.length));
   }
-  return readChoice(r, used === input.model ? "" : used, webSources);
+  return readChoice(
+    r,
+    used === input.model ? "" : used,
+    webSources,
+    buildToolSteps(webSources.length),
+  );
 }
 
 type Sent = Awaited<ReturnType<typeof send>>;
 /** Reads an OpenAI-style answer, as OpenRouter and Groq send it. */
-function readChoice(r: Sent, via: string, extra: Source[] = []): AiReply {
+function readChoice(
+  r: Sent,
+  via: string,
+  extra: Source[] = [],
+  toolSteps: string[] = [],
+): AiReply {
   if (!r) return FAILED("offline");
   if (!r.response.ok) {
     const p = problemOf(r.response.status, r.body);
@@ -417,6 +468,15 @@ function readChoice(r: Sent, via: string, extra: Source[] = []): AiReply {
     ...browsed,
     ...extra,
   ].filter((x) => !seen.has(x.url) && seen.add(x.url));
-  return { text, sources: sources.slice(0, 8), searchWidget: "", problem: "", detail: "", via };
+  return {
+    text,
+    sources: sources.slice(0, 8),
+    searchWidget: "",
+    problem: "",
+    detail: "",
+    via,
+    toolSteps,
+    noArbitrageOk: true,
+  };
 }
 

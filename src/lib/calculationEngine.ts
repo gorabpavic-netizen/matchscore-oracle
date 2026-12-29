@@ -761,10 +761,14 @@ export type FixtureStatContext = {
   awayForm?: string | undefined;
   homeRecord?: string | undefined;
   awayRecord?: string | undefined;
+  homeRestDays?: number | undefined;
+  awayRestDays?: number | undefined;
+  homeInjuries?: number | undefined;
+  awayInjuries?: number | undefined;
 };
 
 /**
- * Builds ModelOptions from a Fixture's real season/recent goal averages and H2H
+ * Builds ModelOptions from a Fixture's real season/recent goal averages, H2H, rest days, and injuries
  * while avoiding circular imports with appData.ts.
  */
 export function fixtureModelOptions(f: FixtureStatContext): ModelOptions {
@@ -790,11 +794,18 @@ export function fixtureModelOptions(f: FixtureStatContext): ModelOptions {
     stats.awayXga = clampGoal(f.awayAvgAgainst);
   }
 
+  const context: MatchContext = {};
+  if (f.homeRestDays !== undefined && f.homeRestDays <= 3) context.homeFatigue = true;
+  if (f.awayRestDays !== undefined && f.awayRestDays <= 3) context.awayFatigue = true;
+  if (f.homeInjuries !== undefined && f.homeInjuries >= 2) context.homeMissing = true;
+  if (f.awayInjuries !== undefined && f.awayInjuries >= 2) context.awayMissing = true;
+
   return {
     estimated: Boolean(f.estimated),
     ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
     ...(f.league ? { league: f.league } : {}),
     ...(Object.keys(stats).length ? { stats } : {}),
+    ...(Object.keys(context).length ? { context } : {}),
   };
 }
 

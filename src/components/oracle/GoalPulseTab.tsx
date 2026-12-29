@@ -773,6 +773,9 @@ export function GoalPulseTab({
                           <span className="rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
                             xG λ {activeEval.lambdaHome.toFixed(2)} – {activeEval.lambdaAway.toFixed(2)}
                           </span>
+                          <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
+                            {activeEval.noArbitrageOk ? "✓ " : ""}O3.5 {pct(activeEval.over35TailProb)} · Top-4 {pct(activeEval.top4ClusterProb)}
+                          </span>
                         </div>
                         <h3 className="mt-1 text-lg font-bold tracking-tight">
                           {activeEval.home}{" "}
@@ -935,6 +938,10 @@ export function GoalPulseTab({
                             H2H: {activeEval.contextOnly.h2h}
                           </span>
                         )}
+                        <span className="rounded border border-border bg-background/60 px-2 py-0.5 font-mono">
+                          {t("Unified O3.5 Heavy-Tail", "Jedinstveni O3.5 rep")}: {pct(activeEval.over35TailProb)}
+                          {activeEval.heavyTailAlert ? ` (${t("High shootout tail", "Pojačan rep 3.5+")})` : ""}
+                        </span>
                       </div>
                     </div>
                   </div>

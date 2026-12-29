@@ -35,12 +35,20 @@ export function CalibrationPanel({ entries, lang }: { entries: Entry[]; lang: "e
           <strong>{pct(report.outcomeHitRate)}</strong>
         </div>
         <div>
+          <small>{t("Double Chance", "Dvoznak")}</small>
+          <strong>{pct(report.doubleChanceHitRate)}</strong>
+        </div>
+        <div>
           <small>BTTS</small>
           <strong>{pct(report.bttsHitRate)}</strong>
         </div>
         <div>
           <small>{t("Over 2.5", "Više 2.5")}</small>
           <strong>{pct(report.over25HitRate)}</strong>
+        </div>
+        <div>
+          <small>RPS 1X2</small>
+          <strong>{report.rps1X2.toFixed(4)}</strong>
         </div>
         <div>
           <small>Brier 1X2</small>
@@ -51,6 +59,13 @@ export function CalibrationPanel({ entries, lang }: { entries: Entry[]; lang: "e
           <strong>{report.logLoss1X2.toFixed(4)}</strong>
         </div>
       </div>
+
+      <p className="notice">
+        {t(
+          "Realistic ensemble ceilings: 55–60% 1X2, 68–75% Double Chance, 58–64% BTTS & Over 2.5. Lower RPS (< 0.205) and Log-Loss confirm sharper probability calibration.",
+          "Realni maksimum ansambla: 55–60% za 1X2, 68–75% za dvoznak, 58–64% za BTTS i Više 2,5. Niži RPS (< 0.205) i Log-Loss potvrđuju bolju kalibraciju.",
+        )}
+      </p>
 
       <table className="market-table">
         <caption>{t("Accuracy by confidence level", "Točnost po razini pouzdanosti")}</caption>

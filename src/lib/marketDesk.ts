@@ -2,10 +2,11 @@ import {
   calculatePrediction,
   effectiveFixtureOdds,
   fixtureModelOptions,
-  poisson,
   removeMargin,
   type Odds,
 } from "./calculationEngine";
+import { computeMarkovHtFtMatrix, type MarkovHtFtOptions } from "./syndicateEngine";
+import { buildUnifiedScoreMatrix, computeQuarterKelly } from "./unifiedEngine";
 import type { Fixture } from "./appData";
 
 export type DeskMarketId = "btts" | "ou25" | "dc" | "result1x2" | "htft";
@@ -40,6 +41,7 @@ export type DeskMarketAnalysis = {
   fairOdd: number;
   bookOdd: number | null;
   edgePct: number | null;
+  quarterKellyPct?: number | undefined;
   risk: DeskRiskLevel;
   outcomesCount: 2 | 3 | 9;
   prosEn: string[];
@@ -77,7 +79,14 @@ export type MarketDeskEvaluation = {
   htftMatrix: HtFtCell[];
   topHtFt: HtFtCell;
   top3HtFt: HtFtCell[];
+  top2Prob: number;
+  top3Coverage: number;
   equalizerProb: number;
+  reversalProb: number;
+  over35Prob?: number | undefined;
+  top4ClusterProb?: number | undefined;
+  stoppageMinutes2H?: number | undefined;
+  noArbitrageOk?: boolean | undefined;
 };
 
 export type DeskRecord = {
@@ -176,70 +185,23 @@ export const HTFT_ORDER: readonly HtFtCode[] = [
 ] as const;
 
 /**
- * Computes exact joint 9-combination HT/FT probabilities using independent 1st-half
- * (45% of expected goals) and 2nd-half (55% of expected goals) bivariate Poisson grids.
+ * Computes calibrated 9-combination HT/FT probabilities using 6-segment Weibull intensity,
+ * Markov 2nd-half game-state transitions, Bayesian reversal shrinkage, and temperature scaling.
  * Guaranteed to sum to 1.000.
  */
-export function computeHtFtMatrix(lambdaHome: number, lambdaAway: number): HtFtCell[] {
-  const lh1 = Math.max(0.08, lambdaHome * FIRST_HALF_SHARE);
-  const la1 = Math.max(0.08, lambdaAway * FIRST_HALF_SHARE);
-  const lh2 = Math.max(0.08, lambdaHome * SECOND_HALF_SHARE);
-  const la2 = Math.max(0.08, lambdaAway * SECOND_HALF_SHARE);
-
-  const maxH = 4;
-  const halfDist = (lh: number, la: number) => {
-    const res: Array<{ h: number; a: number; p: number }> = [];
-    let sum = 0;
-    for (let h = 0; h <= maxH; h++) {
-      const ph = poisson(h, lh);
-      for (let a = 0; a <= maxH; a++) {
-        const p = ph * poisson(a, la);
-        sum += p;
-        res.push({ h, a, p });
-      }
-    }
-    const div = sum > 0 ? sum : 1;
-    return res.map((x) => ({ h: x.h, a: x.a, p: x.p / div }));
-  };
-
-  const d1 = halfDist(lh1, la1);
-  // 2nd-half game-state adjustment: trailing teams press harder after the break
-  const d2Even = halfDist(lh2, la2);
-  const d2HomeLeads = halfDist(lh2 * 0.94, la2 * 1.12);
-  const d2AwayLeads = halfDist(lh2 * 1.16, la2 * 0.93);
-  const buckets: Record<HtFtCode, number> = {
-    "1/1": 0,
-    "1/X": 0,
-    "1/2": 0,
-    "X/1": 0,
-    "X/X": 0,
-    "X/2": 0,
-    "2/1": 0,
-    "2/X": 0,
-    "2/2": 0,
-  };
-
-  for (const s1 of d1) {
-    const ht = outcomeChar(s1.h, s1.a);
-    const d2 = ht === "1" ? d2HomeLeads : ht === "2" ? d2AwayLeads : d2Even;
-    for (const s2 of d2) {
-      const ft = outcomeChar(s1.h + s2.h, s1.a + s2.a);
-      const code = `${ht}/${ft}` as HtFtCode;
-      buckets[code] += s1.p * s2.p;
-    }
-  }
-
-  const total = Object.values(buckets).reduce((s, v) => s + v, 0) || 1;
-  return HTFT_ORDER.map((code) => {
-    const prob = round4(buckets[code] / total);
-    return {
-      code,
-      probability: prob,
-      fairOdd: fair(prob),
-      labelEn: HTFT_DESCRIPTIONS[code].en,
-      labelHr: HTFT_DESCRIPTIONS[code].hr,
-    };
-  });
+export function computeHtFtMatrix(
+  lambdaHome: number,
+  lambdaAway: number,
+  opts?: MarkovHtFtOptions,
+): HtFtCell[] {
+  const res = computeMarkovHtFtMatrix(lambdaHome, lambdaAway, opts);
+  return res.matrix.map((c) => ({
+    code: c.code,
+    probability: c.probability,
+    fairOdd: c.fairOdd,
+    labelEn: HTFT_DESCRIPTIONS[c.code].en,
+    labelHr: HTFT_DESCRIPTIONS[c.code].hr,
+  }));
 }
 
 /** Expected value percentage given model probability (0–1) and decimal bookmaker odd. */
@@ -292,6 +254,7 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
       : odds && bttsPick === "No"
         ? (odds.bttsNo ?? null)
         : null;
+  const bttsKelly = bttsBook !== null ? computeQuarterKelly(bttsProb, bttsBook) : null;
   const bttsMarket: DeskMarketAnalysis = {
     id: "btts",
     titleEn: "Both Teams To Score (BTTS)",
@@ -303,6 +266,7 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     fairOdd: fair(bttsProb),
     bookOdd: bttsBook,
     edgePct: bttsBook ? computeEvPct(bttsProb, bttsBook) : null,
+    ...(bttsKelly && bttsKelly.quarterKellyPct > 0 ? { quarterKellyPct: bttsKelly.quarterKellyPct } : {}),
     risk: "medium",
     outcomesCount: 2,
     prosEn:
@@ -370,6 +334,7 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
       : odds && ouPick === "Under 2.5"
         ? (odds.under25 ?? null)
         : null;
+  const ouKelly = ouBook !== null ? computeQuarterKelly(ouProb, ouBook) : null;
   const ouMarket: DeskMarketAnalysis = {
     id: "ou25",
     titleEn: "Total Goals (Over/Under 2.5)",
@@ -381,6 +346,7 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     fairOdd: fair(ouProb),
     bookOdd: ouBook,
     edgePct: ouBook ? computeEvPct(ouProb, ouBook) : null,
+    ...(ouKelly && ouKelly.quarterKellyPct > 0 ? { quarterKellyPct: ouKelly.quarterKellyPct } : {}),
     risk: "medium",
     outcomesCount: 2,
     prosEn:
@@ -492,6 +458,7 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     { pick: "X", prob: pDraw, en: "Draw (X)", hr: "Remi (X)", odd: odds?.draw ?? null },
     { pick: "2", prob: pAway, en: `${fixture.away} Win (2)`, hr: `Pobjeda ${fixture.away} (2)`, odd: odds?.away ?? null },
   ].sort((a, b) => b.prob - a.prob)[0]!;
+  const ftKelly = ftBest.odd !== null ? computeQuarterKelly(ftBest.prob, ftBest.odd) : null;
   const ftMarket: DeskMarketAnalysis = {
     id: "result1x2",
     titleEn: "Full-Time Result (1X2)",
@@ -503,6 +470,7 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     fairOdd: fair(ftBest.prob),
     bookOdd: ftBest.odd,
     edgePct: ftBest.odd ? computeEvPct(ftBest.prob, ftBest.odd) : null,
+    ...(ftKelly && ftKelly.quarterKellyPct > 0 ? { quarterKellyPct: ftKelly.quarterKellyPct } : {}),
     risk: "medium-high",
     outcomesCount: 3,
     prosEn: [
@@ -531,19 +499,35 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     ],
   };
 
-  // 5) HT/FT (All 9 combinations, High risk — separate two-half argument!)
-  const htftMatrix = computeHtFtMatrix(lh, la);
-  const sortedHtFt = [...htftMatrix].sort((a, b) => b.probability - a.probability);
-  const topHtFt = sortedHtFt[0]!;
-  const top3HtFt = sortedHtFt.slice(0, 3);
-  const cell1X = htftMatrix.find((c) => c.code === "1/X");
-  const cell2X = htftMatrix.find((c) => c.code === "2/X");
-  const equalizerProb = round4((cell1X?.probability ?? 0) + (cell2X?.probability ?? 0));
+  // 5) HT/FT (All 9 combinations, High risk — 6-segment Markov state + Bayesian reversal shrinkage)
   const leakyPair =
     fixture.homeAvgAgainst !== undefined &&
     fixture.awayAvgAgainst !== undefined &&
     fixture.homeAvgAgainst >= 1.35 &&
     fixture.awayAvgAgainst >= 1.35;
+  const homeFatigue = (fixture.homeRestDays ?? 7) <= 3;
+  const awayFatigue = (fixture.awayRestDays ?? 7) <= 3;
+  const htftRaw = computeMarkovHtFtMatrix(lh, la, {
+    homeFatigue,
+    awayFatigue,
+    highVarianceTempo: leakyPair,
+  });
+  const htftMatrix: HtFtCell[] = htftRaw.matrix.map((c) => ({
+    code: c.code,
+    probability: c.probability,
+    fairOdd: c.fairOdd,
+    labelEn: HTFT_DESCRIPTIONS[c.code].en,
+    labelHr: HTFT_DESCRIPTIONS[c.code].hr,
+  }));
+  const sortedHtFt = [...htftMatrix].sort((a, b) => b.probability - a.probability);
+  const topHtFt = sortedHtFt[0]!;
+  const top3HtFt = sortedHtFt.slice(0, 3);
+  const cell1X = htftMatrix.find((c) => c.code === "1/X");
+  const cell2X = htftMatrix.find((c) => c.code === "2/X");
+  const equalizerProb = htftRaw.equalizerProb;
+  const reversalProb = htftRaw.reversalProb;
+  const top2Prob = htftRaw.top2Prob;
+  const top3Coverage = htftRaw.top3Prob;
   const relevantEq = topHtFt.code.startsWith("2") ? cell2X : cell1X;
   const eqWarnEn =
     pDraw >= 0.23 || pBttsYes >= 0.53 || leakyPair
@@ -572,28 +556,37 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     risk: "high",
     outcomesCount: 9,
     prosEn: [
-      `Two-half Poisson (45%/55% + 2H trailing chase) rates ${topHtFt.code} highest at ${Math.round(topHtFt.probability * 100)}% (fair odd ≈ ${topHtFt.fairOdd.toFixed(2)}). Top 3: ${top3HtFt.map((c) => `${c.code} ${Math.round(c.probability * 100)}%`).join(" · ")}.`,
-      `Evaluates both halves separately: 1H λ=${(lh * FIRST_HALF_SHARE + la * FIRST_HALF_SHARE).toFixed(2)}, 2H λ=${(lh * SECOND_HALF_SHARE + la * SECOND_HALF_SHARE).toFixed(2)}.`,
+      `6-segment Markov HT/FT ranks ${topHtFt.code} #1 (${Math.round(topHtFt.probability * 100)}%, fair ≈ ${topHtFt.fairOdd.toFixed(2)}). Top-3 coverage: ${Math.round(top3Coverage * 100)}% (${top3HtFt.map((c) => `${c.code} ${Math.round(c.probability * 100)}%`).join(" · ")}).`,
+      `Non-homogeneous tempo (1H λ=${(lh * FIRST_HALF_SHARE + la * FIRST_HALF_SHARE).toFixed(2)}, 2H λ=${(lh * SECOND_HALF_SHARE + la * SECOND_HALF_SHARE).toFixed(2)})${homeFatigue || awayFatigue ? " + short-rest 2H fatigue shift" : ""}.`,
       "Use the EV Checker below to compare your bookmaker odd before considering any high-variance HT/FT pick.",
     ],
     prosHr: [
-      `Dvodijelni Poisson (45%/55% + 2H pritisak gubitnika) daje ${topHtFt.code} najvišu šansu: ${Math.round(topHtFt.probability * 100)}% (fer ≈ ${topHtFt.fairOdd.toFixed(2)}). Top 3: ${top3HtFt.map((c) => `${c.code} ${Math.round(c.probability * 100)}%`).join(" · ")}.`,
-      `Zasebno procjenjuje oba poluvremena: 1H λ=${(lh * FIRST_HALF_SHARE + la * FIRST_HALF_SHARE).toFixed(2)}, 2H λ=${(lh * SECOND_HALF_SHARE + la * SECOND_HALF_SHARE).toFixed(2)}.`,
+      `6-segmentni Markov HT/FT rangira ${topHtFt.code} kao #1 (${Math.round(topHtFt.probability * 100)}%, fer ≈ ${topHtFt.fairOdd.toFixed(2)}). Top-3 pokrivenost: ${Math.round(top3Coverage * 100)}% (${top3HtFt.map((c) => `${c.code} ${Math.round(c.probability * 100)}%`).join(" · ")}).`,
+      `Nehomogeni tempo (1H λ=${(lh * FIRST_HALF_SHARE + la * FIRST_HALF_SHARE).toFixed(2)}, 2H λ=${(lh * SECOND_HALF_SHARE + la * SECOND_HALF_SHARE).toFixed(2)})${homeFatigue || awayFatigue ? " + pomak zbog kratkog odmora u 2H" : ""}.`,
       "Koristi EV kalkulator ispod za provjeru isplativosti kvote prije bilo kakvog rizičnog HT/FT odabira.",
     ],
     consEn: [
       ...eqWarnEn,
-      "9 possible combinations produce much longer losing streaks than BTTS or Over/Under 2.5.",
+      `Even top models hit ~28–35% on exact Top-1 HT/FT (9 outcomes); full reversals (1/2 + 2/1) sit at ${Math.round(reversalProb * 100)}% after Bayesian shrinkage.`,
       "A single early goal, missed penalty, or red card ruins the HT leg even when your team still wins FT.",
       "Check fatigue, rotation, and derby tension in Step 2 Analyst Context before trusting HT/FT.",
     ],
     consHr: [
       ...eqWarnHr,
-      "9 mogućih kombinacija donosi puno duže gubitničke nizove nego BTTS ili Over/Under 2.5.",
+      `Čak i najjači modeli realno pogađaju ~28–35% na Top-1 HT/FT (9 kombinacija); potpuni preokreti (1/2 + 2/1) su ${Math.round(reversalProb * 100)}% nakon Bayesove korekcije.`,
       "Jedan rani gol, promašeni penal ili crveni karton ruše poluvrijeme čak i ako momčad na kraju pobijedi.",
       "Obavezno provjeri umor, rotaciju i tenzije derbija u Koraku 2 prije odluke za HT/FT.",
     ],
   };
+
+  const unified = buildUnifiedScoreMatrix({
+    lambdaHome: lh,
+    lambdaAway: la,
+    overdispersionSigma: leakyPair ? 0.22 : 0.16,
+    stoppageMinutes2H: leakyPair ? 5.6 : 5.0,
+    homeFatigue,
+    awayFatigue,
+  });
 
   return {
     fixtureId: fixture.id,
@@ -617,6 +610,13 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     topHtFt,
     top3HtFt,
     equalizerProb,
+    top2Prob,
+    top3Coverage,
+    reversalProb,
+    over35Prob: unified.over35,
+    top4ClusterProb: unified.top4ClusterProb,
+    stoppageMinutes2H: unified.stoppageMinutes2H,
+    noArbitrageOk: unified.noArbitrageOk,
   };
 }
 

@@ -190,7 +190,8 @@ export function CouncilTab({
         const hasNewFields =
           typeof saved.consensus.allModelsScore === "string" &&
           typeof saved.consensus.bttsYes === "boolean" &&
-          typeof saved.consensus.over25Yes === "boolean";
+          typeof saved.consensus.over25Yes === "boolean" &&
+          typeof saved.consensus.noArbitrageOk === "boolean";
         const consensus = hasNewFields
           ? saved.consensus
           : computeCouncilConsensus(
@@ -471,8 +472,8 @@ export function CouncilTab({
           <ShieldCheck size={16} className="mt-0.5 shrink-0 text-primary" />
           <p className="leading-relaxed">
             {t(
-              "Honesty note: verifiable 1X2 models average ~45–55%, and raw Exact Score hits are naturally low (~7–10%, similar to ScoreGPT's public 11/154 7-day record). Graded misses cannot be deleted.",
-              "Iskrena napomena: provjerljivi 1X2 sustavi pogađaju oko 45–55%, a sirovi pogodak točnog rezultata je prirodno nizak (~7–10%, slično javnom zapisu od 11/154 u 7 dana). Ocijenjeni promašaji se ne mogu brisati.",
+              "Honesty note: verifiable syndicate ensembles hit ~45–60% on 1X2 and ~68–75% on Double Chance; raw Exact Score sits around ~7–10%. Graded misses cannot be deleted.",
+              "Iskrena napomena: provjerljivi ansambl sustavi realno pogađaju 45–60% na 1X2 i 68–75% na Duplu šansu; sirovi točan rezultat je ~7–10%. Ocijenjeni promašaji se ne mogu brisati.",
             )}
           </p>
         </div>
@@ -802,6 +803,26 @@ export function CouncilTab({
                       </div>
                     </div>
                   </div>
+
+                  {activeItem.consensus.unifiedTop4ClusterProb !== undefined && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-1.5 text-[11px]">
+                      <span className="font-medium text-emerald-400">
+                        {activeItem.consensus.noArbitrageOk !== false
+                          ? t("✓ Unified Coherence Guardrail · Σ1X2=100%", "✓ Provjera konzistentnosti · Σ1X2=100%")
+                          : t("Coherence Check", "Provjera konzistentnosti")}
+                      </span>
+                      <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                        {t("Top-4 Score Cluster:", "Top-4 klaster rez.:")}{" "}
+                        <strong className="text-foreground">
+                          {pct(activeItem.consensus.unifiedTop4ClusterProb)}
+                        </strong>{" "}
+                        · O3.5 (heavy-tail):{" "}
+                        <strong className="text-foreground">
+                          {pct(activeItem.consensus.unifiedOver35Prob ?? 0)}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
 
                   <p className="mt-3 text-xs leading-relaxed text-foreground/90">
                     {hr ? activeItem.consensus.summaryHr : activeItem.consensus.summaryEn}
@@ -1137,8 +1158,8 @@ export function CouncilTab({
               </h3>
               <p className="text-xs text-muted-foreground">
                 {t(
-                  "Every graded HIT and MISS stays permanently visible (no delete button). Brier score measures calibration (lower is better; random ≈ 0.667).",
-                  "Svaki ocijenjeni POGODAK i PROMAŠAJ ostaje trajno vidljiv (bez gumba za brisanje). Brier rezultat mjeri kalibraciju (niže je bolje; nasumično ≈ 0.667).",
+                  "Every graded HIT and MISS stays permanently visible (no delete button). Brier and Ranked Probability Score (RPS, lower is better; random RPS ≈ 0.222) measure strict calibration.",
+                  "Svaki ocijenjeni POGODAK i PROMAŠAJ ostaje trajno vidljiv (bez brisanja). Brier i Ranked Probability Score (RPS, niže je bolje; nasumični RPS ≈ 0.222) mjere pravu kalibraciju.",
                 )}
               </p>
             </div>
@@ -1165,10 +1186,12 @@ export function CouncilTab({
                 <tr>
                   <th className="px-3.5 py-2.5">{t("Agent", "Agent")}</th>
                   <th className="px-3 py-2.5 text-right">{t("Graded", "Ocijenjeno")}</th>
-                  <th className="px-3 py-2.5 text-right">{t("1X2 Hit Rate", "Pogoci 1X2")}</th>
+                  <th className="px-3 py-2.5 text-right">{t("1X2 Hit %", "Pogoci 1X2")}</th>
+                  <th className="px-3 py-2.5 text-right">{t("DC %", "Dupla šansa")}</th>
                   <th className="px-3 py-2.5 text-right">{t("Exact Score", "Točan rez.")}</th>
-                  <th className="px-3 py-2.5 text-right">{t("BTTS Hit Rate", "Pogoci BTTS")}</th>
-                  <th className="px-3.5 py-2.5 text-right">Brier</th>
+                  <th className="px-3 py-2.5 text-right">{t("BTTS %", "BTTS")}</th>
+                  <th className="px-3 py-2.5 text-right">Brier</th>
+                  <th className="px-3.5 py-2.5 text-right">RPS</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
@@ -1182,14 +1205,20 @@ export function CouncilTab({
                     <td className="px-3 py-2.5 text-right tabular-nums text-primary">
                       {row.evaluated ? `${row.hitRate}% (${row.hits1X2})` : "—"}
                     </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-emerald-400">
+                      {row.evaluated ? `${row.dcRate}%` : "—"}
+                    </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
                       {row.evaluated ? `${row.exactHits} (${row.exactRate}%)` : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
                       {row.evaluated ? `${row.bttsRate}% (${row.bttsHits})` : "—"}
                     </td>
-                    <td className="px-3.5 py-2.5 text-right tabular-nums">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {row.evaluated ? row.avgBrier.toFixed(3) : "—"}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right tabular-nums">
+                      {row.evaluated ? row.avgRps.toFixed(3) : "—"}
                     </td>
                   </tr>
                 ))}

@@ -5,6 +5,7 @@ import {
   removeMargin,
   type Odds,
 } from "./calculationEngine";
+import { buildUnifiedScoreMatrix } from "./unifiedEngine";
 import type { Fixture } from "./appData";
 
 export type GoalPulseMarketId = "over15" | "over25" | "btts" | "htOver05";
@@ -160,6 +161,11 @@ export type GoalPulseEvaluation = {
   lambdaAway: number;
   lambdaTotal: number;
   hasRealOdds: boolean;
+  /** Unified 11×11 matrix Over 3.5 heavy-tail & Top-4 score cluster context (fixed Poisson weights stay untouched). */
+  over35TailProb: number;
+  top4ClusterProb: number;
+  heavyTailAlert: boolean;
+  noArbitrageOk: boolean;
   markets: GoalPulseMarketResult[];
   bestMarket: GoalPulseMarketResult;
   contextOnly: {
@@ -614,6 +620,31 @@ export function evaluateGoalPulse(
 
   const bestMarket = [...markets].sort((a, b) => b.probability - a.probability)[0]!;
 
+  const ctxPartsEn: string[] = [];
+  const ctxPartsHr: string[] = [];
+  if (fixture.homeRestDays !== undefined || fixture.awayRestDays !== undefined) {
+    ctxPartsEn.push(`Rest: ${fixture.homeRestDays ?? "?"}d vs ${fixture.awayRestDays ?? "?"}d`);
+    ctxPartsHr.push(`Odmor: ${fixture.homeRestDays ?? "?"}d vs ${fixture.awayRestDays ?? "?"}d`);
+  }
+  if ((fixture.homeInjuries ?? 0) > 0 || (fixture.awayInjuries ?? 0) > 0) {
+    ctxPartsEn.push(`Injuries/out: ${fixture.homeInjuries ?? 0} vs ${fixture.awayInjuries ?? 0}`);
+    ctxPartsHr.push(`Ozljede: ${fixture.homeInjuries ?? 0} vs ${fixture.awayInjuries ?? 0}`);
+  }
+  const extraCtxEn = ctxPartsEn.length ? ` (${ctxPartsEn.join(" · ")})` : "";
+  const extraCtxHr = ctxPartsHr.length ? ` (${ctxPartsHr.join(" · ")})` : "";
+
+  const unified = buildUnifiedScoreMatrix({
+    lambdaHome: lh,
+    lambdaAway: la,
+    overdispersionSigma:
+      fixture.homeAvgAgainst !== undefined &&
+      fixture.awayAvgAgainst !== undefined &&
+      fixture.homeAvgAgainst >= 1.35 &&
+      fixture.awayAvgAgainst >= 1.35
+        ? 0.24
+        : 0.16,
+  });
+
   return {
     fixtureId: fixture.id,
     home: fixture.home,
@@ -624,6 +655,10 @@ export function evaluateGoalPulse(
     lambdaAway: round2(la),
     lambdaTotal: round2(lh + la),
     hasRealOdds: Boolean(odds && !fixture.estimated),
+    over35TailProb: unified.over35,
+    top4ClusterProb: unified.top4ClusterProb,
+    heavyTailAlert: unified.over35 >= 0.36 || unified.heavyTailIndex >= 0.02,
+    noArbitrageOk: unified.noArbitrageOk,
     markets,
     bestMarket,
     contextOnly: {
@@ -632,10 +667,8 @@ export function evaluateGoalPulse(
       ...(fixture.homeRecord ? { homeRecord: fixture.homeRecord } : {}),
       ...(fixture.awayRecord ? { awayRecord: fixture.awayRecord } : {}),
       ...(fixture.h2h ? { h2h: fixture.h2h } : {}),
-      noteEn:
-        "Lineups, injuries, weather, and referee are shown as match context ONLY — they intentionally do not alter the fixed Poisson probabilities.",
-      noteHr:
-        "Postave, ozljede, vrijeme i sudac prikazuju se ISKLJUČIVO kao kontekst — namjerno ne mijenjaju fiksne Poisson vjerojatnosti.",
+      noteEn: `Lineups, injuries, rest turnaround, and referee are shown as match context ONLY${extraCtxEn} — they intentionally do not alter the fixed Poisson probabilities.`,
+      noteHr: `Postave, ozljede, dani odmora i sudac prikazuju se ISKLJUČIVO kao kontekst${extraCtxHr} — namjerno ne mijenjaju fiksne Poisson vjerojatnosti.`,
     },
   };
 }

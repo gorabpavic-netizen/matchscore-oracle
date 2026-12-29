@@ -12,6 +12,7 @@ import {
   parseScorePair,
   type HtFtCode,
 } from "./marketDesk";
+import { buildUnifiedScoreMatrix } from "./unifiedEngine";
 
 export type HtFtDecision = "1/1" | "2/2" | "X/1" | "X/2" | "SKIP";
 export type HtFtCategory = "early-goal" | "cagey-1h" | "skip";
@@ -118,9 +119,16 @@ export type HalfTimeIqEvaluation = {
   topMatrixCode: HtFtCode;
   topMatrixProb: number;
   top3Matrix: Array<{ code: HtFtCode; probability: number }>;
+  top3Coverage: number;
   equalizerCode: "1/X" | "2/X";
   equalizerProb: number;
   equalizerRisk: "low" | "elevated" | "high";
+  reversalProb: number;
+  stoppageMinutes2H?: number | undefined;
+  redCardShockProb?: number | undefined;
+  over35TailProb?: number | undefined;
+  fatigueAlertEn?: string | undefined;
+  fatigueAlertHr?: string | undefined;
   /** 0–100 divergence / conviction rating used to rank Daily Top Picks */
   edgeScore: number;
   riskFlagged: boolean;
@@ -268,19 +276,40 @@ export function evaluateHalfTimeIq(
   const lambda1H = round2(gp.lambdaTotal * 0.45);
   const lambda2H = round2(gp.lambdaTotal * 0.55);
 
-  // 9-combo matrix for exact fair probability & fair odd of the recommended HT/FT call
-  const matrix = computeHtFtMatrix(gp.lambdaHome, gp.lambdaAway);
-  const byCode = new Map(matrix.map((c) => [c.code, c]));
-  const sortedMatrix = [...matrix].sort((a, b) => b.probability - a.probability);
-  const topMatrixCell = sortedMatrix[0]!;
-  const top3Matrix = sortedMatrix.slice(0, 3).map((c) => ({ code: c.code, probability: c.probability }));
-  const equalizerCode: "1/X" | "2/X" = consensus.outcome === "2" ? "2/X" : "1/X";
-  const equalizerProb = round4(byCode.get(equalizerCode)?.probability ?? 0);
+  // 9-combo Markov matrix (6 time segments + 2H game-state chase + Bayesian shrinkage)
   const leakyDefenses = Boolean(
     fixture.homeAvgAgainst !== undefined &&
       fixture.awayAvgAgainst !== undefined &&
       fixture.homeAvgAgainst >= 1.35 &&
       fixture.awayAvgAgainst >= 1.35,
+  );
+  const homeFatigue = fixture.homeRestDays !== undefined && fixture.homeRestDays <= 3;
+  const awayFatigue = fixture.awayRestDays !== undefined && fixture.awayRestDays <= 3;
+  const matrix = computeHtFtMatrix(gp.lambdaHome, gp.lambdaAway, {
+    homeFatigue,
+    awayFatigue,
+    highVarianceTempo: leakyDefenses || bttsProb >= 0.56,
+  });
+  const byCode = new Map(matrix.map((c) => [c.code, c]));
+  const sortedMatrix = [...matrix].sort((a, b) => b.probability - a.probability);
+  const topMatrixCell = sortedMatrix[0]!;
+  const top3Matrix = sortedMatrix.slice(0, 3).map((c) => ({ code: c.code, probability: c.probability }));
+  const top3Coverage = round4(top3Matrix.reduce((s, c) => s + c.probability, 0));
+  const equalizerCode: "1/X" | "2/X" = consensus.outcome === "2" ? "2/X" : "1/X";
+  const equalizerProb = round4(byCode.get(equalizerCode)?.probability ?? 0);
+  const stoppageEst = opts?.highTensionRisk ? 5.9 : leakyDefenses ? 5.5 : 4.9;
+  const cardRisk = opts?.highTensionRisk ? 0.72 : leakyDefenses ? 0.36 : 0.25;
+  const unifiedMicro = buildUnifiedScoreMatrix({
+    lambdaHome: gp.lambdaHome,
+    lambdaAway: gp.lambdaAway,
+    overdispersionSigma: leakyDefenses ? 0.22 : 0.16,
+    stoppageMinutes2H: stoppageEst,
+    cardPenaltyRisk: cardRisk,
+    homeFatigue,
+    awayFatigue,
+  });
+  const reversalProb = round4(
+    (byCode.get("1/2")?.probability ?? 0) + (byCode.get("2/1")?.probability ?? 0),
   );
   const equalizerRisk: "low" | "elevated" | "high" =
     consensus.outcome !== "X" &&
@@ -293,6 +322,18 @@ export function evaluateHalfTimeIq(
           (consensus.drawProb >= 0.21 || bttsProb >= 0.54)
         ? "elevated"
         : "low";
+  const fatigueAlertEn =
+    homeFatigue || awayFatigue
+      ? `Short rest (${fixture.homeRestDays ?? "?"}d / ${fixture.awayRestDays ?? "?"}d) impacts 65–90' endurance.`
+      : (fixture.homeInjuries ?? 0) >= 2 || (fixture.awayInjuries ?? 0) >= 2
+        ? `Lineup absences (${fixture.homeInjuries ?? 0}H / ${fixture.awayInjuries ?? 0}A out) reduce stability.`
+        : undefined;
+  const fatigueAlertHr =
+    homeFatigue || awayFatigue
+      ? `Kratak odmor (${fixture.homeRestDays ?? "?"}d / ${fixture.awayRestDays ?? "?"}d) utječe na završnicu 65–90'.`
+      : (fixture.homeInjuries ?? 0) >= 2 || (fixture.awayInjuries ?? 0) >= 2
+        ? `Izostanci (${fixture.homeInjuries ?? 0}D / ${fixture.awayInjuries ?? 0}G) smanjuju stabilnost.`
+        : undefined;
 
   // Step 3: Decide 1/1 | 2/2 | X/1 | X/2 | SKIP
   const riskFlagged = Boolean(opts?.highTensionRisk);
@@ -334,13 +375,13 @@ export function evaluateHalfTimeIq(
     if (earlyGoal) {
       decision = isHome ? "1/1" : "2/2";
       category = "early-goal";
-      rationaleEn = `Strong ${consensus.agreementCount}/${consensus.totalAgents} consensus backs ${teamName} (${consensus.confidenceScore}%), and GoalPulse prices 1H Over 0.5 at ${pct1H}% (≥ ${threshPct}% threshold) → early-breakthrough profile (${decision}).`;
-      rationaleHr = `Snažno slaganje ${consensus.agreementCount}/${consensus.totalAgents} modela podržava ${teamName} (${consensus.confidenceScore}%), a GoalPulse daje ${pct1H}% za gol u 1. pol. (≥ ${threshPct}%) → profil ranog vodstva (${decision}).`;
+      rationaleEn = `Strong ${consensus.agreementCount}/${consensus.totalAgents} consensus backs ${teamName} (${consensus.confidenceScore}%), and GoalPulse prices 1H Over 0.5 at ${pct1H}% (≥ ${threshPct}% threshold) → early-breakthrough profile (${decision}) with ~${unifiedMicro.stoppageMinutes2H.toFixed(1)}' 2H stoppage.`;
+      rationaleHr = `Snažno slaganje ${consensus.agreementCount}/${consensus.totalAgents} modela podržava ${teamName} (${consensus.confidenceScore}%), a GoalPulse daje ${pct1H}% za gol u 1. pol. (≥ ${threshPct}%) → profil ranog vodstva (${decision}) uz ~${unifiedMicro.stoppageMinutes2H.toFixed(1)}' nadoknade 2H.`;
     } else {
       decision = isHome ? "X/1" : "X/2";
       category = "cagey-1h";
-      rationaleEn = `Clear ${consensus.agreementCount}/${consensus.totalAgents} favorite (${teamName}, ${consensus.confidenceScore}%), but GoalPulse prices 1H Over 0.5 at just ${pct1H}% (< ${threshPct}% threshold) → tight first half, win after the break (${decision}).`;
-      rationaleHr = `Jasan favorit ${consensus.agreementCount}/${consensus.totalAgents} modela (${teamName}, ${consensus.confidenceScore}%), ali GoalPulse daje samo ${pct1H}% za gol u 1. pol. (< ${threshPct}%) → zatvoreno do odmora, lomljenje u nastavku (${decision}).`;
+      rationaleEn = `Clear ${consensus.agreementCount}/${consensus.totalAgents} favorite (${teamName}, ${consensus.confidenceScore}%), but GoalPulse prices 1H Over 0.5 at just ${pct1H}% (< ${threshPct}% threshold) → compact 1H low-block, 55'–70' bench sprint & ~${unifiedMicro.stoppageMinutes2H.toFixed(1)}' stoppage edge (${decision}).`;
+      rationaleHr = `Jasan favorit ${consensus.agreementCount}/${consensus.totalAgents} modela (${teamName}, ${consensus.confidenceScore}%), ali GoalPulse daje samo ${pct1H}% za gol u 1. pol. (< ${threshPct}%) → čvrst blok u 1H, zamjene 55'–70' i ~${unifiedMicro.stoppageMinutes2H.toFixed(1)}' nadoknade (${decision}).`;
     }
   }
 
@@ -391,9 +432,16 @@ export function evaluateHalfTimeIq(
     topMatrixCode: topMatrixCell.code,
     topMatrixProb: topMatrixCell.probability,
     top3Matrix,
+    top3Coverage,
     equalizerCode,
     equalizerProb,
     equalizerRisk,
+    reversalProb,
+    stoppageMinutes2H: unifiedMicro.stoppageMinutes2H,
+    redCardShockProb: unifiedMicro.redCardShockProb,
+    over35TailProb: unifiedMicro.over35,
+    ...(fatigueAlertEn ? { fatigueAlertEn } : {}),
+    ...(fatigueAlertHr ? { fatigueAlertHr } : {}),
     edgeScore,
     riskFlagged,
     rationaleEn,
