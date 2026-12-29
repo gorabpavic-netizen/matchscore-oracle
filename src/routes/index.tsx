@@ -16,9 +16,11 @@ import {
   Clock3,
   Copy,
   Download,
+  FileText,
   Globe2,
   Goal,
   History,
+  Layers,
   Layers3,
   Loader2,
   Minus,
@@ -180,7 +182,7 @@ function ScoreOracle() {
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [valueProbability, setValueProbability] = useState("");
   const [valueOdds, setValueOdds] = useState("");
-  const tab = ["matches", "council", "goalpulse", "ai", "history", "settings"].includes(search.tab ?? "")
+  const tab = ["matches", "council", "goalpulse", "marketdesk", "halftimeiq", "ai", "history", "settings"].includes(search.tab ?? "")
     ? search.tab!
     : "calculator";
   const historyTab = tab !== "calculator";
@@ -565,6 +567,8 @@ function ScoreOracle() {
               { id: "matches", en: "Matches", hr: "Utakmice", icon: <Globe2 size={16} /> },
               { id: "council", en: "AI Council", hr: "AI vijeće", icon: <Users size={16} /> },
               { id: "goalpulse", en: "GoalPulse", hr: "GoalPulse", icon: <Target size={16} /> },
+              { id: "marketdesk", en: "MarketDesk", hr: "MarketDesk", icon: <FileText size={16} /> },
+              { id: "halftimeiq", en: "HalfTimeIQ", hr: "HalfTimeIQ", icon: <Layers size={16} /> },
               { id: "ai", en: "AI analyst", hr: "AI analitičar", icon: <Bot size={16} /> },
               { id: "history", en: "History", hr: "Povijest", icon: <History size={16} /> },
               { id: "settings", en: "Settings", hr: "Postavke", icon: <Layers3 size={16} /> },

@@ -1958,12 +1958,16 @@ footer {
 }
 /* Upgrade: four-tab workspace, private history and data management. */
 .header-inner {
-  max-width: 1240px;
-  gap: 22px;
+  max-width: 1380px;
+  gap: 14px;
 }
 .header-nav {
-  gap: 22px;
+  gap: 13px;
   margin-left: 0;
+}
+.header-nav button {
+  font-size: 12px;
+  gap: 5px;
 }
 .header-tools .offline-pill {
   display: none;
@@ -2522,22 +2526,32 @@ footer {
     position: fixed;
     top: auto;
     bottom: 0;
+    left: 0;
+    right: 0;
     height: 65px;
     z-index: 30;
     background: var(--background);
     gap: 0;
     border-top: 1px solid var(--border);
     border-bottom: 0;
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    display: flex;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .header-nav::-webkit-scrollbar {
+    display: none;
   }
   .header-nav button {
+    flex: 0 0 auto;
+    min-width: 66px;
     display: flex;
     flex-direction: column;
     justify-content: center;
     gap: 3px;
-    font-size: 8px;
-    padding: 8px 1px;
+    font-size: 9px;
+    padding: 8px 6px;
     white-space: nowrap;
     overflow: hidden;
   }
