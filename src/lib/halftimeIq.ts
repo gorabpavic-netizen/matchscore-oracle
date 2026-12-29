@@ -102,8 +102,9 @@ export type HalfTimeIqEvaluation = {
   councilMode: CouncilConsensus["mode"];
   councilDrawProb: number;
   councilPredictedScore: string;
-  /** Step 2: GoalPulse transparent fixed-weight 1st Half Over 0.5 */
+  /** Step 2: GoalPulse transparent fixed-weight 1st Half Over 0.5 & BTTS */
   htOver05Prob: number;
+  bttsProb: number;
   lambdaHome: number;
   lambdaAway: number;
   lambda1H: number;
@@ -116,6 +117,10 @@ export type HalfTimeIqEvaluation = {
   decisionFairOdd: number;
   topMatrixCode: HtFtCode;
   topMatrixProb: number;
+  top3Matrix: Array<{ code: HtFtCode; probability: number }>;
+  equalizerCode: "1/X" | "2/X";
+  equalizerProb: number;
+  equalizerRisk: "low" | "elevated" | "high";
   /** 0–100 divergence / conviction rating used to rank Daily Top Picks */
   edgeScore: number;
   riskFlagged: boolean;
@@ -254,17 +259,40 @@ export function evaluateHalfTimeIq(
   const consensus =
     opts?.liveCouncil?.consensus ?? computeCouncilConsensus(verdicts, fixture.home, fixture.away);
 
-  // Step 2: GoalPulse transparent fixed-weight 1H Over 0.5
+  // Step 2: GoalPulse transparent fixed-weight 1H Over 0.5 & BTTS
   const gp = evaluateGoalPulse(fixture);
   const htMarket = gp.markets.find((m) => m.id === "htOver05");
+  const bttsMarket = gp.markets.find((m) => m.id === "btts");
   const htOver05Prob = htMarket?.probability ?? 0.65;
+  const bttsProb = bttsMarket?.probability ?? 0.5;
   const lambda1H = round2(gp.lambdaTotal * 0.45);
   const lambda2H = round2(gp.lambdaTotal * 0.55);
 
   // 9-combo matrix for exact fair probability & fair odd of the recommended HT/FT call
   const matrix = computeHtFtMatrix(gp.lambdaHome, gp.lambdaAway);
   const byCode = new Map(matrix.map((c) => [c.code, c]));
-  const topMatrixCell = [...matrix].sort((a, b) => b.probability - a.probability)[0]!;
+  const sortedMatrix = [...matrix].sort((a, b) => b.probability - a.probability);
+  const topMatrixCell = sortedMatrix[0]!;
+  const top3Matrix = sortedMatrix.slice(0, 3).map((c) => ({ code: c.code, probability: c.probability }));
+  const equalizerCode: "1/X" | "2/X" = consensus.outcome === "2" ? "2/X" : "1/X";
+  const equalizerProb = round4(byCode.get(equalizerCode)?.probability ?? 0);
+  const leakyDefenses = Boolean(
+    fixture.homeAvgAgainst !== undefined &&
+      fixture.awayAvgAgainst !== undefined &&
+      fixture.homeAvgAgainst >= 1.35 &&
+      fixture.awayAvgAgainst >= 1.35,
+  );
+  const equalizerRisk: "low" | "elevated" | "high" =
+    consensus.outcome !== "X" &&
+    consensus.confidenceScore < 58 &&
+    consensus.drawProb >= 0.23 &&
+    (leakyDefenses || bttsProb >= 0.53 || equalizerProb >= 0.085)
+      ? "high"
+      : consensus.outcome !== "X" &&
+          consensus.confidenceScore < 66 &&
+          (consensus.drawProb >= 0.21 || bttsProb >= 0.54)
+        ? "elevated"
+        : "low";
 
   // Step 3: Decide 1/1 | 2/2 | X/1 | X/2 | SKIP
   const riskFlagged = Boolean(opts?.highTensionRisk);
@@ -293,6 +321,9 @@ export function evaluateHalfTimeIq(
   } else if (isWeakEdge) {
     skipReasonEn = `Consensus win probability is only ${consensus.confidenceScore}% (under 46% floor). Wait for stronger mismatch.`;
     skipReasonHr = `Vjerojatnost pobjede konsenzusa je samo ${consensus.confidenceScore}% (ispod 46%). Čekati jasnijeg favorita.`;
+  } else if (equalizerRisk === "high") {
+    skipReasonEn = `High ${equalizerCode} equalizer risk (${Math.round(equalizerProb * 100)}% matrix · ${Math.round(consensus.drawProb * 100)}% draw · BTTS ${Math.round(bttsProb * 100)}%). Fragile favorite can surrender a half-time lead.`;
+    skipReasonHr = `Visok rizik izjednačenja na ${equalizerCode} (${Math.round(equalizerProb * 100)}% matrica · ${Math.round(consensus.drawProb * 100)}% remi · BTTS ${Math.round(bttsProb * 100)}%). Klimav favorit lako ispušta vodstvo s poluvremena.`;
   } else {
     const isHome = consensus.outcome === "1";
     const earlyGoal = htOver05Prob >= config.earlyGoalThreshold;
@@ -347,6 +378,7 @@ export function evaluateHalfTimeIq(
     councilDrawProb: consensus.drawProb,
     councilPredictedScore: consensus.predictedScore,
     htOver05Prob,
+    bttsProb,
     lambdaHome: gp.lambdaHome,
     lambdaAway: gp.lambdaAway,
     lambda1H,
@@ -358,6 +390,10 @@ export function evaluateHalfTimeIq(
     decisionFairOdd,
     topMatrixCode: topMatrixCell.code,
     topMatrixProb: topMatrixCell.probability,
+    top3Matrix,
+    equalizerCode,
+    equalizerProb,
+    equalizerRisk,
     edgeScore,
     riskFlagged,
     rationaleEn,

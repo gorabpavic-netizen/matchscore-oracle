@@ -745,3 +745,138 @@ export function valueBet(probability: number, odds: number): number {
   return probability * odds - 1;
 }
 
+export type FixtureStatContext = {
+  odds?: Odds | null | undefined;
+  league?: string | undefined;
+  estimated?: boolean | undefined;
+  estimatedMarkets?: (keyof Odds)[] | undefined;
+  h2h?: string | undefined;
+  homeAvgFor?: number | undefined;
+  homeAvgAgainst?: number | undefined;
+  awayAvgFor?: number | undefined;
+  awayAvgAgainst?: number | undefined;
+  homeRecentGames?: number | undefined;
+  awayRecentGames?: number | undefined;
+  homeForm?: string | undefined;
+  awayForm?: string | undefined;
+  homeRecord?: string | undefined;
+  awayRecord?: string | undefined;
+};
+
+/**
+ * Builds ModelOptions from a Fixture's real season/recent goal averages and H2H
+ * while avoiding circular imports with appData.ts.
+ */
+export function fixtureModelOptions(f: FixtureStatContext): ModelOptions {
+  const stats: AdvancedStats = {};
+  if (f.h2h) {
+    try {
+      if (parseH2H(f.h2h)) stats.h2h = f.h2h;
+    } catch {
+      // Ignore malformed H2H strings cleanly
+    }
+  }
+  const clampGoal = (n: number) => Math.round(Math.min(4.5, Math.max(0.15, n)) * 100) / 100;
+  if (typeof f.homeAvgFor === "number" && Number.isFinite(f.homeAvgFor)) {
+    stats.homeXg = clampGoal(f.homeAvgFor);
+  }
+  if (typeof f.homeAvgAgainst === "number" && Number.isFinite(f.homeAvgAgainst)) {
+    stats.homeXga = clampGoal(f.homeAvgAgainst);
+  }
+  if (typeof f.awayAvgFor === "number" && Number.isFinite(f.awayAvgFor)) {
+    stats.awayXg = clampGoal(f.awayAvgFor);
+  }
+  if (typeof f.awayAvgAgainst === "number" && Number.isFinite(f.awayAvgAgainst)) {
+    stats.awayXga = clampGoal(f.awayAvgAgainst);
+  }
+
+  return {
+    estimated: Boolean(f.estimated),
+    ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
+    ...(f.league ? { league: f.league } : {}),
+    ...(Object.keys(stats).length ? { stats } : {}),
+  };
+}
+
+function parsePpgRatio(record?: string, form?: string): number | null {
+  if (record) {
+    const m = /(\d+)-(\d+)-(\d+)/.exec(record);
+    if (m) {
+      const w = Number(m[1]);
+      const d = Number(m[2]);
+      const l = Number(m[3]);
+      const played = w + d + l;
+      if (played > 0) return (w * 3 + d) / (played * 3);
+    }
+  }
+  if (form) {
+    const clean = form.toUpperCase().replace(/[^WDL]/g, "").slice(0, 5);
+    if (clean.length > 0) {
+      let pts = 0;
+      for (const ch of clean) pts += ch === "W" ? 3 : ch === "D" ? 1 : 0;
+      return pts / (clean.length * 3);
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns real bookmaker odds when available, or derives coherent Poisson-based statistical
+ * odds from verified team goal averages / records / form when live odds are unavailable.
+ */
+export function effectiveFixtureOdds(f: FixtureStatContext): {
+  odds: Odds;
+  estimated: boolean;
+  estimatedMarkets: (keyof Odds)[];
+} | null {
+  if (
+    f.odds &&
+    Number.isFinite(f.odds.home) &&
+    f.odds.home > 1.01 &&
+    Number.isFinite(f.odds.draw) &&
+    f.odds.draw > 1.01 &&
+    Number.isFinite(f.odds.away) &&
+    f.odds.away > 1.01
+  ) {
+    return {
+      odds: f.odds,
+      estimated: Boolean(f.estimated),
+      estimatedMarkets: f.estimatedMarkets ?? [],
+    };
+  }
+
+  const hasGoalAvgs =
+    f.homeAvgFor !== undefined ||
+    f.homeAvgAgainst !== undefined ||
+    f.awayAvgFor !== undefined ||
+    f.awayAvgAgainst !== undefined;
+  const hStrength = parsePpgRatio(f.homeRecord, f.homeForm);
+  const aStrength = parsePpgRatio(f.awayRecord, f.awayForm);
+
+  if (!hasGoalAvgs && hStrength === null && aStrength === null) return null;
+
+  const avg = (TYPICAL_HOME + TYPICAL_AWAY) / 2;
+  const homeShift = hStrength !== null ? (hStrength - 0.5) * 0.45 : 0;
+  const awayShift = aStrength !== null ? (aStrength - 0.5) * 0.45 : 0;
+
+  const homeFor = Math.max(0.4, f.homeAvgFor ?? avg + homeShift);
+  const homeAgainst = Math.max(0.4, f.homeAvgAgainst ?? avg - homeShift * 0.7);
+  const awayFor = Math.max(0.4, f.awayAvgFor ?? avg + awayShift);
+  const awayAgainst = Math.max(0.4, f.awayAvgAgainst ?? avg - awayShift * 0.7);
+
+  const estimatedOdds = oddsFromAverages({
+    homeFor,
+    homeAgainst,
+    awayFor,
+    awayAgainst,
+    homePlayed: f.homeRecentGames ?? (hasGoalAvgs ? 8 : 5),
+    awayPlayed: f.awayRecentGames ?? (hasGoalAvgs ? 8 : 5),
+    overall: true,
+  });
+
+  return {
+    odds: estimatedOdds,
+    estimated: true,
+    estimatedMarkets: ["bttsYes", "bttsNo", "over25", "under25"],
+  };
+}

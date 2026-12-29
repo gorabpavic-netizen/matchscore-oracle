@@ -1,5 +1,7 @@
 import {
   calculatePrediction,
+  effectiveFixtureOdds,
+  fixtureModelOptions,
   poisson,
   removeMargin,
   type Odds,
@@ -74,6 +76,8 @@ export type MarketDeskEvaluation = {
   markets: DeskMarketAnalysis[];
   htftMatrix: HtFtCell[];
   topHtFt: HtFtCell;
+  top3HtFt: HtFtCell[];
+  equalizerProb: number;
 };
 
 export type DeskRecord = {
@@ -185,17 +189,24 @@ export function computeHtFtMatrix(lambdaHome: number, lambdaAway: number): HtFtC
   const maxH = 4;
   const halfDist = (lh: number, la: number) => {
     const res: Array<{ h: number; a: number; p: number }> = [];
+    let sum = 0;
     for (let h = 0; h <= maxH; h++) {
       const ph = poisson(h, lh);
       for (let a = 0; a <= maxH; a++) {
-        res.push({ h, a, p: ph * poisson(a, la) });
+        const p = ph * poisson(a, la);
+        sum += p;
+        res.push({ h, a, p });
       }
     }
-    return res;
+    const div = sum > 0 ? sum : 1;
+    return res.map((x) => ({ h: x.h, a: x.a, p: x.p / div }));
   };
 
   const d1 = halfDist(lh1, la1);
-  const d2 = halfDist(lh2, la2);
+  // 2nd-half game-state adjustment: trailing teams press harder after the break
+  const d2Even = halfDist(lh2, la2);
+  const d2HomeLeads = halfDist(lh2 * 0.94, la2 * 1.12);
+  const d2AwayLeads = halfDist(lh2 * 1.16, la2 * 0.93);
   const buckets: Record<HtFtCode, number> = {
     "1/1": 0,
     "1/X": 0,
@@ -210,6 +221,7 @@ export function computeHtFtMatrix(lambdaHome: number, lambdaAway: number): HtFtC
 
   for (const s1 of d1) {
     const ht = outcomeChar(s1.h, s1.a);
+    const d2 = ht === "1" ? d2HomeLeads : ht === "2" ? d2AwayLeads : d2Even;
     for (const s2 of d2) {
       const ft = outcomeChar(s1.h + s2.h, s1.a + s2.a);
       const code = `${ht}/${ft}` as HtFtCode;
@@ -242,6 +254,7 @@ export function computeEvPct(probability: number, bookOdd: number): number | nul
  */
 export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
   const odds = fixture.odds;
+  const resolved = effectiveFixtureOdds(fixture);
   let lh = 1.42;
   let la = 1.12;
   let pHome = 0.43;
@@ -250,12 +263,11 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
   let pBttsYes = 0.52;
   let pOver25 = 0.49;
 
-  if (odds) {
-    const calc = calculatePrediction(odds, {
-      estimated: Boolean(fixture.estimated),
-      ...(fixture.estimatedMarkets?.length ? { estimatedMarkets: fixture.estimatedMarkets } : {}),
-      ...(fixture.league ? { league: fixture.league } : {}),
-      ...(fixture.h2h && parseH2hSummary(fixture.h2h) ? { stats: { h2h: fixture.h2h } } : {}),
+  if (resolved) {
+    const calc = calculatePrediction(resolved.odds, {
+      ...fixtureModelOptions(fixture),
+      estimated: resolved.estimated,
+      estimatedMarkets: resolved.estimatedMarkets,
     });
     lh = clamp(calc.expectedHome, 0.3, 3.8);
     la = clamp(calc.expectedAway, 0.3, 3.8);
@@ -521,7 +533,31 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
 
   // 5) HT/FT (All 9 combinations, High risk — separate two-half argument!)
   const htftMatrix = computeHtFtMatrix(lh, la);
-  const topHtFt = [...htftMatrix].sort((a, b) => b.probability - a.probability)[0]!;
+  const sortedHtFt = [...htftMatrix].sort((a, b) => b.probability - a.probability);
+  const topHtFt = sortedHtFt[0]!;
+  const top3HtFt = sortedHtFt.slice(0, 3);
+  const cell1X = htftMatrix.find((c) => c.code === "1/X");
+  const cell2X = htftMatrix.find((c) => c.code === "2/X");
+  const equalizerProb = round4((cell1X?.probability ?? 0) + (cell2X?.probability ?? 0));
+  const leakyPair =
+    fixture.homeAvgAgainst !== undefined &&
+    fixture.awayAvgAgainst !== undefined &&
+    fixture.homeAvgAgainst >= 1.35 &&
+    fixture.awayAvgAgainst >= 1.35;
+  const relevantEq = topHtFt.code.startsWith("2") ? cell2X : cell1X;
+  const eqWarnEn =
+    pDraw >= 0.23 || pBttsYes >= 0.53 || leakyPair
+      ? [
+          `Equalizer risk (${relevantEq?.code ?? "1/X"} at ${Math.round((relevantEq?.probability ?? 0) * 100)}% · total 1/X+2/X ${Math.round(equalizerProb * 100)}%): ${leakyPair ? "leaky defenses" : "elevated draw/BTTS rate"} often convert HT leads into FT draws.`,
+        ]
+      : [];
+  const eqWarnHr =
+    pDraw >= 0.23 || pBttsYes >= 0.53 || leakyPair
+      ? [
+          `Rizik izjednačenja (${relevantEq?.code ?? "1/X"} ima ${Math.round((relevantEq?.probability ?? 0) * 100)}% · ukupno 1/X+2/X ${Math.round(equalizerProb * 100)}%): ${leakyPair ? "propusne obrane" : "visok remi/BTTS"} često pretvaraju vodstvo na poluvremenu u remi.`,
+        ]
+      : [];
+
   const htftMarket: DeskMarketAnalysis = {
     id: "htft",
     titleEn: "Half-Time / Full-Time (HT/FT)",
@@ -536,21 +572,23 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     risk: "high",
     outcomesCount: 9,
     prosEn: [
-      `Two-half Poisson (45%/55% split) rates ${topHtFt.code} highest at ${Math.round(topHtFt.probability * 100)}% (fair odd ≈ ${topHtFt.fairOdd.toFixed(2)}).`,
+      `Two-half Poisson (45%/55% + 2H trailing chase) rates ${topHtFt.code} highest at ${Math.round(topHtFt.probability * 100)}% (fair odd ≈ ${topHtFt.fairOdd.toFixed(2)}). Top 3: ${top3HtFt.map((c) => `${c.code} ${Math.round(c.probability * 100)}%`).join(" · ")}.`,
       `Evaluates both halves separately: 1H λ=${(lh * FIRST_HALF_SHARE + la * FIRST_HALF_SHARE).toFixed(2)}, 2H λ=${(lh * SECOND_HALF_SHARE + la * SECOND_HALF_SHARE).toFixed(2)}.`,
       "Use the EV Checker below to compare your bookmaker odd before considering any high-variance HT/FT pick.",
     ],
     prosHr: [
-      `Dvodijelni Poisson (45%/55%) daje ${topHtFt.code} najvišu šansu: ${Math.round(topHtFt.probability * 100)}% (fer kvota ≈ ${topHtFt.fairOdd.toFixed(2)}).`,
+      `Dvodijelni Poisson (45%/55% + 2H pritisak gubitnika) daje ${topHtFt.code} najvišu šansu: ${Math.round(topHtFt.probability * 100)}% (fer ≈ ${topHtFt.fairOdd.toFixed(2)}). Top 3: ${top3HtFt.map((c) => `${c.code} ${Math.round(c.probability * 100)}%`).join(" · ")}.`,
       `Zasebno procjenjuje oba poluvremena: 1H λ=${(lh * FIRST_HALF_SHARE + la * FIRST_HALF_SHARE).toFixed(2)}, 2H λ=${(lh * SECOND_HALF_SHARE + la * SECOND_HALF_SHARE).toFixed(2)}.`,
       "Koristi EV kalkulator ispod za provjeru isplativosti kvote prije bilo kakvog rizičnog HT/FT odabira.",
     ],
     consEn: [
+      ...eqWarnEn,
       "9 possible combinations produce much longer losing streaks than BTTS or Over/Under 2.5.",
       "A single early goal, missed penalty, or red card ruins the HT leg even when your team still wins FT.",
       "Check fatigue, rotation, and derby tension in Step 2 Analyst Context before trusting HT/FT.",
     ],
     consHr: [
+      ...eqWarnHr,
       "9 mogućih kombinacija donosi puno duže gubitničke nizove nego BTTS ili Over/Under 2.5.",
       "Jedan rani gol, promašeni penal ili crveni karton ruše poluvrijeme čak i ako momčad na kraju pobijedi.",
       "Obavezno provjeri umor, rotaciju i tenzije derbija u Koraku 2 prije odluke za HT/FT.",
@@ -577,6 +615,8 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     markets: [bttsMarket, ouMarket, dcMarket, ftMarket, htftMarket],
     htftMatrix,
     topHtFt,
+    top3HtFt,
+    equalizerProb,
   };
 }
 

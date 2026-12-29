@@ -1,5 +1,10 @@
 import type { Fixture } from "./appData";
-import { calculatePrediction, type BookOdds, type Odds } from "./calculationEngine";
+import {
+  calculatePrediction,
+  fixtureModelOptions,
+  type BookOdds,
+  type Odds,
+} from "./calculationEngine";
 import { shinProbabilities } from "./marketSharpness";
 
 export type SimMarketKey =
@@ -301,18 +306,46 @@ function samplePoisson(expNegLambda: number, rng: () => number): number {
   return k - 1;
 }
 
+function parseH2hGoalMeta(raw?: string): { avgGoals: number; bttsRate: number; count: number } | null {
+  if (!raw) return null;
+  const tokens = raw.split(",");
+  const pairs: Array<[number, number]> = [];
+  for (const tok of tokens) {
+    const m = /^\s*(\d{1,2})\s*[-–:]\s*(\d{1,2})\s*$/.exec(tok);
+    if (!m) continue;
+    pairs.push([Number(m[1]), Number(m[2])]);
+  }
+  if (!pairs.length) return null;
+  const avgGoals = pairs.reduce((s, [h, a]) => s + h + a, 0) / pairs.length;
+  const bttsRate = pairs.filter(([h, a]) => h >= 1 && a >= 1).length / pairs.length;
+  return { avgGoals, bttsRate, count: pairs.length };
+}
+
 export function deriveExpectedGoals(fixture: Fixture): {
   lambdaHome: number;
   lambdaAway: number;
   estimated: boolean;
+  overdispersionSigma: number;
+  leakyDefense: boolean;
+  h2hBttsPct: number | null;
 } {
+  const h2hMeta = parseH2hGoalMeta(fixture.h2h);
+  const leakyDefense = Boolean(
+    fixture.homeAvgAgainst !== undefined &&
+      fixture.awayAvgAgainst !== undefined &&
+      fixture.homeAvgAgainst >= 1.35 &&
+      fixture.awayAvgAgainst >= 1.35,
+  );
+  const h2hOpen = Boolean(h2hMeta && h2hMeta.count >= 3 && h2hMeta.bttsRate >= 0.6 && h2hMeta.avgGoals >= 2.5);
+  const overdispersionSigma = Math.min(
+    0.28,
+    0.15 + (leakyDefense ? 0.07 : 0) + (h2hOpen ? 0.05 : 0),
+  );
+  const h2hBttsPct = h2hMeta ? Math.round(h2hMeta.bttsRate * 100) : null;
+
   if (fixture.odds && fixture.odds.home > 1.01 && fixture.odds.draw > 1.01 && fixture.odds.away > 1.01) {
     try {
-      const pred = calculatePrediction(fixture.odds, {
-        estimated: Boolean(fixture.estimated),
-        ...(fixture.estimatedMarkets?.length ? { estimatedMarkets: fixture.estimatedMarkets } : {}),
-        ...(fixture.league ? { league: fixture.league } : {}),
-      });
+      const pred = calculatePrediction(fixture.odds, fixtureModelOptions(fixture));
       if (
         Number.isFinite(pred.expectedHome) &&
         Number.isFinite(pred.expectedAway) &&
@@ -323,6 +356,9 @@ export function deriveExpectedGoals(fixture: Fixture): {
           lambdaHome: Math.min(4.5, Math.max(0.2, pred.expectedHome)),
           lambdaAway: Math.min(4.5, Math.max(0.2, pred.expectedAway)),
           estimated: Boolean(fixture.estimated),
+          overdispersionSigma,
+          leakyDefense,
+          h2hBttsPct,
         };
       }
     } catch {
@@ -337,6 +373,9 @@ export function deriveExpectedGoals(fixture: Fixture): {
     lambdaHome: Math.min(4.2, Math.max(0.25, (hFor + aAg) / 2)),
     lambdaAway: Math.min(4.2, Math.max(0.25, (aFor + hAg) / 2)),
     estimated: true,
+    overdispersionSigma,
+    leakyDefense,
+    h2hBttsPct,
   };
 }
 
@@ -369,12 +408,12 @@ export function runMonteCarloMatch(
 ): MonteCarloSummary {
   const started = typeof performance !== "undefined" ? performance.now() : Date.now();
   const safeIter = Math.max(1_000, Math.min(200_000, Math.floor(iterations)));
-  const { lambdaHome, lambdaAway } = deriveExpectedGoals(fixture);
+  const { lambdaHome, lambdaAway, overdispersionSigma } = deriveExpectedGoals(fixture);
   const rng = mulberry32(seedOverride ?? hashSeed(`${fixture.id}:${fixture.home}:${fixture.away}`));
 
-  // Precompute exp(-lambda_band) for all 6 x 15-minute windows (exact Poisson equivalent of 90-min simulation)
-  const expH = INTERVAL_WEIGHTS.map((w) => Math.exp(-(lambdaHome * w)));
-  const expA = INTERVAL_WEIGHTS.map((w) => Math.exp(-(lambdaAway * w)));
+  const baseLH = INTERVAL_WEIGHTS.map((w) => lambdaHome * w);
+  const baseLA = INTERVAL_WEIGHTS.map((w) => lambdaAway * w);
+  const halfVar = 0.5 * overdispersionSigma * overdispersionSigma;
 
   let homeWins = 0;
   let draws = 0;
@@ -399,10 +438,17 @@ export function runMonteCarloMatch(
     let h = 0;
     let a = 0;
     let ht = 0;
+    // Match-tempo Gamma-Poisson overdispersion multiplier (E[tempo] ≈ 1.0)
+    const z = (rng() + rng() - 1) * 2.44948974;
+    const tempo = Math.min(2.15, Math.max(0.42, Math.exp(overdispersionSigma * z - halfVar)));
+    let chaseH = 1;
+    let chaseA = 1;
 
     for (let b = 0; b < 6; b++) {
-      const gh = samplePoisson(expH[b]!, rng);
-      const ga = samplePoisson(expA[b]!, rng);
+      const mh = tempo * (b >= 3 ? chaseH : 1);
+      const ma = tempo * (b >= 3 ? chaseA : 1);
+      const gh = samplePoisson(Math.exp(-(baseLH[b]! * mh)), rng);
+      const ga = samplePoisson(Math.exp(-(baseLA[b]! * ma)), rng);
       if (gh > 0) {
         h += gh;
         bandHome[b]! += 1;
@@ -416,6 +462,13 @@ export function runMonteCarloMatch(
       }
       if (b === 2) {
         ht = h + a;
+        if (h < a) {
+          chaseH = 1.15;
+          chaseA = 0.94;
+        } else if (h > a) {
+          chaseH = 0.95;
+          chaseA = 1.12;
+        }
       }
     }
 
@@ -1162,6 +1215,11 @@ export type MatchGoalsVerdict = {
   btts: GoalsSideCall;
   ou25: GoalsSideCall;
   bestPick: GoalsSideCall;
+  over35Prob: number;
+  leakyDefense: boolean;
+  h2hBttsPct: number | null;
+  chaosAlertEn?: string | undefined;
+  chaosAlertHr?: string | undefined;
 };
 
 export type GoalsBoardFilter = "all" | "bttsYes" | "bttsNo" | "over25" | "under25" | "value";
@@ -1180,6 +1238,16 @@ export function summarizeGoalsVerdict(
   const mNo = byKey.get("bttsNo")!;
   const mOver = byKey.get("over25")!;
   const mUnder = byKey.get("under25")!;
+  const mOver35 = byKey.get("over35");
+  const over35Prob = mOver35?.probability ?? 0;
+  const h2hMeta = parseH2hGoalMeta(fixture.h2h);
+  const leakyDefense = Boolean(
+    fixture.homeAvgAgainst !== undefined &&
+      fixture.awayAvgAgainst !== undefined &&
+      fixture.homeAvgAgainst >= 1.35 &&
+      fixture.awayAvgAgainst >= 1.35,
+  );
+  const h2hBttsPct = h2hMeta ? Math.round(h2hMeta.bttsRate * 100) : null;
 
   // 1. BTTS verdict
   const yesEdge = mYes.edgePct ?? -999;
@@ -1357,8 +1425,32 @@ export function summarizeGoalsVerdict(
     c.probability * 100;
 
   const bestPick = scoreCall(btts) >= scoreCall(ou25) ? btts : ou25;
+  const o35Pct = Math.round(over35Prob * 100);
+  let chaosAlertEn: string | undefined;
+  let chaosAlertHr: string | undefined;
+  if (leakyDefense) {
+    chaosAlertEn = `Open-goal alert: both defenses concede ≥1.35/g (${fixture.homeAvgAgainst?.toFixed(2)} & ${fixture.awayAvgAgainst?.toFixed(2)}) · Over 3.5 at ${o35Pct}%.`;
+    chaosAlertHr = `Upozorenje na otvorene obrane: obje primaju ≥1,35 gola (${fixture.homeAvgAgainst?.toFixed(2)} i ${fixture.awayAvgAgainst?.toFixed(2)}) · Više 3,5 na ${o35Pct}%.`;
+  } else if (
+    (h2hBttsPct !== null && h2hBttsPct >= 60 && (h2hMeta?.avgGoals ?? 0) >= 2.5) ||
+    over35Prob >= 0.3
+  ) {
+    chaosAlertEn = `High-variance goal profile: Over 3.5 at ${o35Pct}%${h2hBttsPct !== null ? ` · H2H BTTS ${h2hBttsPct}%` : ""}.`;
+    chaosAlertHr = `Profil visokih golova: Više 3,5 na ${o35Pct}%${h2hBttsPct !== null ? ` · H2H BTTS ${h2hBttsPct}%` : ""}.`;
+  }
 
-  return { fixture, summary, btts, ou25, bestPick };
+  return {
+    fixture,
+    summary,
+    btts,
+    ou25,
+    bestPick,
+    over35Prob,
+    leakyDefense,
+    h2hBttsPct,
+    ...(chaosAlertEn ? { chaosAlertEn } : {}),
+    ...(chaosAlertHr ? { chaosAlertHr } : {}),
+  };
 }
 
 export function buildGoalsDailyBoard(

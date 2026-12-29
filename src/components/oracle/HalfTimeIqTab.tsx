@@ -793,14 +793,30 @@ export function HalfTimeIqTab({
                                   </div>
                                 </div>
                                 <div className="rounded-lg border border-border/80 bg-background/50 px-3 py-2">
-                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                    3. {t("9-Combo Matrix Top", "Najčešći HT/FT")}
+                                  <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    <span>3. {t("9-Combo Top 3", "Top 3 HT/FT")}</span>
+                                    {ev.equalizerRisk !== "low" && (
+                                      <span
+                                        className={`rounded px-1.5 py-0.2 text-[9px] font-bold tabular-nums ${
+                                          ev.equalizerRisk === "high"
+                                            ? "bg-rose-500/15 text-rose-300"
+                                            : "bg-amber-500/15 text-amber-300"
+                                        }`}
+                                      >
+                                        {ev.equalizerCode} {pct(ev.equalizerProb)}
+                                      </span>
+                                    )}
                                   </div>
-                                  <div className="mt-1 flex items-center justify-between gap-2 font-semibold tabular-nums">
-                                    <span>{ev.topMatrixCode}</span>
-                                    <span className="text-muted-foreground text-[11px]">
-                                      {pct(ev.topMatrixProb)}
-                                    </span>
+                                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
+                                    {ev.top3Matrix.map((cell, idx) => (
+                                      <span
+                                        key={cell.code}
+                                        className={idx === 0 ? "text-foreground" : "text-muted-foreground"}
+                                      >
+                                        {cell.code} {pct(cell.probability)}
+                                        {idx < ev.top3Matrix.length - 1 ? " ·" : ""}
+                                      </span>
+                                    ))}
                                   </div>
                                 </div>
                               </div>

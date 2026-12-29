@@ -40,18 +40,34 @@ const SCOREBOARD_TTL_MS = 5 * 60 * 1000;
 const SUMMARY_TTL_MS = 10 * 60 * 1000;
 const MAX_SUMMARY_ENRICH = 48;
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function blendAvg(existing: number | undefined, recent: number | undefined, existingGames = 0): number | undefined {
+  if (recent === undefined) return existing;
+  if (existing === undefined || existingGames < 6) return recent;
+  return round2(existing * 0.6 + recent * 0.4);
+}
+
 function applySummaryContext(target: Fixture, ctx: EspnSummaryContext): void {
   if (ctx.homeForm) target.homeForm = ctx.homeForm;
   if (ctx.awayForm) target.awayForm = ctx.awayForm;
   if (ctx.homeRecord) target.homeRecord = ctx.homeRecord;
   if (ctx.awayRecord) target.awayRecord = ctx.awayRecord;
   if (ctx.h2h) target.h2h = ctx.h2h;
-  if (ctx.homeAvgFor !== undefined) target.homeAvgFor = ctx.homeAvgFor;
-  if (ctx.homeAvgAgainst !== undefined) target.homeAvgAgainst = ctx.homeAvgAgainst;
-  if (ctx.awayAvgFor !== undefined) target.awayAvgFor = ctx.awayAvgFor;
-  if (ctx.awayAvgAgainst !== undefined) target.awayAvgAgainst = ctx.awayAvgAgainst;
-  if (ctx.homeRecentGames !== undefined) target.homeRecentGames = ctx.homeRecentGames;
-  if (ctx.awayRecentGames !== undefined) target.awayRecentGames = ctx.awayRecentGames;
+  const hAvgFor = blendAvg(target.homeAvgFor, ctx.homeAvgFor, target.homeRecentGames);
+  const hAvgAg = blendAvg(target.homeAvgAgainst, ctx.homeAvgAgainst, target.homeRecentGames);
+  const aAvgFor = blendAvg(target.awayAvgFor, ctx.awayAvgFor, target.awayRecentGames);
+  const aAvgAg = blendAvg(target.awayAvgAgainst, ctx.awayAvgAgainst, target.awayRecentGames);
+  if (hAvgFor !== undefined) target.homeAvgFor = hAvgFor;
+  if (hAvgAg !== undefined) target.homeAvgAgainst = hAvgAg;
+  if (aAvgFor !== undefined) target.awayAvgFor = aAvgFor;
+  if (aAvgAg !== undefined) target.awayAvgAgainst = aAvgAg;
+  if (ctx.homeRecentGames !== undefined) {
+    target.homeRecentGames = Math.max(target.homeRecentGames ?? 0, ctx.homeRecentGames);
+  }
+  if (ctx.awayRecentGames !== undefined) {
+    target.awayRecentGames = Math.max(target.awayRecentGames ?? 0, ctx.awayRecentGames);
+  }
 }
 
 function estimateFromRecentForm(ctx: EspnSummaryContext) {

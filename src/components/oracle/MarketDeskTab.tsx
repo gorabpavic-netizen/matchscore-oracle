@@ -690,12 +690,31 @@ export function MarketDeskTab({
                         </div>
 
                         {m.id === "htft" && (
-                          <button
-                            onClick={() => setView("htft")}
-                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary hover:underline"
-                          >
-                            {t("Inspect all 9 HT/FT combinations & EV Checker →", "Otvori svih 9 HT/FT kombinacija i EV kalkulator →")}
-                          </button>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                              {activeEval.top3HtFt.map((cell, idx) => (
+                                <span
+                                  key={cell.code}
+                                  className={`rounded border px-2 py-0.5 font-mono ${
+                                    idx === 0
+                                      ? "border-primary/45 bg-primary/12 text-primary font-semibold"
+                                      : "border-border bg-background/60 text-muted-foreground"
+                                  }`}
+                                >
+                                  {cell.code} {pct(cell.probability)}
+                                </span>
+                              ))}
+                              <span className="rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-amber-300">
+                                1/X+2/X {pct(activeEval.equalizerProb)}
+                              </span>
+                            </div>
+                            <button
+                              onClick={() => setView("htft")}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary hover:underline"
+                            >
+                              {t("Inspect all 9 HT/FT combinations & EV Checker →", "Otvori svih 9 HT/FT kombinacija i EV kalkulator →")}
+                            </button>
+                          </div>
                         )}
                       </article>
                     ))}
@@ -723,8 +742,8 @@ export function MarketDeskTab({
                   </h3>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {t(
-                      `Two-half Poisson split: 1st Half λ=${activeEval.lambda1H.toFixed(2)} (45%) · 2nd Half λ=${activeEval.lambda2H.toFixed(2)} (55%). Type your bookmaker odd to check Expected Value (EV%).`,
-                      `Dvodijelni Poisson: 1. pol. λ=${activeEval.lambda1H.toFixed(2)} (45%) · 2. pol. λ=${activeEval.lambda2H.toFixed(2)} (55%). Upiši kvotu kladionice za izračun očekivane vrijednosti (EV%).`,
+                      `Two-half Poisson (2H trailing-chase adjusted): 1st Half λ=${activeEval.lambda1H.toFixed(2)} (45%) · 2nd Half λ=${activeEval.lambda2H.toFixed(2)} (55%) · Equalizer 1/X+2/X ${pct(activeEval.equalizerProb)}.`,
+                      `Dvodijelni Poisson (2H pritisak gubitnika): 1. pol. λ=${activeEval.lambda1H.toFixed(2)} (45%) · 2. pol. λ=${activeEval.lambda2H.toFixed(2)} (55%) · Izjednačenje 1/X+2/X ${pct(activeEval.equalizerProb)}.`,
                     )}
                   </p>
                 </div>

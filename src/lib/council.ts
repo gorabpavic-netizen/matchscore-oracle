@@ -1,6 +1,8 @@
 import {
   calculatePrediction,
   dixonColesFactor,
+  effectiveFixtureOdds,
+  fixtureModelOptions,
   poisson,
   removeMargin,
   type Odds,
@@ -332,8 +334,8 @@ function labelOutcome(outcome: Outcome1X2, home: string, away: string, hr: boole
  * and produces 5 genuinely distinct core packages (1X2, call, exact score, confidence, rationale).
  */
 export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
-  const odds = fixture.odds;
-  if (!odds) {
+  const resolved = effectiveFixtureOdds(fixture);
+  if (!resolved) {
     return COUNCIL_AGENTS.map((meta) => ({
       agentId: meta.id,
       modelLabel: `${meta.nameEn} · Base Rate`,
@@ -350,11 +352,12 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
     }));
   }
 
+  const odds = resolved.odds;
+  const opts = fixtureModelOptions(fixture);
   const base = calculatePrediction(odds, {
-    estimated: Boolean(fixture.estimated),
-    ...(fixture.estimatedMarkets?.length ? { estimatedMarkets: fixture.estimatedMarkets } : {}),
-    ...(fixture.league ? { league: fixture.league } : {}),
-    ...(fixture.h2h && parseH2HStats(fixture.h2h) ? { stats: { h2h: fixture.h2h } } : {}),
+    ...opts,
+    estimated: resolved.estimated,
+    estimatedMarkets: resolved.estimatedMarkets,
   });
 
   const margin = (1 / odds.home + 1 / odds.draw + 1 / odds.away - 1) * 100;
@@ -362,7 +365,7 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
   const homeFormScore = formPoints(fixture.homeForm);
   const awayFormScore = formPoints(fixture.awayForm);
 
-  // 1) Market Architect — Pure Shin de-vig vs bookmaker implied probabilities
+  // 1) Market Architect — Pure Shin de-vig vs bookmaker implied probabilities (or stat estimate if no book odds)
   const shin = removeMargin([odds.home, odds.draw, odds.away]);
   const [mH, mD, mA] = normalizeTriplet(shin[0] ?? 0.4, shin[1] ?? 0.28, shin[2] ?? 0.32);
   const mOut = pickOutcome(mH, mD, mA);
@@ -371,7 +374,7 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
     : `${base.predictedScore.home}–${base.predictedScore.away}`;
   const marketVerdict: AgentVerdict = {
     agentId: "market",
-    modelLabel: "Shin De-Vig Model",
+    modelLabel: resolved.estimated ? "Team-Stats Prior" : "Shin De-Vig Model",
     source: "statistical",
     outcome: mOut,
     homeProb: mH,
@@ -379,9 +382,15 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
     awayProb: mA,
     predictedScore: mScore,
     confidence: Math.round(Math.max(mH, mD, mA) * 100),
-    reasoningEn: `After removing the ${margin.toFixed(1)}% bookmaker margin with Shin's method, sharp market pricing favors ${labelOutcome(mOut, fixture.home, fixture.away, false)} (${Math.round(Math.max(mH, mD, mA) * 100)}%).`,
-    reasoningHr: `Nakon uklanjanja marže od ${margin.toFixed(1)}% Shin metodom, čisto tržište favorizira ${labelOutcome(mOut, fixture.home, fixture.away, true)} (${Math.round(Math.max(mH, mD, mA) * 100)}%).`,
-    keyFactors: [`Margin ${margin.toFixed(1)}%`, `1X2 ${odds.home}/${odds.draw}/${odds.away}`],
+    reasoningEn: resolved.estimated
+      ? `No live bookmaker odds yet; team goal averages & form price ${labelOutcome(mOut, fixture.home, fixture.away, false)} (${Math.round(Math.max(mH, mD, mA) * 100)}%).`
+      : `After removing the ${margin.toFixed(1)}% bookmaker margin with Shin's method, sharp market pricing favors ${labelOutcome(mOut, fixture.home, fixture.away, false)} (${Math.round(Math.max(mH, mD, mA) * 100)}%).`,
+    reasoningHr: resolved.estimated
+      ? `Kvote još nisu objavljene; prosjeci golova i forma daju prednost za ${labelOutcome(mOut, fixture.home, fixture.away, true)} (${Math.round(Math.max(mH, mD, mA) * 100)}%).`
+      : `Nakon uklanjanja marže od ${margin.toFixed(1)}% Shin metodom, čisto tržište favorizira ${labelOutcome(mOut, fixture.home, fixture.away, true)} (${Math.round(Math.max(mH, mD, mA) * 100)}%).`,
+    keyFactors: resolved.estimated
+      ? ["Stat-derived prior", `Est. ${odds.home}/${odds.draw}/${odds.away}`]
+      : [`Margin ${margin.toFixed(1)}%`, `1X2 ${odds.home}/${odds.draw}/${odds.away}`],
   };
 
   // 2) Tactical Form Analyst — Dixon–Coles shifted gently by verified last-5 form

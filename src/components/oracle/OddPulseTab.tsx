@@ -639,7 +639,7 @@ export function OddPulseTab({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {goalsBoard.map(({ fixture, summary, btts, ou25 }) => {
+                    {goalsBoard.map(({ fixture, summary, btts, ou25, over35Prob, chaosAlertEn, chaosAlertHr }) => {
                       const renderGoalBox = (
                         kind: "btts" | "ou25",
                         call: typeof btts,
@@ -748,8 +748,8 @@ export function OddPulseTab({
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <div className="text-[10px] text-muted-foreground">
-                                {fixture.league} · xG {summary.expectedHome.toFixed(2)} – {summary.expectedAway.toFixed(2)} ({t("Total", "Ukupno")} {summary.expectedTotal.toFixed(2)})
+                              <div className="text-[10px] text-muted-foreground tabular-nums">
+                                {fixture.league} · xG {summary.expectedHome.toFixed(2)} – {summary.expectedAway.toFixed(2)} ({t("Total", "Ukupno")} {summary.expectedTotal.toFixed(2)}) · O3.5 {pct(over35Prob)}
                               </div>
                               <h3 className="text-sm font-bold text-foreground">
                                 {fixture.home} – {fixture.away}
@@ -767,6 +767,13 @@ export function OddPulseTab({
                               {t("Open 100k Sim", "Otvori 100k sim")}
                             </button>
                           </div>
+
+                          {(chaosAlertEn || chaosAlertHr) && (
+                            <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200/95">
+                              <Flame size={12} className="shrink-0 text-amber-400" />
+                              <span>{t(chaosAlertEn ?? "", chaosAlertHr ?? "")}</span>
+                            </div>
+                          )}
 
                           <div className="grid gap-2.5 md:grid-cols-2">
                             {renderGoalBox("btts", btts, "bttsYes")}
@@ -875,6 +882,7 @@ export function OddPulseTab({
                         </div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
                           {t("Total", "Ukupno")}: {activeSim.expectedTotal.toFixed(2)} {t("goals", "golova")}
+                          {activeGoalsVerdict ? ` · O3.5 ${pct(activeGoalsVerdict.over35Prob)}` : ""}
                         </div>
                       </div>
                       <div className="rounded-xl border border-border bg-card/70 p-3.5">

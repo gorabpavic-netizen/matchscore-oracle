@@ -1,5 +1,6 @@
 import {
   calculatePrediction,
+  fixtureModelOptions,
   poisson,
   removeMargin,
   type Odds,
@@ -415,11 +416,7 @@ export function evaluateGoalPulse(
   let lh = 1.42;
   let la = 1.12;
   if (odds) {
-    const calc = calculatePrediction(odds, {
-      estimated: Boolean(fixture.estimated),
-      ...(fixture.estimatedMarkets?.length ? { estimatedMarkets: fixture.estimatedMarkets } : {}),
-      ...(fixture.league ? { league: fixture.league } : {}),
-    });
+    const calc = calculatePrediction(odds, fixtureModelOptions(fixture));
     lh = clamp(calc.expectedHome, 0.3, 3.8);
     la = clamp(calc.expectedAway, 0.3, 3.8);
   } else if (

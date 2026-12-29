@@ -33,7 +33,7 @@ import {
   type Fixture,
   type Preferences,
 } from "@/lib/appData";
-import { calculatePrediction, parseH2H } from "@/lib/calculationEngine";
+import { calculatePrediction, fixtureModelOptions } from "@/lib/calculationEngine";
 import { buildSuggestedTicket, topTicketPicks } from "@/lib/ticketPicks";
 import { testFootballConnection, getMatchOdds } from "@/lib/football.functions";
 import { getEspnMatchOdds } from "@/lib/espn.functions";
@@ -56,14 +56,6 @@ import { HalfTimeIqTab } from "@/components/oracle/HalfTimeIqTab";
 import { OddPulseTab } from "@/components/oracle/OddPulseTab";
 import { useAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
-function safeH2h(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  try {
-    return parseH2H(raw) ? raw : undefined;
-  } catch {
-    return undefined;
-  }
-}
 function FormRow({ label, form, record }: { label: string; form: string; record?: string | undefined }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -188,16 +180,10 @@ export function WorkspaceTabs(p: Props) {
       new Map(
         fixtures.flatMap((f) => {
           if (!f.odds) return [];
-          const h2h = safeH2h(f.h2h);
           return [
             [
               f.id,
-              calculatePrediction(f.odds, {
-                estimated: Boolean(f.estimated),
-                ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
-                ...(f.league ? { league: f.league } : {}),
-                ...(h2h ? { stats: { h2h } } : {}),
-              }),
+              calculatePrediction(f.odds, fixtureModelOptions(f)),
             ] as const,
           ];
         }),
@@ -280,7 +266,7 @@ export function WorkspaceTabs(p: Props) {
           id: crypto.randomUUID(),
           time: new Date().toISOString(),
           odds: f.odds,
-          options: f.estimated ? { estimated: true } : {},
+          options: fixtureModelOptions(f),
           result,
           favorite: false,
           homeTeam: f.home,

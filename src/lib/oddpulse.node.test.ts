@@ -239,3 +239,45 @@ test("Goals daily board separates BTTS Yes/Over 2.5 from BTTS No/Under 2.5 clean
   assert.equal(onlyUnder.length, 1);
   assert.equal(onlyUnder[0]!.fixture.id, LOW_GOAL_FIXTURE.id);
 });
+
+test("Leaky defenses + high-BTTS H2H lift BTTS/Over3.5 tail mass and emit chaos alert", () => {
+  const tightMatch: Fixture = {
+    id: "tight-ref",
+    home: "Team A",
+    away: "Team B",
+    league: "Liga",
+    kickoff: "2026-12-30T20:00:00Z",
+    odds: { home: 2.85, draw: 3.3, away: 2.35 },
+    homeAvgFor: 0.9,
+    homeAvgAgainst: 0.9,
+    awayAvgFor: 1.0,
+    awayAvgAgainst: 0.9,
+    h2h: "0-0, 1-0, 1-0, 0-1",
+    estimated: false,
+  };
+  const leakyMatch: Fixture = {
+    ...tightMatch,
+    id: "casa-fam",
+    home: "Casa Pia",
+    away: "FC Famalicão",
+    homeAvgFor: 0.75,
+    homeAvgAgainst: 1.69,
+    awayAvgFor: 1.56,
+    awayAvgAgainst: 1.69,
+    h2h: "0-2, 1-1, 1-2, 1-1, 2-1",
+  };
+  const simTight = runMonteCarloMatch(tightMatch, 30_000);
+  const simLeaky = runMonteCarloMatch(leakyMatch, 30_000);
+  const vLeaky = summarizeGoalsVerdict(leakyMatch, simLeaky);
+
+  const bttsTight = simTight.markets.find((m) => m.key === "bttsYes")!.probability;
+  const bttsLeaky = simLeaky.markets.find((m) => m.key === "bttsYes")!.probability;
+  const o35Tight = simTight.markets.find((m) => m.key === "over35")!.probability;
+
+  assert.ok(bttsLeaky > bttsTight, `Expected leaky BTTS (${bttsLeaky}) > tight (${bttsTight})`);
+  assert.ok(vLeaky.over35Prob > o35Tight, `Expected leaky O3.5 (${vLeaky.over35Prob}) > tight (${o35Tight})`);
+  assert.equal(vLeaky.leakyDefense, true);
+  assert.equal(vLeaky.h2hBttsPct, 80);
+  assert.ok(vLeaky.chaosAlertEn && vLeaky.chaosAlertHr);
+});
+

@@ -188,3 +188,43 @@ test("teamMonogram strips generic club prefixes and ampersands cleanly", () => {
   assert.equal(teamMonogram("Real Madrid"), "RM");
   assert.equal(teamMonogram("Brighton & Hove Albion"), "BH");
 });
+
+test("Fragile favorite against leaky defenses flags high 2/X equalizer risk and skips 2/2 blind lock-in", () => {
+  const casaFama: Fixture = {
+    id: "espn-401885357",
+    home: "Casa Pia",
+    away: "FC Famalicão",
+    league: "Portuguese Primeira Liga",
+    kickoff: "2026-12-30T19:00:00Z",
+    homeAvgFor: 0.75,
+    homeAvgAgainst: 1.69,
+    awayAvgFor: 1.56,
+    awayAvgAgainst: 1.69,
+    h2h: "0-2, 1-1, 1-2, 1-1, 2-1",
+    odds: { home: 2.85, draw: 3.3, away: 2.35, over25: 2.15, under25: 1.65 },
+    estimated: false,
+  };
+  const evalCasa = evaluateHalfTimeIq(casaFama);
+  assert.equal(evalCasa.decision, "SKIP");
+  assert.equal(evalCasa.top3Matrix.length, 3);
+
+  const fragileAwayFav: Fixture = {
+    id: "f-fragile-away",
+    home: "Midtable Home",
+    away: "Fragile Away Fav",
+    league: "League",
+    kickoff: "2026-12-30T19:00:00Z",
+    homeAvgFor: 1.35,
+    homeAvgAgainst: 1.65,
+    awayAvgFor: 1.75,
+    awayAvgAgainst: 1.6,
+    odds: { home: 4.1, draw: 3.7, away: 1.88 },
+    estimated: false,
+  };
+  const evalFragile = evaluateHalfTimeIq(fragileAwayFav);
+  assert.equal(evalFragile.equalizerCode, "2/X");
+  assert.equal(evalFragile.equalizerRisk, "high");
+  assert.equal(evalFragile.decision, "SKIP");
+  assert.match(evalFragile.skipReasonEn, /2\/X equalizer risk/i);
+});
+

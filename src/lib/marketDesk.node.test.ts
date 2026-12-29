@@ -150,3 +150,23 @@ test("buildMarketDeskCsv exports valid header and escaped team/league fields", (
   assert.ok(lines[1]?.startsWith('"Premier, League",'));
   assert.ok(lines[1]?.includes('"FC ""North"" United"'));
 });
+
+test("evaluateMarketDesk populates top3HtFt, equalizerProb, and equalizer risk warnings for leaky high-draw matchups", () => {
+  const ev = evaluateMarketDesk({
+    ...sampleFixture,
+    home: "Casa Pia",
+    away: "FC Famalicão",
+    homeAvgFor: 0.75,
+    homeAvgAgainst: 1.69,
+    awayAvgFor: 1.56,
+    awayAvgAgainst: 1.69,
+    h2h: "0-2, 1-1, 1-2, 1-1, 2-1",
+    odds: { home: 2.85, draw: 3.3, away: 2.35, over25: 2.15, under25: 1.65 },
+  });
+  assert.equal(ev.top3HtFt.length, 3);
+  assert.ok(ev.equalizerProb > 0.1);
+  const htft = ev.markets.find((m) => m.id === "htft")!;
+  assert.ok(htft.consEn.some((c) => /Equalizer risk/i.test(c)));
+  assert.ok(htft.consHr.some((c) => /Rizik izjednačenja/i.test(c)));
+});
+

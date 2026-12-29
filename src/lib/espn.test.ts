@@ -9,7 +9,10 @@ const body = (state = "pre", prices: unknown = odds) => ({ events: [{ id: "123",
   competitors: [{ homeAway: "away", team: { id: "a", displayName: "Away" }, score: "1" }, { homeAway: "home", team: { id: "h", displayName: "Home" }, score: "2" }] }] }] });
 const standings = { children: [{ standings: { entries: ["h", "a"].map(id => ({ team: { id }, stats: [
   { name: "gamesPlayed", value: 10 }, { name: "pointsFor", value: 20 }, { name: "pointsAgainst", value: 10 }] })) } }] };
-afterEach(() => { vi.unstubAllGlobals(); clearEspnCache(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearEspnCache();
+});
 describe("ESPN fixtures and one local suggested score", () => {
   it("converts American odds including draw", () => {
     expect(americanOdds(-150)).toBe(1.67); expect(americanOdds("+310")).toBe(4.1);
@@ -54,4 +57,35 @@ describe("ESPN fixtures and one local suggested score", () => {
     const r = await findEspnMatches({ leagueId: 39, date: "2026-12-27", days: 1, timezone: "UTC" });
     expect(r.fixtures).toHaveLength(0); expect(r.failed).toBeGreaterThan(0);
   });
+  it("prefers coherent Bet365 preMatchFullTimeResult over contaminated live legs and merges DraftKings O/U 2.5 + standings averages", () => {
+    const bet365AndDk = [
+      {
+        provider: { name: "Bet 365" },
+        homeTeamOdds: { odds: { value: 101 } },
+        drawOdds: { value: 7.5 },
+        awayTeamOdds: { odds: { value: 1.083 } },
+        bettingOdds: {
+          teamOdds: {
+            preMatchFullTimeResultHome: { value: 2.85 },
+            preMatchFullTimeResultDraw: { value: 3.3 },
+            preMatchFullTimeResultAway: { value: 2.35 },
+          },
+        },
+      },
+      {
+        provider: { name: "DraftKings" },
+        moneyline: { home: { close: { odds: "+180" } }, draw: { close: { odds: "+225" } }, away: { close: { odds: "+135" } } },
+        total: { over: { close: { line: "o2.5", odds: "+115" } }, under: { close: { line: "u2.5", odds: "-155" } } },
+      },
+    ];
+    const f = readEspnFixtures(body("pre", bet365AndDk), 39, standings)[0]!;
+    expect(f.odds?.home).toBe(2.85);
+    expect(f.odds?.draw).toBe(3.3);
+    expect(f.odds?.away).toBe(2.35);
+    expect(f.odds?.over25).toBe(2.15);
+    expect(f.odds?.under25).toBe(1.65);
+    expect(f.homeAvgFor).toBe(2);
+    expect(f.awayAvgAgainst).toBe(1);
+  });
 });
+

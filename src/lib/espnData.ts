@@ -72,15 +72,21 @@ export type EspnOddsResult = {
 
 function readBet365Row(row: Record<string, unknown>): Odds | null {
   const teamOdds = object(object(row["bettingOdds"])["teamOdds"]);
-  const home =
-    fractionalOrDecimalOdds(object(object(row["homeTeamOdds"])["odds"])["value"]) ??
-    fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultHome"])["value"]);
-  const draw =
-    fractionalOrDecimalOdds(object(row["drawOdds"])["value"]) ??
-    fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultDraw"])["value"]);
-  const away =
-    fractionalOrDecimalOdds(object(object(row["awayTeamOdds"])["odds"])["value"]) ??
-    fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultAway"])["value"]);
+  const preHome = fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultHome"])["value"]);
+  const preDraw = fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultDraw"])["value"]);
+  const preAway = fractionalOrDecimalOdds(object(teamOdds["preMatchFullTimeResultAway"])["value"]);
+  // Always use the coherent pre-match snapshot when all 3 prices exist so live/in-play
+  // prices never mix with pre-match values near kickoff or after full time.
+  const usePre = Boolean(preHome && preDraw && preAway);
+  const home = usePre
+    ? preHome
+    : (fractionalOrDecimalOdds(object(object(row["homeTeamOdds"])["odds"])["value"]) ?? preHome);
+  const draw = usePre
+    ? preDraw
+    : (fractionalOrDecimalOdds(object(row["drawOdds"])["value"]) ?? preDraw);
+  const away = usePre
+    ? preAway
+    : (fractionalOrDecimalOdds(object(object(row["awayTeamOdds"])["odds"])["value"]) ?? preAway);
 
   if (!home || !draw || !away) return null;
 
@@ -90,6 +96,19 @@ function readBet365Row(row: Record<string, unknown>): Odds | null {
   const under = fractionalOrDecimalOdds(object(teamOdds["preMatchGoalLineUnder"])["value"]);
   attachTotal(odds, line, over, under);
   return odds;
+}
+
+function attachRowTotals(odds: Odds, row: Record<string, unknown>): void {
+  const totals = object(row["total"]);
+  const overObj = object(object(totals["over"])["close"]);
+  const underObj = object(object(totals["under"])["close"]);
+  const overLine = parseTotalLine(overObj["line"] ?? row["overUnder"]);
+  const underLine = parseTotalLine(underObj["line"] ?? row["overUnder"]);
+  const o = americanOdds(overObj["odds"] ?? row["overOdds"]);
+  const u = americanOdds(underObj["odds"] ?? row["underOdds"]);
+  if (overLine !== null && overLine === underLine) {
+    attachTotal(odds, overLine, o, u);
+  }
 }
 
 function readAmericanRow(row: Record<string, unknown>): Odds | null {
@@ -103,26 +122,40 @@ function readAmericanRow(row: Record<string, unknown>): Odds | null {
   if (!home || !away || !draw) return null;
 
   const odds: Odds = { home, draw, away };
-  const totals = object(row["total"]);
-  const overObj = object(object(totals["over"])["close"]);
-  const underObj = object(object(totals["under"])["close"]);
-  const overLine = parseTotalLine(overObj["line"] ?? row["overUnder"]);
-  const underLine = parseTotalLine(underObj["line"] ?? row["overUnder"]);
-  const o = americanOdds(overObj["odds"] ?? row["overOdds"]);
-  const u = americanOdds(underObj["odds"] ?? row["underOdds"]);
-  if (overLine !== null && overLine === underLine) {
-    attachTotal(odds, overLine, o, u);
-  }
+  attachRowTotals(odds, row);
   return odds;
 }
 
-/** Prefers Bet 365 when present (ESPN summary); otherwise reads American scoreboard odds. */
+function mergeMissingTotals(base: Odds, extra: Partial<Odds>): void {
+  if (base.over15 === undefined && extra.over15 !== undefined && extra.under15 !== undefined) {
+    base.over15 = extra.over15;
+    base.under15 = extra.under15;
+  }
+  if (base.over25 === undefined && extra.over25 !== undefined && extra.under25 !== undefined) {
+    base.over25 = extra.over25;
+    base.under25 = extra.under25;
+  }
+  if (base.over35 === undefined && extra.over35 !== undefined && extra.under35 !== undefined) {
+    base.over35 = extra.over35;
+    base.under35 = extra.under35;
+  }
+}
+
+/** Prefers Bet 365 when present (ESPN summary); supplements missing O/U lines from other providers. */
 export function readEspnOddsWithSource(v: unknown): EspnOddsResult | null {
   const rows = list(v).map(object);
   for (const row of rows) {
     if (!isBet365Provider(row)) continue;
     const odds = readBet365Row(row);
-    if (odds) return { odds, source: "bet365" };
+    if (!odds) continue;
+    // Bet365 often uses Asian 2.25/3.0 goal lines while DraftKings carries exact 2.5 totals.
+    for (const other of rows) {
+      if (other === row) continue;
+      const extra: Odds = { home: odds.home, draw: odds.draw, away: odds.away };
+      attachRowTotals(extra, other);
+      mergeMissingTotals(odds, extra);
+    }
+    return { odds, source: "bet365" };
   }
   for (const row of rows) {
     const odds = readAmericanRow(row);
@@ -393,6 +426,20 @@ export function readEspnFixtures(
       ...(oddsSource ? { oddsSource } : {}),
       estimated,
       checked: true,
+      ...(h
+        ? {
+            homeAvgFor: round2(h.scored / h.played),
+            homeAvgAgainst: round2(h.conceded / h.played),
+            homeRecentGames: h.played,
+          }
+        : {}),
+      ...(a
+        ? {
+            awayAvgFor: round2(a.scored / a.played),
+            awayAvgAgainst: round2(a.conceded / a.played),
+            awayRecentGames: a.played,
+          }
+        : {}),
     };
     if (
       state.completed &&
