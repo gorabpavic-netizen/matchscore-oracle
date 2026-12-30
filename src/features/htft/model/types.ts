@@ -1,4 +1,5 @@
-export type HtFtCode = "1/1" | "1/X" | "1/2" | "X/1" | "X/X" | "X/2" | "2/1" | "2/X" | "2/2";
+export type HtFtCode =
+  "1/1" | "1/X" | "1/2" | "X/1" | "X/X" | "X/2" | "2/1" | "2/X" | "2/2";
 
 export const ALL_HTFT_CODES: readonly HtFtCode[] = [
   "1/1",

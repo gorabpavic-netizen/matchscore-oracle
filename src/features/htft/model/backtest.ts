@@ -1,4 +1,8 @@
-import { actualHtFtCode, buildHistoryFeatureIndex, predictMatchFromIndex } from "./poissonHtFt";
+import {
+  actualHtFtCode,
+  buildHistoryFeatureIndex,
+  predictMatchFromIndex,
+} from "./poissonHtFt";
 import {
   ALL_HTFT_CODES,
   type BacktestResult,
@@ -58,7 +62,8 @@ function evaluateSplit(
     skippedCount,
     pickedCount,
     hitsCount,
-    accuracyPct: pickedCount > 0 ? Math.round((hitsCount / pickedCount) * 1000) / 10 : 0,
+    accuracyPct:
+      pickedCount > 0 ? Math.round((hitsCount / pickedCount) * 1000) / 10 : 0,
     selectedThreshold: threshold,
     byCode,
   };
@@ -70,14 +75,17 @@ function evaluateSplit(
  * (kickoffIso < match_i.kickoffIso) are visible when building the Poisson 1H/2H model.
  * Threshold is tuned strictly on Split A and then measured out-of-sample on Split B.
  */
-export function runChronologicalBacktest(allMatches: HtFtMatchRecord[]): BacktestResult {
+export function runChronologicalBacktest(
+  allMatches: HtFtMatchRecord[],
+): BacktestResult {
   const sorted = [...allMatches].sort((a, b) => {
     const t = a.kickoffIso.localeCompare(b.kickoffIso);
     return t !== 0 ? t : a.eventId.localeCompare(b.eventId);
   });
 
   const finishedKnown = sorted.filter(
-    (m) => m.statusKind === "finished" && m.htKnown && actualHtFtCode(m) !== null,
+    (m) =>
+      m.statusKind === "finished" && m.htKnown && actualHtFtCode(m) !== null,
   );
 
   // Use sliding/grouped timestamps to avoid rebuilding the entire index from scratch per match
@@ -95,7 +103,10 @@ export function runChronologicalBacktest(allMatches: HtFtMatchRecord[]): Backtes
     }
     if (m.kickoffIso !== cachedTimestamp || !cachedIndex) {
       cachedTimestamp = m.kickoffIso;
-      cachedIndex = buildHistoryFeatureIndex(sorted.slice(0, prefixEnd), m.kickoffIso);
+      cachedIndex = buildHistoryFeatureIndex(
+        sorted.slice(0, prefixEnd),
+        m.kickoffIso,
+      );
     }
 
     // Evaluate with threshold = 0 so we capture the raw topCode and topProb, plus baseSkipped (< 8 games)
@@ -148,8 +159,16 @@ export function runChronologicalBacktest(allMatches: HtFtMatchRecord[]): Backtes
     }
   }
 
-  const splitA = evaluateSplit("Split A (kalibracija)", splitACandidates, bestThreshold);
-  const splitB = evaluateSplit("Split B (validacija)", splitBCandidates, bestThreshold);
+  const splitA = evaluateSplit(
+    "Split A (kalibracija)",
+    splitACandidates,
+    bestThreshold,
+  );
+  const splitB = evaluateSplit(
+    "Split B (validacija)",
+    splitBCandidates,
+    bestThreshold,
+  );
   const overall = evaluateSplit("Ukupno", candidates, bestThreshold);
 
   const firstDate = finishedKnown[0]?.dateZagreb ?? "";

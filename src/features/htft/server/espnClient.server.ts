@@ -1,7 +1,9 @@
 import type { HtFtMatchRecord, MatchStatusKind } from "../model/types";
 
-const ESPN_SCOREBOARD_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard";
-const ESPN_SUMMARY_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
+const ESPN_SCOREBOARD_BASE =
+  "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard";
+const ESPN_SUMMARY_BASE =
+  "https://site.api.espn.com/apis/site/v2/sports/soccer";
 
 const REQUEST_TIMEOUT_MS = 12_000;
 const MAX_RETRIES = 2;
@@ -49,7 +51,10 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchJsonWithRetry(url: string, ttlMs: number): Promise<unknown> {
+async function fetchJsonWithRetry(
+  url: string,
+  ttlMs: number,
+): Promise<unknown> {
   const now = Date.now();
   const cached = memoryCache.get(url);
   if (cached && cached.expiresAt > now) {
@@ -106,10 +111,18 @@ export function classifyEspnStatus(statusObj: unknown): {
   const completed = Boolean(t?.["completed"]);
   const detail = String(t?.["shortDetail"] ?? t?.["description"] ?? name ?? "");
 
-  if (name.includes("POSTPONED") || name.includes("DELAYED") || name.includes("SUSPENDED")) {
+  if (
+    name.includes("POSTPONED") ||
+    name.includes("DELAYED") ||
+    name.includes("SUSPENDED")
+  ) {
     return { kind: "postponed", detail: detail || "Odgođeno" };
   }
-  if (name.includes("CANCELED") || name.includes("CANCELLED") || name.includes("ABANDONED")) {
+  if (
+    name.includes("CANCELED") ||
+    name.includes("CANCELLED") ||
+    name.includes("ABANDONED")
+  ) {
     return { kind: "canceled", detail: detail || "Otkazano" };
   }
   if (
@@ -122,7 +135,11 @@ export function classifyEspnStatus(statusObj: unknown): {
   ) {
     return { kind: "finished", detail: detail || "FT" };
   }
-  if (state === "in" || name.includes("IN_PROGRESS") || name.includes("HALFTIME")) {
+  if (
+    state === "in" ||
+    name.includes("IN_PROGRESS") ||
+    name.includes("HALFTIME")
+  ) {
     return { kind: "live", detail: detail || "Uživo" };
   }
   if (state === "pre" || name.includes("SCHEDULED")) {
@@ -143,7 +160,10 @@ function cleanLeagueFromSeasonSlug(
 ): { slug: string; name: string } {
   const cleaned = seasonSlug.replace(/^\d{4}(?:-\d{2,4})?-/, "");
   const isGeneric =
-    !cleaned || cleaned === "regular-season" || cleaned === "season" || cleaned === "league";
+    !cleaned ||
+    cleaned === "regular-season" ||
+    cleaned === "season" ||
+    cleaned === "league";
   if (isGeneric) {
     return {
       slug: uidLeagueId ? `league-${uidLeagueId}` : "all",
@@ -179,8 +199,10 @@ export function parseScoreboardResponse(raw: unknown): HtFtMatchRecord[] {
     const competitors = asArr(comp["competitors"])
       .map(asObj)
       .filter((x): x is Record<string, unknown> => x !== null);
-    const homeComp = competitors.find((c) => c["homeAway"] === "home") ?? competitors[0];
-    const awayComp = competitors.find((c) => c["homeAway"] === "away") ?? competitors[1];
+    const homeComp =
+      competitors.find((c) => c["homeAway"] === "home") ?? competitors[0];
+    const awayComp =
+      competitors.find((c) => c["homeAway"] === "away") ?? competitors[1];
     if (!homeComp || !awayComp) continue;
 
     const homeTeam = asObj(homeComp["team"]);
@@ -228,11 +250,23 @@ export function parseScoreboardResponse(raw: unknown): HtFtMatchRecord[] {
     let ftAway90: number | null = null;
     let htKnown = false;
 
-    if (status.kind === "finished" && homeLines.length >= 2 && awayLines.length >= 2) {
-      const h1 = Number(asObj(homeLines[0])?.["displayValue"] ?? asObj(homeLines[0])?.["value"]);
-      const h2 = Number(asObj(homeLines[1])?.["displayValue"] ?? asObj(homeLines[1])?.["value"]);
-      const a1 = Number(asObj(awayLines[0])?.["displayValue"] ?? asObj(awayLines[0])?.["value"]);
-      const a2 = Number(asObj(awayLines[1])?.["displayValue"] ?? asObj(awayLines[1])?.["value"]);
+    if (
+      status.kind === "finished" &&
+      homeLines.length >= 2 &&
+      awayLines.length >= 2
+    ) {
+      const h1 = Number(
+        asObj(homeLines[0])?.["displayValue"] ?? asObj(homeLines[0])?.["value"],
+      );
+      const h2 = Number(
+        asObj(homeLines[1])?.["displayValue"] ?? asObj(homeLines[1])?.["value"],
+      );
+      const a1 = Number(
+        asObj(awayLines[0])?.["displayValue"] ?? asObj(awayLines[0])?.["value"],
+      );
+      const a2 = Number(
+        asObj(awayLines[1])?.["displayValue"] ?? asObj(awayLines[1])?.["value"],
+      );
       if (
         Number.isInteger(h1) &&
         h1 >= 0 &&
@@ -289,8 +323,11 @@ export function parseSummaryHalftimeAndLeague(
   const header = asObj(root?.["header"]);
   const leagueObj = asObj(header?.["league"]);
   const leagueSlug =
-    String(leagueObj?.["slug"] ?? base.leagueSlug ?? "all").trim() || base.leagueSlug;
-  const leagueName = String(leagueObj?.["name"] ?? base.leagueName ?? "").trim() || base.leagueName;
+    String(leagueObj?.["slug"] ?? base.leagueSlug ?? "all").trim() ||
+    base.leagueSlug;
+  const leagueName =
+    String(leagueObj?.["name"] ?? base.leagueName ?? "").trim() ||
+    base.leagueName;
 
   const comp = asObj(asArr(header?.["competitions"])[0]);
   const status = comp
@@ -301,11 +338,17 @@ export function parseSummaryHalftimeAndLeague(
         .map(asObj)
         .filter((x): x is Record<string, unknown> => x !== null)
     : [];
-  const homeComp = competitors.find((c) => c["homeAway"] === "home") ?? competitors[0];
-  const awayComp = competitors.find((c) => c["homeAway"] === "away") ?? competitors[1];
+  const homeComp =
+    competitors.find((c) => c["homeAway"] === "home") ?? competitors[0];
+  const awayComp =
+    competitors.find((c) => c["homeAway"] === "away") ?? competitors[1];
 
-  const homeTeamId = String(asObj(homeComp?.["team"])?.["id"] ?? base.homeTeamId);
-  const awayTeamId = String(asObj(awayComp?.["team"])?.["id"] ?? base.awayTeamId);
+  const homeTeamId = String(
+    asObj(homeComp?.["team"])?.["id"] ?? base.homeTeamId,
+  );
+  const awayTeamId = String(
+    asObj(awayComp?.["team"])?.["id"] ?? base.awayTeamId,
+  );
 
   let htHome: number | null = null;
   let htAway: number | null = null;
@@ -320,10 +363,18 @@ export function parseSummaryHalftimeAndLeague(
     const homeLines = asArr(homeComp["linescores"]);
     const awayLines = asArr(awayComp["linescores"]);
     if (homeLines.length >= 2 && awayLines.length >= 2) {
-      const h1 = Number(asObj(homeLines[0])?.["displayValue"] ?? asObj(homeLines[0])?.["value"]);
-      const h2 = Number(asObj(homeLines[1])?.["displayValue"] ?? asObj(homeLines[1])?.["value"]);
-      const a1 = Number(asObj(awayLines[0])?.["displayValue"] ?? asObj(awayLines[0])?.["value"]);
-      const a2 = Number(asObj(awayLines[1])?.["displayValue"] ?? asObj(awayLines[1])?.["value"]);
+      const h1 = Number(
+        asObj(homeLines[0])?.["displayValue"] ?? asObj(homeLines[0])?.["value"],
+      );
+      const h2 = Number(
+        asObj(homeLines[1])?.["displayValue"] ?? asObj(homeLines[1])?.["value"],
+      );
+      const a1 = Number(
+        asObj(awayLines[0])?.["displayValue"] ?? asObj(awayLines[0])?.["value"],
+      );
+      const a2 = Number(
+        asObj(awayLines[1])?.["displayValue"] ?? asObj(awayLines[1])?.["value"],
+      );
       if (
         Number.isInteger(h1) &&
         h1 >= 0 &&
@@ -351,7 +402,11 @@ export function parseSummaryHalftimeAndLeague(
         .filter((x): x is Record<string, unknown> => x !== null);
       const hasHalfMarker = keyEvents.some((k) => {
         const txt = String(asObj(k["type"])?.["text"] ?? "");
-        return txt === "Halftime" || txt === "Start 2nd Half" || txt === "End Regular Time";
+        return (
+          txt === "Halftime" ||
+          txt === "Start 2nd Half" ||
+          txt === "End Regular Time"
+        );
       });
       if (hasHalfMarker) {
         let p1H = 0;
@@ -378,9 +433,12 @@ export function parseSummaryHalftimeAndLeague(
         }
         const totalHome = Number(homeComp["score"]);
         const totalAway = Number(awayComp["score"]);
-        const statusName = String(asObj(asObj(comp?.["status"])?.["type"])?.["name"] ?? "");
+        const statusName = String(
+          asObj(asObj(comp?.["status"])?.["type"])?.["name"] ?? "",
+        );
         const regularScoreMatchesTotal =
-          statusName !== "STATUS_FULL_TIME" || (p1H + p2H === totalHome && p1A + p2A === totalAway);
+          statusName !== "STATUS_FULL_TIME" ||
+          (p1H + p2H === totalHome && p1A + p2A === totalAway);
         if (validEvents && regularScoreMatchesTotal) {
           htHome = p1H;
           htAway = p1A;
@@ -421,12 +479,17 @@ export async function fetchScoreboardForDate(
   return parseScoreboardResponse(raw);
 }
 
-export async function fetchMatchSummary(match: HtFtMatchRecord): Promise<HtFtMatchRecord> {
+export async function fetchMatchSummary(
+  match: HtFtMatchRecord,
+): Promise<HtFtMatchRecord> {
   const leagueSegment =
-    match.leagueSlug && /^[a-z0-9._-]+$/i.test(match.leagueSlug) && match.leagueSlug.includes(".")
+    match.leagueSlug &&
+    /^[a-z0-9._-]+$/i.test(match.leagueSlug) &&
+    match.leagueSlug.includes(".")
       ? match.leagueSlug
       : "all";
-  const ttl = match.statusKind === "finished" ? 24 * 60 * 60 * 1000 : 10 * 60 * 1000;
+  const ttl =
+    match.statusKind === "finished" ? 24 * 60 * 60 * 1000 : 10 * 60 * 1000;
   const url = `${ESPN_SUMMARY_BASE}/${leagueSegment}/summary?event=${match.eventId}`;
   try {
     const raw = await fetchJsonWithRetry(url, ttl);
@@ -440,10 +503,18 @@ export async function fetchMatchSummary(match: HtFtMatchRecord): Promise<HtFtMat
         );
         return parseSummaryHalftimeAndLeague(fallbackRaw, match);
       } catch {
-        return { ...match, summaryFetched: true, updatedAtIso: new Date().toISOString() };
+        return {
+          ...match,
+          summaryFetched: true,
+          updatedAtIso: new Date().toISOString(),
+        };
       }
     }
-    return { ...match, summaryFetched: true, updatedAtIso: new Date().toISOString() };
+    return {
+      ...match,
+      summaryFetched: true,
+      updatedAtIso: new Date().toISOString(),
+    };
   }
 }
 
@@ -477,15 +548,18 @@ export async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
   const out = new Array<R>(items.length);
   let cursor = 0;
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      const item = items[idx];
-      if (item !== undefined) {
-        out[idx] = await fn(item);
+  const workers = Array.from(
+    { length: Math.min(concurrency, items.length) },
+    async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        const item = items[idx];
+        if (item !== undefined) {
+          out[idx] = await fn(item);
+        }
       }
-    }
-  });
+    },
+  );
   await Promise.all(workers);
   return out;
 }

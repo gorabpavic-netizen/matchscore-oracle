@@ -1,21 +1,50 @@
+import { readAiSettings } from "@/lib/aiAssistant";
 import type {
   AiCouncilReport,
   BacktestResult,
   HtFtDashboardResponse,
+  HtFtMatchRecord,
+  HtFtPrediction,
   LockedHtFtPick,
 } from "./model/types";
-import {
-  getHtFtDashboardFn,
-  hydrateHtFtDayFn,
-  hydrateHtFtMatchFn,
-  lockHtFtPickFn,
-  requestHtFtAiCouncilFn,
-  runHtFtBacktestFn,
-  syncHtFtHistoryFn,
-} from "./htft.functions";
 
-export async function fetchHtFtDashboard(forceRefresh = false): Promise<HtFtDashboardResponse> {
-  return getHtFtDashboardFn({ data: { forceRefresh } });
+function getStoredGeminiKey(): string | undefined {
+  try {
+    const ai = readAiSettings();
+    const k = ai.key.trim();
+    if (
+      (ai.provider === "gemini" || k.startsWith("AIza")) &&
+      /^[\w.-]{20,300}$/.test(k)
+    ) {
+      return k;
+    }
+  } catch {
+    // Ignore blocked storage
+  }
+  return undefined;
+}
+
+async function callHtFtApi<T>(route: string, body: unknown): Promise<T> {
+  const res = await fetch(route, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data: body }),
+  });
+  const payload = (await res.json().catch(() => ({}))) as T & {
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(payload.error || `Greška poslužitelja (${res.status})`);
+  }
+  return payload;
+}
+
+export async function fetchHtFtDashboard(
+  forceRefresh = false,
+): Promise<HtFtDashboardResponse> {
+  return callHtFtApi<HtFtDashboardResponse>("/api/htft/dashboard", {
+    forceRefresh,
+  });
 }
 
 export async function syncHtFtHistoryBatch(batchDays = 5): Promise<{
@@ -24,34 +53,51 @@ export async function syncHtFtHistoryBatch(batchDays = 5): Promise<{
   summariesFetched: number;
   done: boolean;
 }> {
-  return syncHtFtHistoryFn({ data: { batchDays } });
+  return callHtFtApi("/api/htft/sync-history", { batchDays });
 }
 
 export async function hydrateHtFtDay(dateZagreb: string): Promise<{
   teamsHydrated: number;
   matchesEnriched: number;
 }> {
-  return hydrateHtFtDayFn({ data: { dateZagreb } });
+  return callHtFtApi("/api/htft/hydrate-day", { dateZagreb });
 }
 
 export async function hydrateHtFtMatch(eventId: string): Promise<{
   teamsHydrated: number;
   matchesEnriched: number;
 }> {
-  return hydrateHtFtMatchFn({ data: { eventId } });
+  return callHtFtApi("/api/htft/hydrate-match", { eventId });
 }
 
-export async function lockHtFtPick(eventId: string): Promise<LockedHtFtPick> {
-  return lockHtFtPickFn({ data: { eventId } });
+export async function lockHtFtPick(
+  eventId: string,
+  match?: HtFtMatchRecord,
+  prediction?: HtFtPrediction,
+): Promise<LockedHtFtPick> {
+  return callHtFtApi<LockedHtFtPick>("/api/htft/lock-pick", {
+    eventId,
+    ...(match ? { match } : {}),
+    ...(prediction ? { prediction } : {}),
+  });
 }
 
 export async function requestHtFtAiCouncil(
   eventId: string,
   forceRefresh = false,
+  match?: HtFtMatchRecord,
+  prediction?: HtFtPrediction,
 ): Promise<AiCouncilReport> {
-  return requestHtFtAiCouncilFn({ data: { eventId, forceRefresh } });
+  const userApiKey = getStoredGeminiKey();
+  return callHtFtApi<AiCouncilReport>("/api/htft/ai-council", {
+    eventId,
+    forceRefresh,
+    ...(userApiKey ? { userApiKey } : {}),
+    ...(match ? { match } : {}),
+    ...(prediction ? { prediction } : {}),
+  });
 }
 
 export async function runHtFtBacktest(): Promise<BacktestResult> {
-  return runHtFtBacktestFn();
+  return callHtFtApi<BacktestResult>("/api/htft/backtest", {});
 }

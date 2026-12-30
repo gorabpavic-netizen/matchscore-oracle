@@ -1,58 +1,29 @@
-import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
-import {
-  fetchGgBasketballBoard,
-  runGgAiConsensus,
-  scanBetSlipImage,
+import type {
+  GgBasketballResponse,
+  GgConsensusInput,
+  GgConsensusResponse,
+  GgSlipScanResponse,
 } from "./ggPredict.server";
+import type { GgLangCode } from "./ggPredictEngine";
+import { postRpc } from "./rpc";
 
-const ggLangSchema = z.enum(["hr", "en", "de", "es", "fr", "it"]);
-const aiKeySchema = z.string().trim().regex(/^[\w.-]{20,300}$/);
+export async function runGgConsensus(payload: {
+  data: GgConsensusInput;
+}): Promise<GgConsensusResponse> {
+  return postRpc("/api/gg-consensus", payload.data);
+}
 
-export const runGgConsensus = createServerFn({ method: "POST" })
-  .inputValidator(
-    z.object({
-      home: z.string().min(1).max(100),
-      away: z.string().min(1).max(100),
-      league: z.string().max(100),
-      kickoff: z.string().max(60),
-      lang: ggLangSchema,
-      lambdaHome: z.number().min(0.1).max(8),
-      lambdaAway: z.number().min(0.1).max(8),
-      probHome: z.number().min(0).max(1),
-      probDraw: z.number().min(0).max(1),
-      probAway: z.number().min(0).max(1),
-      bttsYes: z.number().min(0).max(1),
-      over25: z.number().min(0).max(1),
-      homeForm: z.string().max(20).optional(),
-      awayForm: z.string().max(20).optional(),
-      homeRecord: z.string().max(60).optional(),
-      awayRecord: z.string().max(60).optional(),
-      h2h: z.string().max(120).optional(),
-      bookOdds: z
-        .object({
-          home: z.number().min(1.01).max(100).optional(),
-          draw: z.number().min(1.01).max(100).optional(),
-          away: z.number().min(1.01).max(100).optional(),
-          over25: z.number().min(1.01).max(100).optional(),
-          bttsYes: z.number().min(1.01).max(100).optional(),
-        })
-        .optional(),
-      userApiKey: aiKeySchema.optional(),
-    }),
-  )
-  .handler(async ({ data }) => runGgAiConsensus(data));
+export async function scanGgBetSlip(payload: {
+  data: {
+    imageBase64: string;
+    mimeType: "image/png" | "image/jpeg" | "image/webp";
+    lang: GgLangCode;
+    userApiKey?: string | undefined;
+  };
+}): Promise<GgSlipScanResponse> {
+  return postRpc("/api/gg-scan-slip", payload.data);
+}
 
-export const scanGgBetSlip = createServerFn({ method: "POST" })
-  .inputValidator(
-    z.object({
-      imageBase64: z.string().min(32).max(5_800_000),
-      mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
-      lang: ggLangSchema,
-      userApiKey: aiKeySchema.optional(),
-    }),
-  )
-  .handler(async ({ data }) => scanBetSlipImage(data));
-
-export const getGgBasketballLive = createServerFn({ method: "POST" })
-  .handler(async () => fetchGgBasketballBoard());
+export async function getGgBasketballLive(): Promise<GgBasketballResponse> {
+  return postRpc("/api/gg-basketball", {});
+}

@@ -10,6 +10,7 @@ import type {
   BacktestResult,
   HtFtDashboardResponse,
   HtFtMatchRecord,
+  HtFtPrediction,
   HtFtSlateItem,
   LockedHtFtPick,
 } from "../model/types";
@@ -55,7 +56,9 @@ async function enrichFinishedSummaries(
   cap = MAX_SUMMARY_PER_SYNC,
 ): Promise<HtFtMatchRecord[]> {
   const existingMap = new Map<string, HtFtMatchRecord>();
-  const finished = matches.filter((m) => m.statusKind === "finished" && !m.summaryFetched);
+  const finished = matches.filter(
+    (m) => m.statusKind === "finished" && !m.summaryFetched,
+  );
   if (finished.length === 0) return [];
 
   // Skip re-fetching summaries that are already marked summaryFetched in DB
@@ -69,7 +72,9 @@ async function enrichFinishedSummaries(
 
   const candidates = [...existingMap.values()];
   if (candidates.length === 0) return [];
-  const enriched = await mapWithConcurrency(candidates, 6, (m) => fetchMatchSummary(m));
+  const enriched = await mapWithConcurrency(candidates, 6, (m) =>
+    fetchMatchSummary(m),
+  );
   await upsertMatches(enriched);
   return enriched;
 }
@@ -94,11 +99,17 @@ async function hydrateTeamsSample(
 
   const teamsToFetch = new Map<string, string>();
   for (const m of targetMatches) {
-    if ((counts.get(m.homeTeamId) ?? 0) < MIN_REQUIRED_MATCHES && !teamsToFetch.has(m.homeTeamId)) {
+    if (
+      (counts.get(m.homeTeamId) ?? 0) < MIN_REQUIRED_MATCHES &&
+      !teamsToFetch.has(m.homeTeamId)
+    ) {
       teamsToFetch.set(m.homeTeamId, m.leagueSlug);
     }
     if (teamsToFetch.size >= maxTeams) break;
-    if ((counts.get(m.awayTeamId) ?? 0) < MIN_REQUIRED_MATCHES && !teamsToFetch.has(m.awayTeamId)) {
+    if (
+      (counts.get(m.awayTeamId) ?? 0) < MIN_REQUIRED_MATCHES &&
+      !teamsToFetch.has(m.awayTeamId)
+    ) {
       teamsToFetch.set(m.awayTeamId, m.leagueSlug);
     }
     if (teamsToFetch.size >= maxTeams) break;
@@ -108,14 +119,18 @@ async function hydrateTeamsSample(
     return { teamsHydrated: 0, matchesEnriched: 0 };
   }
 
-  const scheduleLists = await mapWithConcurrency([...teamsToFetch.entries()], 4, ([tid, slug]) =>
-    fetchTeamScheduleMatches(tid, slug),
+  const scheduleLists = await mapWithConcurrency(
+    [...teamsToFetch.entries()],
+    4,
+    ([tid, slug]) => fetchTeamScheduleMatches(tid, slug),
   );
 
   const uniqueEvents = new Map<string, HtFtMatchRecord>();
   for (const list of scheduleLists) {
     // Most recent matches first so we immediately capture the latest form & >= 8 matches
-    const recent = [...list].sort((a, b) => b.kickoffIso.localeCompare(a.kickoffIso));
+    const recent = [...list].sort((a, b) =>
+      b.kickoffIso.localeCompare(a.kickoffIso),
+    );
     for (const ev of recent.slice(0, summariesPerTeamCap)) {
       uniqueEvents.set(ev.eventId, ev);
     }
@@ -143,14 +158,20 @@ export async function refreshDailySchedule(force = false): Promise<void> {
 
   const windowDates = getIngestWindowDates(todayZagreb);
   const perDay = await mapWithConcurrency(windowDates, 4, (d) =>
-    fetchScoreboardForDate(d, 5 * 60 * 1000).catch(() => [] as HtFtMatchRecord[]),
+    fetchScoreboardForDate(d, 5 * 60 * 1000).catch(
+      () => [] as HtFtMatchRecord[],
+    ),
   );
   const flat = perDay.flat();
   if (flat.length > 0) {
     const leagueMapRaw = await getMeta("league_slug_cache");
-    const leagueCache: Record<string, { slug: string; name: string }> = leagueMapRaw
-      ? (JSON.parse(leagueMapRaw) as Record<string, { slug: string; name: string }>)
-      : {};
+    const leagueCache: Record<string, { slug: string; name: string }> =
+      leagueMapRaw
+        ? (JSON.parse(leagueMapRaw) as Record<
+            string,
+            { slug: string; name: string }
+          >)
+        : {};
 
     for (const m of flat) {
       const hit = leagueCache[m.leagueSlug];
@@ -178,7 +199,10 @@ export async function refreshDailySchedule(force = false): Promise<void> {
           !fetched.leagueSlug.includes("::") &&
           !fetched.leagueSlug.startsWith("league-")
         ) {
-          leagueCache[bucketKey] = { slug: fetched.leagueSlug, name: fetched.leagueName };
+          leagueCache[bucketKey] = {
+            slug: fetched.leagueSlug,
+            name: fetched.leagueName,
+          };
         }
         return fetched;
       });
@@ -198,7 +222,8 @@ export async function refreshDailySchedule(force = false): Promise<void> {
     // Hydrate recent 2026+ team schedules for today's & tomorrow's slate so tips calculate right away
     const priorityMatches = flat.filter(
       (m) =>
-        (m.dateZagreb === todayZagreb || m.dateZagreb === addDaysYmd(todayZagreb, 1)) &&
+        (m.dateZagreb === todayZagreb ||
+          m.dateZagreb === addDaysYmd(todayZagreb, 1)) &&
         m.statusKind === "scheduled",
     );
     const fallbackPriority =
@@ -262,7 +287,9 @@ export async function sync2026HistoryBatch(batchDays = 5): Promise<{
   }
 
   const dayResults = await mapWithConcurrency(datesToFetch, 3, (d) =>
-    fetchScoreboardForDate(d, 6 * 60 * 60 * 1000).catch(() => [] as HtFtMatchRecord[]),
+    fetchScoreboardForDate(d, 6 * 60 * 60 * 1000).catch(
+      () => [] as HtFtMatchRecord[],
+    ),
   );
   const matches = dayResults.flat();
   if (matches.length > 0) {
@@ -271,8 +298,12 @@ export async function sync2026HistoryBatch(batchDays = 5): Promise<{
   const enriched = await enrichFinishedSummaries(matches, 75);
 
   await setMeta("history_backward_cursor", cur);
-  const earliestFetched = datesToFetch[datesToFetch.length - 1] ?? backwardCursor;
-  await setMeta("history_complete_through", `${earliestFetched} → ${yesterday}`);
+  const earliestFetched =
+    datesToFetch[datesToFetch.length - 1] ?? backwardCursor;
+  await setMeta(
+    "history_complete_through",
+    `${earliestFetched} → ${yesterday}`,
+  );
   await gradePendingLockedPicks();
 
   return {
@@ -328,21 +359,26 @@ export async function gradePendingLockedPicks(): Promise<LockedHtFtPick[]> {
   return getAllLockedPicks();
 }
 
-export async function getHtFtDashboard(forceRefresh = false): Promise<HtFtDashboardResponse> {
+export async function getHtFtDashboard(
+  forceRefresh = false,
+): Promise<HtFtDashboardResponse> {
   await refreshDailySchedule(forceRefresh);
   await gradePendingLockedPicks();
 
   const todayZagreb = formatZagrebDate(new Date());
   const days = getDisplayWeekDates(todayZagreb);
-  const [slateMatches, historyMatches, syncStatus, lockedPicks, backtest] = await Promise.all([
-    getMatchesByDates(days),
-    getFinishedMatchesSince(HTFT_HISTORY_START),
-    getSyncStatusInfo(),
-    getAllLockedPicks(),
-    getStoredBacktestResult(),
-  ]);
+  const [slateMatches, historyMatches, syncStatus, lockedPicks, backtest] =
+    await Promise.all([
+      getMatchesByDates(days),
+      getFinishedMatchesSince(HTFT_HISTORY_START),
+      getSyncStatusInfo(),
+      getAllLockedPicks(),
+      getStoredBacktestResult(),
+    ]);
 
-  const councils = await getCouncilsByEventIds(slateMatches.map((m) => m.eventId));
+  const councils = await getCouncilsByEventIds(
+    slateMatches.map((m) => m.eventId),
+  );
   const lockedByEvent = new Map(lockedPicks.map((p) => [p.eventId, p]));
 
   const nowIso = new Date().toISOString();
@@ -350,16 +386,28 @@ export async function getHtFtDashboard(forceRefresh = false): Promise<HtFtDashbo
 
   const items: HtFtSlateItem[] = slateMatches.map((match) => ({
     match,
-    prediction: predictMatchFromIndex(match, baseIndex, syncStatus.activeThreshold),
+    prediction: predictMatchFromIndex(
+      match,
+      baseIndex,
+      syncStatus.activeThreshold,
+    ),
     council: councils.get(match.eventId) ?? null,
     lockedPick: lockedByEvent.get(match.eventId) ?? null,
   }));
 
-  const leagueMap = new Map<string, { slug: string; name: string; count: number }>();
+  const leagueMap = new Map<
+    string,
+    { slug: string; name: string; count: number }
+  >();
   for (const m of slateMatches) {
     const cur = leagueMap.get(m.leagueSlug);
     if (cur) cur.count += 1;
-    else leagueMap.set(m.leagueSlug, { slug: m.leagueSlug, name: m.leagueName, count: 1 });
+    else
+      leagueMap.set(m.leagueSlug, {
+        slug: m.leagueSlug,
+        name: m.leagueName,
+        count: 1,
+      });
   }
   const leagues = [...leagueMap.values()].sort((a, b) => b.count - a.count);
 
@@ -374,13 +422,23 @@ export async function getHtFtDashboard(forceRefresh = false): Promise<HtFtDashbo
   };
 }
 
-export async function lockPredictionForEvent(eventId: string): Promise<LockedHtFtPick> {
-  const match = await getMatchById(eventId);
+export async function lockPredictionForEvent(
+  eventId: string,
+  fallback?: {
+    match?: HtFtMatchRecord | undefined;
+    prediction?: HtFtPrediction | undefined;
+  },
+): Promise<LockedHtFtPick> {
+  const match = (await getMatchById(eventId)) ?? fallback?.match;
   if (!match) {
     throw new Error("Utakmica nije pronađena u bazi.");
   }
   const kickoffMs = new Date(match.kickoffIso).getTime();
-  if (match.statusKind !== "scheduled" || !Number.isFinite(kickoffMs) || kickoffMs <= Date.now()) {
+  if (
+    match.statusKind !== "scheduled" ||
+    !Number.isFinite(kickoffMs) ||
+    kickoffMs <= Date.now()
+  ) {
     throw new Error("Tip je moguće zaključati samo prije početka utakmice.");
   }
 
@@ -389,11 +447,24 @@ export async function lockPredictionForEvent(eventId: string): Promise<LockedHtF
     getSyncStatusInfo(),
   ]);
   const index = buildHistoryFeatureIndex(historyMatches, match.kickoffIso);
-  const prediction = predictMatchFromIndex(match, index, syncStatus.activeThreshold);
+  const computed = predictMatchFromIndex(
+    match,
+    index,
+    syncStatus.activeThreshold,
+  );
+  const prediction =
+    !computed.skip && computed.bestPick
+      ? computed
+      : fallback?.prediction &&
+          !fallback.prediction.skip &&
+          fallback.prediction.bestPick
+        ? fallback.prediction
+        : computed;
 
   if (prediction.skip || !prediction.bestPick) {
     throw new Error(
-      prediction.skipReason ?? "Ova utakmica ima oznaku PRESKOČI i ne može se zaključati.",
+      prediction.skipReason ??
+        "Ova utakmica ima oznaku PRESKOČI i ne može se zaključati.",
     );
   }
 
@@ -423,8 +494,14 @@ export async function lockPredictionForEvent(eventId: string): Promise<LockedHtF
 export async function requestAiCouncilForEvent(
   eventId: string,
   forceRefresh = false,
+  options?: {
+    userApiKey?: string | undefined;
+    match?: HtFtMatchRecord | undefined;
+    prediction?: HtFtPrediction | undefined;
+  },
 ): Promise<AiCouncilReport> {
-  const match = await getMatchById(eventId);
+  const dbMatch = await getMatchById(eventId);
+  const match = dbMatch ?? options?.match;
   if (!match) {
     throw new Error("Utakmica nije pronađena u bazi.");
   }
@@ -433,8 +510,16 @@ export async function requestAiCouncilForEvent(
     getSyncStatusInfo(),
   ]);
   const index = buildHistoryFeatureIndex(historyMatches, match.kickoffIso);
-  const prediction = predictMatchFromIndex(match, index, syncStatus.activeThreshold);
-  return runHtFtAiCouncil(match, prediction, forceRefresh);
+  const computed = predictMatchFromIndex(
+    match,
+    index,
+    syncStatus.activeThreshold,
+  );
+  const prediction =
+    !computed.skip && computed.bestPick
+      ? computed
+      : (options?.prediction ?? computed);
+  return runHtFtAiCouncil(match, prediction, forceRefresh, options?.userApiKey);
 }
 
 export async function runAndPersistBacktest(): Promise<BacktestResult> {

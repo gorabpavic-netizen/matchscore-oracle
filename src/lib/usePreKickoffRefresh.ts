@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
-import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { getMatchOdds } from "./football.functions";
 import type { Entry } from "./appData";
@@ -20,7 +19,7 @@ export function usePreKickoffRefresh(
   setEntries: Dispatch<SetStateAction<Entry[]>>,
   lang: "en" | "hr",
 ) {
-  const call = useServerFn(getMatchOdds);
+  const call = getMatchOdds;
   const busy = useRef(false);
   const latest = useRef(entries);
   latest.current = entries;

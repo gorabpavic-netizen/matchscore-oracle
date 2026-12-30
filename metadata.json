@@ -1,0 +1,6 @@
+{
+  "name": "ScoreOracle — Točan rezultat (7 dana)",
+  "description": "Nadograđena ScoreOracle kartica Točan rezultat s automatskim učitavanjem svih ESPN utakmica za narednih 7 dana, uz nepromijenjen EaglePredict Poisson + Dixon-Coles model i spremnu ZIP arhivu za Lovable i GitHub.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

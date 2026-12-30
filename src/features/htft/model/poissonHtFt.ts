@@ -92,15 +92,25 @@ export function actualHtFtCode(m: {
   ftHome90: number | null;
   ftAway90: number | null;
 }): HtFtCode | null {
-  if (m.htHome === null || m.htAway === null || m.ftHome90 === null || m.ftAway90 === null) {
+  if (
+    m.htHome === null ||
+    m.htAway === null ||
+    m.ftHome90 === null ||
+    m.ftAway90 === null
+  ) {
     return null;
   }
-  const ht: HtSign = m.htHome > m.htAway ? "1" : m.htHome < m.htAway ? "2" : "X";
-  const ft: HtSign = m.ftHome90 > m.ftAway90 ? "1" : m.ftHome90 < m.ftAway90 ? "2" : "X";
+  const ht: HtSign =
+    m.htHome > m.htAway ? "1" : m.htHome < m.htAway ? "2" : "X";
+  const ft: HtSign =
+    m.ftHome90 > m.ftAway90 ? "1" : m.ftHome90 < m.ftAway90 ? "2" : "X";
   return `${ht}/${ft}` as HtFtCode;
 }
 
-export function poissonPmfArray(lambda: number, maxGoals = MAX_HALF_GOALS): number[] {
+export function poissonPmfArray(
+  lambda: number,
+  maxGoals = MAX_HALF_GOALS,
+): number[] {
   const safeLambda = clamp(lambda, 0.02, 8);
   const probs = new Array<number>(maxGoals + 1).fill(0);
   let p = Math.exp(-safeLambda);
@@ -207,7 +217,14 @@ export function buildHistoryFeatureIndex(
   const teamStats = new Map<string, TeamHalfStats>();
   const leagueAccum = new Map<
     string,
-    { games: number; w: number; s1H: number; s1A: number; s2H: number; s2A: number }
+    {
+      games: number;
+      w: number;
+      s1H: number;
+      s1A: number;
+      s2H: number;
+      s2A: number;
+    }
   >();
   const globalAccum = { games: 0, w: 0, s1H: 0, s1A: 0, s2H: 0, s2A: 0 };
   const condAccumByLeague = new Map<string, CondAccum>();
@@ -279,7 +296,8 @@ export function buildHistoryFeatureIndex(
     globalAccum.s2H += w * m.shHome;
     globalAccum.s2A += w * m.shAway;
 
-    const htSign: HtSign = m.htHome > m.htAway ? "1" : m.htHome < m.htAway ? "2" : "X";
+    const htSign: HtSign =
+      m.htHome > m.htAway ? "1" : m.htHome < m.htAway ? "2" : "X";
     const ftH90 = m.ftHome90 ?? m.htHome + m.shHome;
     const ftA90 = m.ftAway90 ?? m.htAway + m.shAway;
     const ftSign: HtSign = ftH90 > ftA90 ? "1" : ftH90 < ftA90 ? "2" : "X";
@@ -368,10 +386,26 @@ export function buildHistoryFeatureIndex(
     leagueStats.set(slug, {
       games: lg.games,
       wGames: lg.w,
-      avg1HHome: clamp((lg.s1H + shrink * globalLeague.avg1HHome) / denom, 0.3, 1.6),
-      avg1HAway: clamp((lg.s1A + shrink * globalLeague.avg1HAway) / denom, 0.25, 1.5),
-      avg2HHome: clamp((lg.s2H + shrink * globalLeague.avg2HHome) / denom, 0.35, 1.8),
-      avg2HAway: clamp((lg.s2A + shrink * globalLeague.avg2HAway) / denom, 0.3, 1.6),
+      avg1HHome: clamp(
+        (lg.s1H + shrink * globalLeague.avg1HHome) / denom,
+        0.3,
+        1.6,
+      ),
+      avg1HAway: clamp(
+        (lg.s1A + shrink * globalLeague.avg1HAway) / denom,
+        0.25,
+        1.5,
+      ),
+      avg2HHome: clamp(
+        (lg.s2H + shrink * globalLeague.avg2HHome) / denom,
+        0.35,
+        1.8,
+      ),
+      avg2HAway: clamp(
+        (lg.s2A + shrink * globalLeague.avg2HAway) / denom,
+        0.3,
+        1.6,
+      ),
     });
   }
 
@@ -423,9 +457,12 @@ function blendTeamHalfRate(
 ): number {
   // Primary venue gets full weight; opposite venue gets 0.65 weight normalized by league venue avg.
   const secRatio =
-    secondaryW > 0 && leagueAvgSecondary > 0 ? secondaryGoals / secondaryW / leagueAvgSecondary : 1;
+    secondaryW > 0 && leagueAvgSecondary > 0
+      ? secondaryGoals / secondaryW / leagueAvgSecondary
+      : 1;
   const effW = primaryW + 0.65 * secondaryW;
-  const effGoals = primaryGoals + 0.65 * secondaryW * secRatio * leagueAvgPrimary;
+  const effGoals =
+    primaryGoals + 0.65 * secondaryW * secRatio * leagueAvgPrimary;
   return (effGoals + SHRINKAGE_K * leagueAvgPrimary) / (effW + SHRINKAGE_K);
 }
 
@@ -436,17 +473,24 @@ export function predictMatchFromIndex(
 ): HtFtPrediction {
   const homeStat = index.teamStats.get(match.homeTeamId) ?? emptyTeamStats();
   const awayStat = index.teamStats.get(match.awayTeamId) ?? emptyTeamStats();
-  const leagueAvg = index.leagueStats.get(match.leagueSlug) ?? index.globalLeague;
-  const condMult = index.conditionalByLeague.get(match.leagueSlug) ?? index.globalConditional;
+  const leagueAvg =
+    index.leagueStats.get(match.leagueSlug) ?? index.globalLeague;
+  const condMult =
+    index.conditionalByLeague.get(match.leagueSlug) ?? index.globalConditional;
 
-  const hasUnknownHalfSample = homeStat.unknownHalfGames > 0 || awayStat.unknownHalfGames > 0;
-  const minPlayed = Math.min(homeStat.totalKnownGames, awayStat.totalKnownGames);
+  const hasUnknownHalfSample =
+    homeStat.unknownHalfGames > 0 || awayStat.unknownHalfGames > 0;
+  const minPlayed = Math.min(
+    homeStat.totalKnownGames,
+    awayStat.totalKnownGames,
+  );
 
   let skipReason: string | null = null;
   if (minPlayed < MIN_REQUIRED_MATCHES) {
     skipReason =
       hasUnknownHalfSample &&
-      homeStat.totalKnownGames + homeStat.unknownHalfGames >= MIN_REQUIRED_MATCHES
+      homeStat.totalKnownGames + homeStat.unknownHalfGames >=
+        MIN_REQUIRED_MATCHES
         ? "Nepoznati golovi po poluvremenu u uzorku"
         : `Premalo utakmica s poznatim poluvremenom (${minPlayed}/${MIN_REQUIRED_MATCHES})`;
   }
@@ -619,22 +663,32 @@ export function predictMatchFromIndex(
     const baseDrawSwing = 0.11;
 
     const mult12 = clamp(
-      0.72 + 0.42 * (awayTurnRate / baseTurn) * (homeBlowRate / baseBlow) * 0.68,
+      0.72 +
+        0.42 * (awayTurnRate / baseTurn) * (homeBlowRate / baseBlow) * 0.68,
       0.72,
       1.65,
     );
     const mult21 = clamp(
-      0.72 + 0.42 * (homeTurnRate / baseTurn) * (awayBlowRate / baseBlow) * 0.68,
+      0.72 +
+        0.42 * (homeTurnRate / baseTurn) * (awayBlowRate / baseBlow) * 0.68,
       0.72,
       1.65,
     );
     const multX1 = clamp(
-      0.84 + 0.18 * ((homeDrawWinRate / baseDrawSwing + awayDrawLoseRate / baseDrawSwing) * 0.5),
+      0.84 +
+        0.18 *
+          ((homeDrawWinRate / baseDrawSwing +
+            awayDrawLoseRate / baseDrawSwing) *
+            0.5),
       0.84,
       1.22,
     );
     const multX2 = clamp(
-      0.84 + 0.18 * ((awayDrawWinRate / baseDrawSwing + homeDrawLoseRate / baseDrawSwing) * 0.5),
+      0.84 +
+        0.18 *
+          ((awayDrawWinRate / baseDrawSwing +
+            homeDrawLoseRate / baseDrawSwing) *
+            0.5),
       0.84,
       1.22,
     );
@@ -687,7 +741,13 @@ export function predictMatchFromIndex(
   const sampleFactor = clamp(minPlayed / 20, 0.4, 1);
   const confidencePct = skip
     ? Math.round(top.prob * 100 * 0.6)
-    : Math.round(clamp((top.prob * 135 + margin * 120) * (0.75 + 0.25 * sampleFactor), 20, 95));
+    : Math.round(
+        clamp(
+          (top.prob * 135 + margin * 120) * (0.75 + 0.25 * sampleFactor),
+          20,
+          95,
+        ),
+      );
 
   return {
     eventId: match.eventId,
@@ -787,9 +847,13 @@ function evaluateTransitionAdvice(params: {
     const pick12 = canAwayComeback && (!canHomeComeback || p12 >= p21);
     const code: "1/2" | "2/1" = pick12 ? "1/2" : "2/1";
     const prob = pick12 ? p12 : p21;
-    const comebacks = pick12 ? awayStat.turnaroundForCount : homeStat.turnaroundForCount;
+    const comebacks = pick12
+      ? awayStat.turnaroundForCount
+      : homeStat.turnaroundForCount;
     const blown = pick12 ? homeStat.blownLeadCount : awayStat.blownLeadCount;
-    const conf = Math.round(clamp(prob * 520 + comebacks * 6 + blown * 4, 38, 86));
+    const conf = Math.round(
+      clamp(prob * 520 + comebacks * 6 + blown * 4, 38, 86),
+    );
     return {
       kind: "comeback",
       needed: true,
@@ -844,7 +908,9 @@ function evaluateTransitionAdvice(params: {
     },
   ];
 
-  const validShifts = candidates.filter((c) => c.supported).sort((a, b) => b.prob - a.prob);
+  const validShifts = candidates
+    .filter((c) => c.supported)
+    .sort((a, b) => b.prob - a.prob);
 
   const bestShift = validShifts[0];
   if (bestShift) {

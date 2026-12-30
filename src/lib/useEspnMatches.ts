@@ -1,11 +1,10 @@
 import { useCallback, useState, useEffect } from "react";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getEspnMatches } from "./espn.functions";
 import type { MatchQuery } from "./useMatches";
 import type { FootballProblem } from "./footballData";
 export function useEspnMatches(query: MatchQuery, enabled: boolean) {
-  const call = useServerFn(getEspnMatches), client = useQueryClient();
+  const call = getEspnMatches, client = useQueryClient();
   const [timezone, setTimezone] = useState("UTC");
   useEffect(() => { setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"); }, []);
   const { leagueId, date, days } = query;

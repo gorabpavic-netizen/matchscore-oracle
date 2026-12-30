@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useServerFn } from "@tanstack/react-start";
 import { getLeagueOdds, getMatches, getMatchOdds } from "./football.functions";
 import type { FootballProblem, Quota } from "./footballData";
 import type { Fixture } from "./appData";
@@ -66,9 +65,9 @@ export function useMatches(apiKey: string, query: MatchQuery) {
   const [phase, setPhase] = useState<"idle" | "matches" | "odds">("idle");
   const [quota, setQuota] = useState<Quota>({ dayLeft: null, minuteLeft: null });
   const run = useRef(0);
-  const matchesCall = useServerFn(getMatches),
-    leagueCall = useServerFn(getLeagueOdds),
-    singleCall = useServerFn(getMatchOdds);
+  const matchesCall = getMatches,
+    leagueCall = getLeagueOdds,
+    singleCall = getMatchOdds;
 
   useEffect(() => {
     run.current++;

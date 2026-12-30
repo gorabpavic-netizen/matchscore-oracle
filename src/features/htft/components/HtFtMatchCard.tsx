@@ -10,7 +10,11 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
-import { ALL_HTFT_CODES, type AiCouncilReport, type HtFtSlateItem } from "../model/types";
+import {
+  ALL_HTFT_CODES,
+  type AiCouncilReport,
+  type HtFtSlateItem,
+} from "../model/types";
 
 interface Props {
   item: HtFtSlateItem;
@@ -37,12 +41,26 @@ function formatKickoffZagreb(iso: string): string {
 }
 
 function statusLabel(item: HtFtSlateItem): string {
-  const { statusKind, statusDetail, htKnown, htHome, htAway, ftHome90, ftAway90 } = item.match;
+  const {
+    statusKind,
+    statusDetail,
+    htKnown,
+    htHome,
+    htAway,
+    ftHome90,
+    ftAway90,
+  } = item.match;
   if (statusKind === "postponed") return "Odgođeno";
   if (statusKind === "canceled") return "Otkazano";
   if (statusKind === "live") return `Uživo (${statusDetail})`;
   if (statusKind === "finished") {
-    if (htKnown && htHome !== null && htAway !== null && ftHome90 !== null && ftAway90 !== null) {
+    if (
+      htKnown &&
+      htHome !== null &&
+      htAway !== null &&
+      ftHome90 !== null &&
+      ftAway90 !== null
+    ) {
       return `Završeno 90' · ${ftHome90}:${ftAway90} (PP ${htHome}:${htAway})`;
     }
     return "Završeno · PP nepoznato";
@@ -79,13 +97,16 @@ function CouncilBlock({
       </div>
       {council.status === "no_ai_council" && council.errorNote && (
         <p className="text-amber-600 dark:text-amber-400">
-          {council.errorNote} — prikazuju se isključivo matematičke vjerojatnosti.
+          {council.errorNote} — prikazuju se isključivo matematičke
+          vjerojatnosti.
         </p>
       )}
       {council.status === "ok" && (
         <div className="grid gap-2 sm:grid-cols-2 text-muted-foreground">
           <div>
-            <div className="font-medium text-foreground mb-1">Razlozi vijeća</div>
+            <div className="font-medium text-foreground mb-1">
+              Razlozi vijeća
+            </div>
             <ul className="list-disc pl-4 space-y-0.5">
               {council.razlozi.map((r, i) => (
                 <li key={i}>{r}</li>
@@ -117,7 +138,9 @@ function CouncilBlock({
             {council.roleSummaries.skeptic}
           </div>
           <div>
-            <span className="font-medium text-foreground">Sudac ({council.modelsUsed.judge}):</span>{" "}
+            <span className="font-medium text-foreground">
+              Sudac ({council.modelsUsed.judge}):
+            </span>{" "}
             {council.roleSummaries.judge}
           </div>
         </div>
@@ -138,8 +161,13 @@ export function HtFtMatchCard({
   const [expanded, setExpanded] = useState(false);
   const { match, prediction, council, lockedPick } = item;
   const isUpcoming =
-    match.statusKind === "scheduled" && new Date(match.kickoffIso).getTime() > Date.now();
-  const canLock = isUpcoming && !prediction.skip && prediction.bestPick !== null && !lockedPick;
+    match.statusKind === "scheduled" &&
+    new Date(match.kickoffIso).getTime() > Date.now();
+  const canLock =
+    isUpcoming &&
+    !prediction.skip &&
+    prediction.bestPick !== null &&
+    !lockedPick;
 
   return (
     <article className="rounded-2xl border border-border bg-card p-4 space-y-3">
@@ -159,8 +187,10 @@ export function HtFtMatchCard({
           </h3>
           <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
             Uzorak PP: {prediction.sampleInfo.homeMatchesUsed} doma ·{" "}
-            {prediction.sampleInfo.awayMatchesUsed} gost · λ1P {prediction.lambda1HHome.toFixed(2)}–
-            {prediction.lambda1HAway.toFixed(2)} · λ2P {prediction.lambda2HBaseHome.toFixed(2)}–
+            {prediction.sampleInfo.awayMatchesUsed} gost · λ1P{" "}
+            {prediction.lambda1HHome.toFixed(2)}–
+            {prediction.lambda1HAway.toFixed(2)} · λ2P{" "}
+            {prediction.lambda2HBaseHome.toFixed(2)}–
             {prediction.lambda2HBaseAway.toFixed(2)}
           </p>
         </div>
@@ -206,7 +236,11 @@ export function HtFtMatchCard({
               }`}
             >
               <span>{code}</span>
-              <span className={isBest ? "text-primary font-bold" : "text-foreground"}>
+              <span
+                className={
+                  isBest ? "text-primary font-bold" : "text-foreground"
+                }
+              >
                 {pct(prob)}
               </span>
             </div>
@@ -238,7 +272,12 @@ export function HtFtMatchCard({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-primary">
                 {prediction.transitionAdvice.headline} (
-                {pct(prediction.probabilities[prediction.transitionAdvice.recommendedCode])})
+                {pct(
+                  prediction.probabilities[
+                    prediction.transitionAdvice.recommendedCode
+                  ],
+                )}
+                )
               </span>
               <span className="text-[11px] text-muted-foreground">
                 Čisti preokret (1/2, 2/1) nije realan
@@ -285,7 +324,8 @@ export function HtFtMatchCard({
             const active =
               prediction.transitionAdvice.needed &&
               prediction.transitionAdvice.recommendedCode === cell.code;
-            const isComeback = active && prediction.transitionAdvice.kind === "comeback";
+            const isComeback =
+              active && prediction.transitionAdvice.kind === "comeback";
             return (
               <div
                 key={cell.code}
@@ -297,7 +337,9 @@ export function HtFtMatchCard({
                       : "border-border/50 bg-background/50"
                 }`}
               >
-                <div className="text-[11px] text-muted-foreground">{cell.label}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {cell.label}
+                </div>
                 <div
                   className={`font-semibold ${
                     isComeback
@@ -334,7 +376,9 @@ export function HtFtMatchCard({
               </span>
             )}
             {lockedPick.outcome === "void" && (
-              <span className="text-muted-foreground">Poništeno (odgođeno/otkazano)</span>
+              <span className="text-muted-foreground">
+                Poništeno (odgođeno/otkazano)
+              </span>
             )}
             {lockedPick.outcome === "pending" && (
               <span className="text-muted-foreground inline-flex items-center gap-1">
@@ -346,15 +390,19 @@ export function HtFtMatchCard({
       )}
 
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        {(prediction.sampleInfo.homeMatchesUsed < prediction.sampleInfo.minRequiredMatches ||
-          prediction.sampleInfo.awayMatchesUsed < prediction.sampleInfo.minRequiredMatches) && (
+        {(prediction.sampleInfo.homeMatchesUsed <
+          prediction.sampleInfo.minRequiredMatches ||
+          prediction.sampleInfo.awayMatchesUsed <
+            prediction.sampleInfo.minRequiredMatches) && (
           <button
             type="button"
             disabled={hydrating}
             onClick={() => onHydrateMatch(match.eventId)}
             className="min-h-[44px] px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1.5 disabled:opacity-50"
           >
-            {hydrating ? "Dohvaćam 2026+ uzorke..." : "Dohvati uzorak timova (8+)"}
+            {hydrating
+              ? "Dohvaćam 2026+ uzorke..."
+              : "Dohvati uzorak timova (8+)"}
           </button>
         )}
 
@@ -366,7 +414,9 @@ export function HtFtMatchCard({
             className="min-h-[44px] px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <Lock size={14} />
-            {locking ? "Zaključavanje..." : `Zaključaj tip (${prediction.bestPick})`}
+            {locking
+              ? "Zaključavanje..."
+              : `Zaključaj tip (${prediction.bestPick})`}
           </button>
         )}
 
@@ -391,7 +441,8 @@ export function HtFtMatchCard({
                 ? "Sakrij AI vijeće"
                 : "Prikaži AI vijeće"
               : "Pitaj AI vijeće"}
-          {council && (expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
+          {council &&
+            (expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
         </button>
       </div>
 
