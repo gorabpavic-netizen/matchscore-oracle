@@ -38,7 +38,7 @@ function readCached(url: string, ttlMs: number): Promise<unknown> {
 const STANDINGS_TTL_MS = 30 * 60 * 1000;
 const SCOREBOARD_TTL_MS = 5 * 60 * 1000;
 const SUMMARY_TTL_MS = 10 * 60 * 1000;
-const MAX_SUMMARY_ENRICH = 48;
+const MAX_SUMMARY_ENRICH = 84;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -54,6 +54,8 @@ function applySummaryContext(target: Fixture, ctx: EspnSummaryContext): void {
   if (ctx.homeRecord) target.homeRecord = ctx.homeRecord;
   if (ctx.awayRecord) target.awayRecord = ctx.awayRecord;
   if (ctx.h2h) target.h2h = ctx.h2h;
+  const hadStandingsAvg =
+    target.homeAvgFor !== undefined || target.awayAvgFor !== undefined;
   const hAvgFor = blendAvg(target.homeAvgFor, ctx.homeAvgFor, target.homeRecentGames);
   const hAvgAg = blendAvg(target.homeAvgAgainst, ctx.homeAvgAgainst, target.homeRecentGames);
   const aAvgFor = blendAvg(target.awayAvgFor, ctx.awayAvgFor, target.awayRecentGames);
@@ -62,6 +64,9 @@ function applySummaryContext(target: Fixture, ctx: EspnSummaryContext): void {
   if (hAvgAg !== undefined) target.homeAvgAgainst = hAvgAg;
   if (aAvgFor !== undefined) target.awayAvgFor = aAvgFor;
   if (aAvgAg !== undefined) target.awayAvgAgainst = aAvgAg;
+  if (hadStandingsAvg && (ctx.homeAvgFor !== undefined || ctx.awayAvgFor !== undefined)) {
+    target.formBlended = true;
+  }
   if (ctx.homeRecentGames !== undefined) {
     target.homeRecentGames = Math.max(target.homeRecentGames ?? 0, ctx.homeRecentGames);
   }
@@ -228,9 +233,10 @@ export async function findEspnMatches(input: {
   );
   const list = [...unique.values()].sort((a, b) => a.kickoff.localeCompare(b.kickoff));
 
-  // Enrich upcoming matches with ESPN summary for Bet365 odds, real form, records, and H2H.
+  // Enrich upcoming matches (full 7-day slate up to 84 matches, concurrency 8) with ESPN summary
+  // for Bet365 odds, recency-weighted form, records, H2H, rest days, and injuries.
   const upcoming = list.filter((f) => f.status === "NS").slice(0, MAX_SUMMARY_ENRICH);
-  const summaries = await mapWithConcurrency(upcoming, 6, async (f) => {
+  const summaries = await mapWithConcurrency(upcoming, 8, async (f) => {
     const slug = f.leagueId ? ESPN_LEAGUES[f.leagueId] : undefined;
     const eventId = f.id.replace(/^espn-/, "");
     if (!slug || !/^\d+$/.test(eventId)) return null;

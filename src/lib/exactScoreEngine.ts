@@ -3,6 +3,7 @@ import {
   dixonColesFactor,
   effectiveFixtureOdds,
   poisson,
+  resolveMarketLambdas,
 } from "./calculationEngine";
 import { resolveLeagueProfile } from "./leagueProfiles";
 
@@ -56,6 +57,8 @@ export type MainTipRecommendation = {
   marketCategoryEn: string;
   probability: number;
   fairOdd: number;
+  marketOdd?: number | null;
+  quarterKellyPct?: number;
   rationaleHr: string;
   rationaleEn: string;
 };
@@ -150,6 +153,12 @@ export type ExactScoreMatchEvaluation = {
   coherenceChecks: string[];
   lineupStatusEn: string;
   lineupStatusHr: string;
+  /** Combined probability of the primary score plus the 2 alternatives. */
+  top3Coverage?: number;
+  /** Source quality badge for transparency. */
+  dataQuality?: "full" | "odds" | "estimated";
+  /** Score selection mode actually used ("pure" = top 3 probability, "cluster" = dominant 1X2+O/U cluster). */
+  scoreSelection?: "pure" | "cluster";
 };
 
 export type PublishedExactScorePrediction = {
@@ -262,7 +271,9 @@ function parseFormSequence(formStr?: string): { sequence: string; points: number
 export function evaluateExactScoreMatch(
   fixture: Fixture,
   mode: "realistic" | "value" = "realistic",
+  options: { scoreSelection?: "pure" | "cluster" } = {},
 ): ExactScoreMatchEvaluation {
+  const scoreSelection: "pure" | "cluster" = options.scoreSelection ?? "pure";
   const home = fixture.home?.trim();
   const away = fixture.away?.trim();
   if (!home || !away) {
@@ -399,36 +410,52 @@ export function evaluateExactScoreMatch(
     }
   }
 
-  // --- PILLAR 3: Goals Scored & Conceded (split Home vs Away) ---
+  // --- PILLAR 3: Goals Scored & Conceded ---
+  const hasTeamGoalSplits =
+    fixture.homeAvgFor !== undefined &&
+    fixture.homeAvgFor > 0 &&
+    fixture.awayAvgFor !== undefined &&
+    fixture.awayAvgFor > 0;
   const homeAtHomeAvgFor = fixture.homeAvgFor !== undefined && fixture.homeAvgFor > 0 ? fixture.homeAvgFor : baseLh;
   const homeAtHomeAvgAgainst = fixture.homeAvgAgainst !== undefined && fixture.homeAvgAgainst > 0 ? fixture.homeAvgAgainst : baseLa;
   const awayAtAwayAvgFor = fixture.awayAvgFor !== undefined && fixture.awayAvgFor > 0 ? fixture.awayAvgFor : baseLa;
   const awayAtAwayAvgAgainst = fixture.awayAvgAgainst !== undefined && fixture.awayAvgAgainst > 0 ? fixture.awayAvgAgainst : baseLh;
 
-  // --- PILLAR 4: xG Attack & Defense Ratings ---
-  const attackStrengthHome = round2(homeAtHomeAvgFor / baseLh);
-  const defenseVulnerabilityHome = round2(homeAtHomeAvgAgainst / baseLa);
-  const attackStrengthAway = round2(awayAtAwayAvgFor / baseLa);
-  const defenseVulnerabilityAway = round2(awayAtAwayAvgAgainst / baseLh);
+  // --- PILLAR 4: Attack & Defense Ratings ---
+  // ESPN standings & recent-form goal averages are overall (home+away combined), so normalize
+  // against the neutral per-team average rather than baseLh vs baseLa (which would invert home/away!).
+  const teamBaseline = (baseLh + baseLa) / 2;
+  const attackStrengthHome = round2(homeAtHomeAvgFor / teamBaseline);
+  const defenseVulnerabilityHome = round2(homeAtHomeAvgAgainst / teamBaseline);
+  const attackStrengthAway = round2(awayAtAwayAvgFor / teamBaseline);
+  const defenseVulnerabilityAway = round2(awayAtAwayAvgAgainst / teamBaseline);
 
-  // Raw lambdas from attack vs defense
-  let rawLh = baseLh * attackStrengthHome * defenseVulnerabilityAway;
-  let rawLa = baseLa * attackStrengthAway * defenseVulnerabilityHome;
+  // Raw lambdas from overall attack vs defense before home advantage or market anchor
+  let rawLh = teamBaseline * attackStrengthHome * defenseVulnerabilityAway;
+  let rawLa = teamBaseline * attackStrengthAway * defenseVulnerabilityHome;
 
-  // Blend with form (moderate) and H2H (strictly low weight)
-  rawLh = rawLh * (0.85 + formFactorH * 0.15) * h2hFactorH;
-  rawLa = rawLa * (0.85 + formFactorA * 0.15) * h2hFactorA;
+  // Avoid double-counting recent form when ESPN summary already blended standings + recent results.
+  const formBlendWeight = fixture.formBlended ? 0.05 : 0.14;
+  rawLh = rawLh * (1 - formBlendWeight + formFactorH * formBlendWeight) * h2hFactorH;
+  rawLa = rawLa * (1 - formBlendWeight + formFactorA * formBlendWeight) * h2hFactorA;
 
-  // Market odds blending (if real prices exist, adjust spread without compressing variance)
+  // Continuous Shin/power market-implied lambdas (replaces the old 3-bucket step function).
   const resolved = effectiveFixtureOdds(fixture);
+  const hasRealOdds = Boolean(resolved && !fixture.estimated);
+  let consensusApplied = false;
   if (resolved && !fixture.estimated) {
-    const impliedH = 1.35 + (resolved.odds.home < 1.9 ? 0.45 : resolved.odds.home > 3.5 ? -0.35 : 0);
-    const impliedA = 1.10 + (resolved.odds.away < 2.2 ? 0.35 : resolved.odds.away > 3.5 ? -0.30 : 0);
-    rawLh = round2(rawLh * 0.55 + impliedH * 0.45);
-    rawLa = round2(rawLa * 0.55 + impliedA * 0.45);
+    try {
+      const mkt = resolveMarketLambdas(resolved.odds, fixture.league, fixture.books);
+      consensusApplied = mkt.consensusApplied;
+      const mktWeight = hasTeamGoalSplits ? 0.58 : 0.78;
+      rawLh = round2(rawLh * (1 - mktWeight) + mkt.home * mktWeight);
+      rawLa = round2(rawLa * (1 - mktWeight) + mkt.away * mktWeight);
+    } catch {
+      // Leave statistical rawLh/rawLa intact if odds are malformed.
+    }
   }
 
-  // --- PILLAR 5: Injuries, Suspensions, Lineup Changes & Motivation ---
+  // --- PILLAR 5: Injuries, Rest Days & Honest Record Context ---
   let restModH = 1.0;
   let restModA = 1.0;
   const injuriesHome = fixture.homeInjuries ?? 0;
@@ -436,22 +463,25 @@ export function evaluateExactScoreMatch(
 
   if (fixture.homeRestDays !== undefined && fixture.awayRestDays !== undefined) {
     const diff = fixture.homeRestDays - fixture.awayRestDays;
-    if (diff <= -3) restModH *= 0.96;
-    if (diff >= 3) restModA *= 0.96;
+    if (diff <= -4) restModH *= 0.94;
+    else if (diff <= -2) restModH *= 0.97;
+    if (diff >= 4) restModA *= 0.94;
+    else if (diff >= 2) restModA *= 0.97;
   }
   if (injuriesHome > 0) {
-    restModH *= Math.max(0.85, 1 - injuriesHome * 0.035);
+    restModH *= Math.max(0.88, 1 - injuriesHome * 0.025);
   }
   if (injuriesAway > 0) {
-    restModA *= Math.max(0.85, 1 - injuriesAway * 0.035);
+    restModA *= Math.max(0.88, 1 - injuriesAway * 0.025);
   }
 
-  // Motivation tag derived from records or league context
-  let motivationTagHr = "Standardno prvenstvo (visok fokus)";
-  let motivationTagEn = "Standard league match (high focus)";
+  // Honest record label without fabricating fixture stakes/motivation.
+  let motivationTagHr = "Nema podatka o tablici";
+  let motivationTagEn = "No table record available";
   if (fixture.homeRecord || fixture.awayRecord) {
-    motivationTagHr = "Ključna borba za pozicije / bodove";
-    motivationTagEn = "Crucial table position / points battle";
+    const recText = [fixture.homeRecord, fixture.awayRecord].filter(Boolean).join(" vs ");
+    motivationTagHr = `Omjer u ligi: ${recText}`;
+    motivationTagEn = `League record: ${recText}`;
   }
 
   const realDataAvailable = Boolean(
@@ -459,15 +489,22 @@ export function evaluateExactScoreMatch(
       fixture.homeForm ||
       fixture.h2h ||
       fixture.homeInjuries !== undefined ||
-      (resolved && !fixture.estimated),
+      hasRealOdds,
   );
+
+  const dataQuality: "full" | "odds" | "estimated" =
+    hasRealOdds && (hasTeamGoalSplits || Boolean(fixture.homeForm) || Boolean(fixture.h2h))
+      ? "full"
+      : hasRealOdds
+        ? "odds"
+        : "estimated";
 
   const pillars: EaglePredictPillars = {
     formHome,
     formAway,
     h2hSummary,
     h2hMatchesAnalyzed,
-    h2hWeightPct: 10,
+    h2hWeightPct: fixture.formBlended ? 4 : 10,
     homeAtHomeAvgFor,
     homeAtHomeAvgAgainst,
     awayAtAwayAvgFor,
@@ -485,8 +522,9 @@ export function evaluateExactScoreMatch(
     realDataAvailable,
   };
 
-  // Final expected goals with home advantage (gamma)
-  const finalLh = round2(Math.max(0.20, Math.min(5.5, rawLh * gamma * restModH)));
+  // Apply home advantage (gamma) ONLY when real market odds do not already price it in.
+  const applyGamma = !hasRealOdds;
+  const finalLh = round2(Math.max(0.20, Math.min(5.5, rawLh * (applyGamma ? gamma : 1) * restModH)));
   const finalLa = round2(Math.max(0.20, Math.min(5.5, rawLa * restModA)));
   const expectedTotal = round2(finalLh + finalLa);
 
@@ -621,54 +659,51 @@ export function evaluateExactScoreMatch(
     scenarioNameHr = "Otvorena taktička utakmica s golovima";
   }
 
-  // All 121 cells scored
+  // All 121 cells scored — NEVER fabricate synthetic bookmaker exact-score odds.
   const allCells: ScoreCell[] = [];
   for (let h = 0; h < SIZE; h++) {
     for (let a = 0; a < SIZE; a++) {
       const p = matrix[h * SIZE + a] ?? 0;
       if (p <= 0) continue;
       const fairOdd = round2(1 / p);
-      const marketOdd = fairOdd * (1.12 + Math.min(0.25, h * 0.05 + a * 0.05));
-      const kelly = computeExactScoreKelly(p, marketOdd);
       allCells.push({
         home: h,
         away: a,
         probability: p,
         fairOdd,
-        marketOdd: round2(marketOdd),
-        evPct: kelly.evPct,
-        edgePct: kelly.edgePct,
-        quarterKellyPct: kelly.quarterKellyPct,
-        worthPlaying: kelly.worthPlaying,
+        marketOdd: null,
+        evPct: null,
+        edgePct: null,
+        quarterKellyPct: 0,
+        worthPlaying: false,
       });
     }
   }
   allCells.sort((x, y) => y.probability - x.probability);
 
-  // Score candidates within dominant cluster
-  const clusterCandidates = allCells.filter((c) => getScoreMacroCluster(c.home, c.away) === dominantCluster);
-  const scoreCandidate = (c: ScoreCell) => {
-    const dist = (c.home - finalLh) ** 2 + (c.away - finalLa) ** 2;
-    return c.probability * Math.exp(-0.25 * dist);
-  };
+  let chosen = allCells[0]!;
+  let alt1 = allCells[1]!;
+  let alt2 = allCells[2]!;
 
-  const pool = clusterCandidates.length > 0 ? [...clusterCandidates] : [...allCells];
-  pool.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
-
-  let chosen = pool[0]!;
-  if (mode === "value") {
-    const maxProb = pool[0]!.probability;
-    const valueEligible = pool.filter((c) => c.probability >= 0.70 * maxProb && (c.evPct ?? -99) > 0);
-    if (valueEligible.length > 0) {
-      valueEligible.sort((a, b) => (b.evPct ?? 0) - (a.evPct ?? 0));
-      chosen = valueEligible[0]!;
-    }
+  if (scoreSelection === "cluster") {
+    const clusterCandidates = allCells.filter(
+      (c) => getScoreMacroCluster(c.home, c.away) === dominantCluster,
+    );
+    const pool = clusterCandidates.length > 0 ? [...clusterCandidates] : [...allCells];
+    pool.sort((a, b) => b.probability - a.probability);
+    chosen = pool[0]!;
+    const remaining = allCells.filter(
+      (c) => !(c.home === chosen.home && c.away === chosen.away),
+    );
+    alt1 = remaining[0]!;
+    alt2 = remaining[1]!;
+  } else if (mode === "value") {
+    // Without real exact-score market odds, "value" stays safely on pure top-probability cells.
+    chosen = allCells[0]!;
+    alt1 = allCells[1]!;
+    alt2 = allCells[2]!;
   }
-
-  // Alternative 1 and Alternative 2 (must be distinct from chosen)
-  const remaining = allCells.filter((c) => !(c.home === chosen.home && c.away === chosen.away));
-  const alt1 = remaining[0]!;
-  const alt2 = remaining[1]!;
+  const top3Coverage = round4(chosen.probability + alt1.probability + alt2.probability);
 
   // --- GLAVNI TIP (EaglePredict Main Tip Recommendation) ---
   let mainTip: MainTipRecommendation;
@@ -778,19 +813,54 @@ export function evaluateExactScoreMatch(
     };
   }
 
+  // Attach real bookmaker marketOdd & quarter-Kelly stake ONLY when an exact market odd exists.
+  const mainTipMarketOdd = (() => {
+    if (!hasRealOdds || !resolved) return null;
+    const o = resolved.odds;
+    switch (mainTip.type) {
+      case "HOME_WIN":
+        return o.home;
+      case "DRAW":
+        return o.draw;
+      case "AWAY_WIN":
+        return o.away;
+      case "OVER_25":
+        return o.over25 ?? null;
+      case "UNDER_25":
+        return o.under25 ?? null;
+      case "BTTS_YES":
+        return o.bttsYes ?? null;
+      case "BTTS_NO":
+        return o.bttsNo ?? null;
+      default:
+        return null;
+    }
+  })();
+  const mainTipKelly = computeExactScoreKelly(mainTip.probability, mainTipMarketOdd);
+  mainTip = {
+    ...mainTip,
+    marketOdd: mainTipMarketOdd,
+    quarterKellyPct: mainTipKelly.quarterKellyPct,
+  };
+
   // Short EaglePredict style explanation
-  const shortExplanationHr = `EaglePredict analiza (forma, H2H, domaći/gostujući golovi, xG ${finalLh.toFixed(2)}:${finalLa.toFixed(2)}) izdvaja ${chosen.home}:${chosen.away} kao najvjerojatniji točan rezultat (${pct(chosen.probability)}). Alternative su ${alt1.home}:${alt1.away} (${pct(alt1.probability)}) i ${alt2.home}:${alt2.away} (${pct(alt2.probability)}), uz glavni tip [${mainTip.titleHr}].`;
+  const shortExplanationHr = `Analiza (forma, H2H, golovi, ${hasRealOdds ? "Shin tržišne kvote, " : ""}xG ${finalLh.toFixed(2)}:${finalLa.toFixed(2)}) izdvaja ${chosen.home}:${chosen.away} (${pct(chosen.probability)}). Alternative su ${alt1.home}:${alt1.away} (${pct(alt1.probability)}) i ${alt2.home}:${alt2.away} (${pct(alt2.probability)}) — zbrojna Top-3 pokrivenost ${pct(top3Coverage)}. Glavni tip: [${mainTip.titleHr}].`;
 
-  const shortExplanationEn = `EaglePredict 5-pillar analysis (form, H2H, home/away splits, xG ${finalLh.toFixed(2)}:${finalLa.toFixed(2)}) pinpoints ${chosen.home}:${chosen.away} as the primary correct score (${pct(chosen.probability)}). Top alternatives are ${alt1.home}:${alt1.away} (${pct(alt1.probability)}) and ${alt2.home}:${alt2.away} (${pct(alt2.probability)}), backed by main tip [${mainTip.titleEn}].`;
+  const shortExplanationEn = `Analysis (form, H2H, goals, ${hasRealOdds ? "Shin market odds, " : ""}xG ${finalLh.toFixed(2)}:${finalLa.toFixed(2)}) pinpoints ${chosen.home}:${chosen.away} (${pct(chosen.probability)}). Alternatives are ${alt1.home}:${alt1.away} (${pct(alt1.probability)}) and ${alt2.home}:${alt2.away} (${pct(alt2.probability)}) — Top-3 coverage ${pct(top3Coverage)}. Main tip: [${mainTip.titleEn}].`;
 
-  const rationaleHr = `5-stupanjska analiza (forma: ${formHome.sequence} vs ${formAway.sequence}, xG: ${finalLh.toFixed(2)} prema ${finalLa.toFixed(2)}, ukupno Λ = ${expectedTotal.toFixed(2)}). Vjerojatnosti: 1 (${pct(homeWin)}) · X (${pct(draw)}) · 2 (${pct(awayWin)}), Over 2.5 ${pct(over25)}, BTTS ${pct(bttsYes)}. Glavni rezultat: ${chosen.home}:${chosen.away} (${pct(chosen.probability)}).`;
-  const rationaleEn = `5-pillar analysis (form: ${formHome.sequence} vs ${formAway.sequence}, xG: ${finalLh.toFixed(2)} vs ${finalLa.toFixed(2)}, total Λ = ${expectedTotal.toFixed(2)}). Probabilities: 1 (${pct(homeWin)}) · X (${pct(draw)}) · 2 (${pct(awayWin)}), Over 2.5 ${pct(over25)}, BTTS ${pct(bttsYes)}. Primary score: ${chosen.home}:${chosen.away} (${pct(chosen.probability)}).`;
+  const rationaleHr = `Model (forma: ${formHome.sequence} vs ${formAway.sequence}, xG: ${finalLh.toFixed(2)} prema ${finalLa.toFixed(2)}, ukupno Λ = ${expectedTotal.toFixed(2)}). Vjerojatnosti: 1 (${pct(homeWin)}) · X (${pct(draw)}) · 2 (${pct(awayWin)}), Over 2.5 ${pct(over25)}, BTTS ${pct(bttsYes)}. Top-3 rezultati pokrivaju ${pct(top3Coverage)}.`;
+  const rationaleEn = `Model (form: ${formHome.sequence} vs ${formAway.sequence}, xG: ${finalLh.toFixed(2)} vs ${finalLa.toFixed(2)}, total Λ = ${expectedTotal.toFixed(2)}). Probabilities: 1 (${pct(homeWin)}) · X (${pct(draw)}) · 2 (${pct(awayWin)}), Over 2.5 ${pct(over25)}, BTTS ${pct(bttsYes)}. Top-3 scores cover ${pct(top3Coverage)}.`;
 
   const coherenceChecks: string[] = [
     "Matrica normalizirana (1.000)",
     `Makro klaster: ${dominantCluster}`,
     "1X2 / O-U / BTTS koherentni",
-    "EaglePredict 5 stupova",
+    hasRealOdds
+      ? consensusApplied
+        ? "Shin konsenzus više kladionica"
+        : "Kontinuirane Shin tržišne kvote"
+      : "Procjena bez tržišnih kvota",
+    scoreSelection === "pure" ? "Top-3 čista vjerojatnost" : "Usklađeno s dominantnim klasterom",
   ];
 
   return {
@@ -836,8 +906,11 @@ export function evaluateExactScoreMatch(
     under35,
     noArbitrageOk: true,
     coherenceChecks,
-    lineupStatusEn: fixture.estimated ? "Lineup projection" : "Official verified",
-    lineupStatusHr: fixture.estimated ? "Projekcija sastava" : "Službeno potvrđeno",
+    lineupStatusEn: dataQuality === "full" ? "Odds + team stats" : dataQuality === "odds" ? "Bookmaker odds only" : "Table estimate only",
+    lineupStatusHr: dataQuality === "full" ? "Prave kvote + statistika" : dataQuality === "odds" ? "Samo tržišne kvote" : "Procjena s tablice",
+    top3Coverage,
+    dataQuality,
+    scoreSelection,
   };
 }
 

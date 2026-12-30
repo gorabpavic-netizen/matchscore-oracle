@@ -63,6 +63,8 @@ import { MarketValidationBanner } from "@/components/oracle/MarketValidationBann
 import { fairHints } from "@/lib/marketHints";
 import { completeMatchOdds, canLoadMatchOdds } from "@/lib/automaticOdds";
 import { shareImage } from "@/lib/downloads";
+import { LEAGUE_PROFILES } from "@/lib/leagueProfiles";
+import { fitCalibrationProfile } from "@/lib/calibration";
 
 /** Cleared by the browser when the tab closes. */
 const KEY_STORAGE = "scoreoracle-api-key";
@@ -191,6 +193,9 @@ export default function ScoreOracle() {
   const [estimatedMarkets, setEstimatedMarkets] = useState<(keyof Odds)[]>([]);
   const [estimateBasis, setEstimateBasis] = useState<Fixture["estimateBasis"]>();
   const [activeBooks, setActiveBooks] = useState<Fixture["books"]>(undefined);
+  const [scoreMode, setScoreMode] = useState<"aligned" | "pure">("aligned");
+  const [useAutoCalibration, setUseAutoCalibration] = useState(true);
+  const calibrationProfile = useMemo(() => fitCalibrationProfile(history), [history]);
   const [homeForm, setHomeForm] = useState("");
   const [awayForm, setAwayForm] = useState("");
   const [homeRecord, setHomeRecord] = useState("");
@@ -353,8 +358,19 @@ export default function ScoreOracle() {
     for (const key of ["homeXg", "awayXg", "homeXga", "awayXga", "homeShots", "awayShots"] as const)
       if (statsInputs[key]?.trim()) stats[key] = Number(statsInputs[key]);
     if (h2hText.trim()) stats.h2h = h2hText;
-       const options: ModelOptions = { stats, context, ...(estimated ? { estimated } : {}), ...(matchLeague ? { league: matchLeague } : {}), estimatedMarkets };
-   adjustedLambdas(1, 1, options);
+    const options: ModelOptions = {
+      stats,
+      context,
+      ...(estimated ? { estimated } : {}),
+      ...(matchLeague ? { league: matchLeague } : {}),
+      ...(activeBooks?.length ? { books: activeBooks } : {}),
+      scoreMode,
+      ...(useAutoCalibration && calibrationProfile.active
+        ? { calibration: calibrationProfile }
+        : {}),
+      estimatedMarkets,
+    };
+    adjustedLambdas(1, 1, options);
     return options;
   }
   async function calculate() {
@@ -783,6 +799,87 @@ export default function ScoreOracle() {
                       />
                     </label>
                   </div>
+                  <div className="mb-3 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-medium text-muted-foreground flex flex-col gap-1">
+                      {t("League profile (goal avg & rho)", "Profil lige (prosjek golova i rho)")}
+                      <select
+                        aria-label={t("League profile", "Profil lige")}
+                        value={
+                          LEAGUE_PROFILES.some((p) => p.label.toLowerCase() === matchLeague.toLowerCase() || p.id === matchLeague.toLowerCase())
+                            ? matchLeague
+                            : ""
+                        }
+                        onChange={(e) => setMatchLeague(e.target.value)}
+                        className="rounded-lg border border-border bg-background px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
+                      >
+                        <option value="">
+                          {matchLeague
+                            ? `${matchLeague} (${t("loaded", "učitano")})`
+                            : t("Default Football (2.70 avg)", "Opći prosjek (2,70 golova)")}
+                        </option>
+                        {LEAGUE_PROFILES.map((p) => (
+                          <option key={p.id} value={p.label}>
+                            {p.label} ({(p.avgHomeGoals + p.avgAwayGoals).toFixed(2)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="text-xs font-medium text-muted-foreground flex flex-col gap-1">
+                      {t("Score pick mode", "Način odabira rezultata")}
+                      <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setScoreMode("aligned")}
+                          className={`flex-1 rounded-md px-2 py-1.5 font-semibold transition-colors ${
+                            scoreMode === "aligned"
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {t("1X2-aligned", "Usklađen s 1X2")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScoreMode("pure")}
+                          className={`flex-1 rounded-md px-2 py-1.5 font-semibold transition-colors ${
+                            scoreMode === "pure"
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {t("Pure max %", "Čisti max %")}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useAutoCalibration}
+                        onChange={(e) => setUseAutoCalibration(e.target.checked)}
+                      />
+                      <span>
+                        {calibrationProfile.active
+                          ? t(
+                              `Auto-calibration ON (T=${calibrationProfile.temperature.toFixed(2)}, n=${calibrationProfile.sampleSize})`,
+                              `Samokalibracija AKTIVNA (T=${calibrationProfile.temperature.toFixed(2)}, n=${calibrationProfile.sampleSize})`,
+                            )
+                          : t(
+                              `Auto-calibration (${calibrationProfile.sampleSize}/15 settled matches)`,
+                              `Samokalibracija (${calibrationProfile.sampleSize}/15 završenih utakmica)`,
+                            )}
+                      </span>
+                    </label>
+                    {activeBooks && activeBooks.length >= 2 && (
+                      <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-emerald-400 font-semibold">
+                        {t(
+                          `Sharp consensus (${activeBooks.length} books)`,
+                          `Konsenzus (${activeBooks.length} kladionice)`,
+                        )}
+                      </span>
+                    )}
+                  </div>
                   <div className="market-group">
                     <div className="market-heading">
                       <span>
@@ -1017,7 +1114,7 @@ export default function ScoreOracle() {
                             hr: "Ključni igrač nedostaje · Gost",
                             effect: "−15%",
                           },
-                          { key: "derby", en: "Derby match", hr: "Derbi utakmica", effect: "+20%" },
+                          { key: "derby", en: "Derby match", hr: "Derbi utakmica", effect: "−6%" },
                           {
                             key: "final",
                             en: "Cup final / high stakes",
@@ -1028,31 +1125,31 @@ export default function ScoreOracle() {
                             key: "homeManager",
                             en: "New manager bounce · Home",
                             hr: "Novi trener · Domaćin",
-                            effect: "+12%",
+                            effect: "+5%",
                           },
                           {
                             key: "awayManager",
                             en: "New manager bounce · Away",
                             hr: "Novi trener · Gost",
-                            effect: "+12%",
+                            effect: "+5%",
                           },
                           {
                             key: "fatigue",
                             en: "Fatigue / midweek · Both teams",
                             hr: "Umor / sredina tjedna · Oba tima",
-                            effect: "−10%",
+                            effect: "−8%",
                           },
                           {
                             key: "homeFatigue",
                             en: "European fatigue · Home",
                             hr: "Europski umor · Domaćin",
-                            effect: "−10%",
+                            effect: "−8%",
                           },
                           {
                             key: "awayFatigue",
                             en: "European fatigue · Away",
                             hr: "Europski umor · Gost",
-                            effect: "−10%",
+                            effect: "−8%",
                           },
                           { key: "weather", en: "Bad weather", hr: "Loše vrijeme", effect: "−8%" },
                         ].map((c) => (
@@ -1208,6 +1305,26 @@ export default function ScoreOracle() {
                                 ? t("Over 2.5", "Više 2.5")
                                 : t("Under 2.5", "Manje 2.5")}
                             </span>
+                            {result.consensusApplied && (
+                              <span>
+                                {t(
+                                  `Consensus (${result.consensusBookCount})`,
+                                  `Konsenzus (${result.consensusBookCount})`,
+                                )}
+                              </span>
+                            )}
+                            {result.calibrationApplied && (
+                              <span>{t("Calibrated", "Kalibrirano")}</span>
+                            )}
+                            {result.pureBestScore &&
+                              (result.pureBestScore.home !== top.home ||
+                                result.pureBestScore.away !== top.away) && (
+                                <span>
+                                  {t("Pure max", "Čisti max")}: {result.pureBestScore.home}–
+                                  {result.pureBestScore.away} (
+                                  {pct(result.pureBestScore.probability)})
+                                </span>
+                              )}
                           </div>
                         </div>
                         <div className="winner-probability">

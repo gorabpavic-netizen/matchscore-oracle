@@ -1,4 +1,4 @@
-import { calculatePrediction, parseH2H, valueBet, type BookOdds, type Odds, type Prediction } from "./calculationEngine";
+import { calculatePrediction, fixtureModelOptions, valueBet, type BookOdds, type Odds, type Prediction } from "./calculationEngine";
 import type { Fixture } from "./appData";
 
 export type PickTier = "safe" | "balanced" | "value";
@@ -183,26 +183,13 @@ export function rankFixturesForTicket(fixtures: Fixture[], limit = 8): RankedMat
     const kickoffMs = Date.parse(f.kickoff);
     if (Number.isFinite(kickoffMs) && kickoffMs < now - 5 * 60 * 1000) continue;
     try {
-      let h2hValid: string | undefined;
-      if (f.h2h) {
-        try {
-          if (parseH2H(f.h2h)) h2hValid = f.h2h;
-        } catch {
-          h2hValid = undefined;
-        }
-      }
-      const p = calculatePrediction(f.odds, {
-        estimated: Boolean(f.estimated),
-        ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
-        ...(f.league ? { league: f.league } : {}),
-        ...(h2hValid ? { stats: { h2h: h2hValid } } : {}),
-      });
+      const p = calculatePrediction(f.odds, fixtureModelOptions(f));
       if (p.warnings.length > 0 && !f.estimated) continue;
       const picks = buildTicketPicks(p, f.odds, f.books);
       const bestSafe = picks.find((x) => x.tier === "safe" && x.probability <= 0.88);
       const bestValue = picks.find((x) => x.tier === "value" && x.probability >= 0.38);
       const margin = (1 / f.odds.home + 1 / f.odds.draw + 1 / f.odds.away - 1) * 100;
-      const realOddsBonus = f.estimated ? -0.15 : 0.1;
+      const realOddsBonus = f.estimated ? -0.25 : 0.12;
       const lowMarginBonus = margin < 6 ? 0.06 : margin > 9 ? -0.08 : 0;
       const qualityScore =
         (bestSafe?.probability ?? 0.5) * 0.65 +

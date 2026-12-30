@@ -107,6 +107,33 @@ export function weightedConsensusOdds(books: BookOdds[]): (Pick<Odds, "home" | "
 }
 
 /**
+ * Returns margin-weighted sharp-book 1X2 odds when 2+ valid bookmakers exist,
+ * preserving O/U and BTTS lines from `base`.
+ */
+export function resolveConsensusOdds(
+  base: Odds,
+  books?: BookOdds[],
+): { odds: Odds; bookCount: number; consensusApplied: boolean } {
+  if (!books || books.length < 2) {
+    return { odds: base, bookCount: books?.length ?? 0, consensusApplied: false };
+  }
+  const cons = weightedConsensusOdds(books);
+  if (!cons || cons.bookCount < 2) {
+    return { odds: base, bookCount: cons?.bookCount ?? books.length, consensusApplied: false };
+  }
+  return {
+    odds: {
+      ...base,
+      home: cons.home,
+      draw: cons.draw,
+      away: cons.away,
+    },
+    bookCount: cons.bookCount,
+    consensusApplied: true,
+  };
+}
+
+/**
  * Closing Line Value (CLV): positive means the taken/opening price beat the fair closing price.
  */
 export function closingLineValue(openingOdd: number, fairClosingProbability: number): number | null {

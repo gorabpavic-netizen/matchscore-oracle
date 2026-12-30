@@ -76,6 +76,7 @@ export function ExactScoreTab({
   const [selectedLeague, setSelectedLeague] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [predictionMode] = useState<"realistic" | "value">("realistic");
+  const [scoreSelection, setScoreSelection] = useState<"pure" | "cluster">("pure");
   const [expandHeatmap, setExpandHeatmap] = useState(false);
   const [expandPillars, setExpandPillars] = useState(true);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -172,14 +173,14 @@ export function ExactScoreTab({
     }
   }, [fixtures, filteredFixtures, selectedFixtureId]);
 
-  // Evaluate every match in the 7-day slate using the EXACT unchanged prediction engine
+  // Evaluate every match in the 7-day slate with upgraded continuous Shin-implied matrix
   const evaluationsById = useMemo(() => {
     const map = new Map<string, ExactScoreMatchEvaluation>();
     for (const f of fixtures) {
-      map.set(String(f.id), evaluateExactScoreMatch(f, predictionMode));
+      map.set(String(f.id), evaluateExactScoreMatch(f, predictionMode, { scoreSelection }));
     }
     return map;
-  }, [fixtures, predictionMode]);
+  }, [fixtures, predictionMode, scoreSelection]);
 
   // Current selected fixture evaluation
   const currentFixture = useMemo(() => {
@@ -207,9 +208,9 @@ export function ExactScoreTab({
     }
     return (
       evaluationsById.get(String(currentFixture.id)) ??
-      evaluateExactScoreMatch(currentFixture, predictionMode)
+      evaluateExactScoreMatch(currentFixture, predictionMode, { scoreSelection })
     );
-  }, [currentFixture, evaluationsById, predictionMode]);
+  }, [currentFixture, evaluationsById, predictionMode, scoreSelection]);
 
   // Check if current fixture is published
   const existingPublished = useMemo(() => {
@@ -883,8 +884,48 @@ export function ExactScoreTab({
                   )}
                 </div>
 
-                {/* MAIN EAGLEPREDICT PREDICTION BOX */}
+                {/* MAIN PREDICTION BOX */}
                 <div className="rounded-xl border border-primary/50 bg-gradient-to-br from-primary/10 via-card to-card p-6 space-y-5 shadow-sm">
+                  {/* Data Quality & Score Selection Toggle */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/60">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                        currentEval.dataQuality === "full"
+                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                          : currentEval.dataQuality === "odds"
+                            ? "bg-sky-500/15 text-sky-400 border-sky-500/30"
+                            : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                      }`}
+                    >
+                      {hr ? currentEval.lineupStatusHr : currentEval.lineupStatusEn}
+                    </span>
+
+                    <div className="inline-flex rounded-lg border border-border bg-background/60 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setScoreSelection("pure")}
+                        className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                          scoreSelection === "pure"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {t("Top-3 probability", "Najvjerojatniji (Top 3)")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setScoreSelection("cluster")}
+                        className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                          scoreSelection === "cluster"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {t("1X2-aligned cluster", "Usklađen s 1X2")}
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Results & Alternatives Display */}
                   <div className="grid gap-4 md:grid-cols-2 items-center">
                     {/* Primary Score Highlight */}
@@ -907,6 +948,14 @@ export function ExactScoreTab({
                           </span>
                         </div>
                       </div>
+                      {currentEval.top3Coverage !== undefined && (
+                        <div className="text-[11px] text-muted-foreground">
+                          {t("Top-3 combined coverage", "Zbrojna Top-3 pokrivenost")}:{" "}
+                          <strong className="text-foreground tabular-nums">
+                            {pct(currentEval.top3Coverage)}
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
                     {/* 2 Alternatives */}
@@ -978,12 +1027,27 @@ export function ExactScoreTab({
                     {hr ? currentEval.shortExplanationHr : currentEval.shortExplanationEn}
                   </div>
 
-                  <div className="flex items-center justify-between pt-1 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                     <span className="text-muted-foreground">
-                      {t("Recommended 0.25× Kelly stake", "Preporučeni 0,25× Kelly ulog")}:{" "}
-                      <strong className="text-foreground">
-                        {currentEval.selectedScore.quarterKellyPct}%
-                      </strong>
+                      {currentEval.mainTip.marketOdd ? (
+                        <>
+                          {t("Market odd", "Tržišna kvota")}:{" "}
+                          <strong className="text-foreground tabular-nums">
+                            {currentEval.mainTip.marketOdd.toFixed(2)}
+                          </strong>{" "}
+                          · {t("0.25× Kelly stake", "0,25× Kelly ulog")}:{" "}
+                          <strong className="text-foreground tabular-nums">
+                            {currentEval.mainTip.quarterKellyPct && currentEval.mainTip.quarterKellyPct > 0
+                              ? `${currentEval.mainTip.quarterKellyPct}%`
+                              : t("No edge", "Bez ruba")}
+                          </strong>
+                        </>
+                      ) : (
+                        t(
+                          "No direct bookmaker odd for this tip (fair odd shown above).",
+                          "Nema izravne tržišne kvote za ovaj tip (prikazan je fer tečaj).",
+                        )
+                      )}
                     </span>
                     <button
                       className="subtle-button text-xs"

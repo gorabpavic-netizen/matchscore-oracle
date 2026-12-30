@@ -23,6 +23,7 @@ import {
   buildProjectedLeagueTables,
   buildStatisticalCouncil,
   computeAgentLeaderboard,
+  computeCouncilAgentWeights,
   computeCouncilConsensus,
   parseScorePair,
   runQuickAsk,
@@ -182,6 +183,8 @@ export function CouncilTab({
   }, [records]);
 
   // Build instant 5-model blind panel across all upcoming loaded fixtures.
+  const agentWeights = useMemo(() => computeCouncilAgentWeights(records), [records]);
+
   // Re-compute consensus cleanly from stored verdicts if an older localStorage record lacked new derived fields.
   const evaluated = useMemo(() => {
     return fixtures.map((fixture) => {
@@ -199,6 +202,7 @@ export function CouncilTab({
               fixture.home,
               fixture.away,
               saved.consensus.sources,
+              agentWeights,
             );
         return {
           fixture,
@@ -208,10 +212,16 @@ export function CouncilTab({
         };
       }
       const verdicts = buildStatisticalCouncil(fixture);
-      const consensus = computeCouncilConsensus(verdicts, fixture.home, fixture.away);
+      const consensus = computeCouncilConsensus(
+        verdicts,
+        fixture.home,
+        fixture.away,
+        [],
+        agentWeights,
+      );
       return { fixture, verdicts, consensus, tracked: false };
     });
-  }, [fixtures, recordByFixture]);
+  }, [fixtures, recordByFixture, agentWeights]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

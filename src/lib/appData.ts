@@ -73,6 +73,8 @@ export type Fixture = {
   /** Count of Out/Doubtful/Suspended players reported in pre-match summary. */
   homeInjuries?: number | undefined;
   awayInjuries?: number | undefined;
+  /** True when homeAvgFor/awayAvgFor already blend season standings with recent form. */
+  formBlended?: boolean | undefined;
 };
 export const LEAGUES = [
   { id: 39, name: "Premier League" },

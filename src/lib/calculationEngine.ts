@@ -1,5 +1,5 @@
 import { resolveLeagueProfile } from "./leagueProfiles";
-import { shinProbabilities } from "./marketSharpness";
+import { resolveConsensusOdds, shinProbabilities } from "./marketSharpness";
 
 /** Client-only statistical model. No prediction service or historical training data. */
 export type Odds = {
@@ -40,6 +40,17 @@ export type MatchContext = {
   fatigue?: boolean;
   weather?: boolean;
 };
+export type CalibrationProfile = {
+  /** Log-loss-fitted probability temperature (1.0 = neutral, >1 flattens, <1 sharpens). */
+  temperature: number;
+  /** Residual Dixon–Coles low-score rho tweak learned from settled draws (bounded [-0.04, 0.04]). */
+  rhoAdjust: number;
+  /** Number of settled real matches behind this calibration. */
+  sampleSize: number;
+  /** True when sampleSize is large enough for calibration to activate safely. */
+  active: boolean;
+};
+
 export type ModelOptions = {
   stats?: AdvancedStats;
   context?: MatchContext;
@@ -49,7 +60,24 @@ export type ModelOptions = {
   estimated?: boolean;
   /** Model-derived display prices are not independent evidence. 1X2 remains the base prior. */
   estimatedMarkets?: (keyof Odds)[];
+  /** Optional multi-bookmaker quotes; automatically upgrades 1X2 anchor via margin-weighted consensus. */
+  books?: BookOdds[];
+  /** Score selection mode: "aligned" blends OUTCOME_WEIGHT, "pure" selects max-probability cell. */
+  scoreMode?: "aligned" | "pure";
+  /** Optional closed-loop calibration profile fitted from settled History entries. */
+  calibration?: CalibrationProfile;
 };
+
+/**
+ * Conservative, bounded proxy converting shots on target per match into expected goals
+ * ONLY when real xG/xGA inputs are missing. Typical conversion sits around 0.30 goals/SoT.
+ */
+export function shotsToXgProxy(shotsOnTarget: number, leagueAvg = 1.35): number {
+  const clamped = Math.max(0, Math.min(20, shotsOnTarget));
+  const raw = clamped * 0.30;
+  // Shrink gently toward league average so extreme single-stat inputs never explode.
+  return Math.max(0.25, Math.min(3.8, raw * 0.78 + leagueAvg * 0.22));
+}
 export function parseH2H(
   text: string,
 ): { home: number; away: number; count: number; draws: number } | null {
@@ -101,6 +129,9 @@ export function adjustedLambdas(
         : stats.homeXg;
     const targetHome = Math.min(leagueAvgHome * 3.5, Math.max(0.1, rawHome));
     home = 0.65 * targetHome + 0.35 * home;
+  } else if (stats.homeShots !== undefined) {
+    const proxy = shotsToXgProxy(stats.homeShots, leagueAvgHome);
+    home = 0.25 * proxy + 0.75 * home;
   }
   if (stats.awayXg !== undefined) {
     const rawAway =
@@ -109,6 +140,9 @@ export function adjustedLambdas(
         : stats.awayXg;
     const targetAway = Math.min(leagueAvgAway * 3.5, Math.max(0.1, rawAway));
     away = 0.65 * targetAway + 0.35 * away;
+  } else if (stats.awayShots !== undefined) {
+    const proxy = shotsToXgProxy(stats.awayShots, leagueAvgAway);
+    away = 0.25 * proxy + 0.75 * away;
   }
   const h2h = parseH2H(stats.h2h ?? "");
   if (h2h) {
@@ -194,6 +228,14 @@ export type Prediction = {
   topScores: Score[];
   models: { name: string; weight: number; topScores: Score[] }[];
   firstScorerHome: number;
+  /** Highest-probability exact score cell ignoring OUTCOME_WEIGHT. */
+  pureBestScore?: Score;
+  /** True when multi-bookmaker margin-weighted consensus replaced single-book 1X2 odds. */
+  consensusApplied?: boolean;
+  /** Number of valid bookmakers included in consensus (when available). */
+  consensusBookCount?: number;
+  /** True when a settled-History CalibrationProfile adjusted the distribution. */
+  calibrationApplied?: boolean;
 };
 export const WARNINGS = {
   estimated: {
@@ -205,8 +247,8 @@ export const WARNINGS = {
     hr: "Unesene kvote se međusobno ne slažu. Budite dodatno oprezni s prognozom.",
   },
   shots: {
-    en: "Shots on target are supporting data only and do not change the goals estimate.",
-    hr: "Udarci u okvir su samo pomoćni podatak i ne mijenjaju procjenu golova.",
+    en: "Shots on target were used as a bounded xG proxy because xG/xGA values were missing.",
+    hr: "Udarci u okvir korišteni su kao ograničena xG procjena jer pravi xG/xGA nedostaju.",
   },
 } as const;
 export const ENSEMBLE_WEIGHTS = [0.35, 0.3, 0.25, 0.1] as const;
@@ -535,11 +577,70 @@ const TYPICAL_AWAY = 1.23;
 const SHRINK_GAMES = 8;
 /** Typical margin on a one-sided price, where the opposite odds are unknown. */
 const ONE_SIDED_MARGIN = 1.05;
+/** Applies mild probability temperature scaling (p^(1/T)) to a normalized matrix. */
+function applyMatrixTemperature(ps: number[], temperature: number): number[] {
+  const safeT = Math.max(0.75, Math.min(1.45, temperature));
+  if (Math.abs(safeT - 1) < 1e-3) return ps;
+  const invT = 1 / safeT;
+  return normalize(ps.map((p) => Math.pow(Math.max(p, EPS), invT)));
+}
+
+/**
+ * Extracts continuous Shin/power-implied expected goals directly from market odds
+ * (1X2 + optional O/U and BTTS lines). Used by ExactScore and downstream modules.
+ */
+export function resolveMarketLambdas(
+  odds: Odds,
+  league?: string,
+  books?: BookOdds[],
+): { home: number; away: number; error: number; consensusApplied: boolean; bookCount: number } {
+  const cons = resolveConsensusOdds(odds, books);
+  const effective = cons.odds;
+  const profile = league ? resolveLeagueProfile(league) : null;
+  const priorTotal = profile ? profile.avgHomeGoals + profile.avgAwayGoals : PRIOR_TOTAL_GOALS;
+  const shin = shinProbabilities(effective.home, effective.draw, effective.away);
+  const [h = 0, d = 0, a = 0] = shin
+    ? [shin.home, shin.draw, shin.away]
+    : removeMargin([effective.home, effective.draw, effective.away]);
+  const cs: Constraint[] = [
+    { test: (x, y) => x > y, target: h, weight: 1.4 },
+    { test: (x, y) => x === y, target: d, weight: 1.4 },
+    { test: (x, y) => x < y, target: a, weight: 1.4 },
+  ];
+  const pushPair = (yes: number | undefined, no: number | undefined, test: Constraint["test"], w: number) => {
+    if (yes !== undefined && no !== undefined && plausibleMargin([yes, no])) {
+      cs.push({ test, target: removeMargin([yes, no])[0] ?? 0.5, weight: w, optional: true });
+    }
+  };
+  pushPair(effective.bttsYes, effective.bttsNo, (x, y) => x > 0 && y > 0, 1);
+  pushPair(effective.over25, effective.under25, (x, y) => x + y > 2, 1.3);
+  pushPair(effective.over15, effective.under15, (x, y) => x + y > 1, 0.6);
+  pushPair(effective.over35, effective.under35, (x, y) => x + y > 3, 0.6);
+  const { fit } = withoutContradictions(cs, priorTotal);
+  return {
+    home: fit.home,
+    away: fit.away,
+    error: fit.error,
+    consensusApplied: cons.consensusApplied,
+    bookCount: cons.bookCount,
+  };
+}
+
 export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Prediction {
   if (options.estimatedMarkets?.length) {
     odds = { ...odds };
     for (const key of options.estimatedMarkets)
       if (key !== "home" && key !== "draw" && key !== "away") delete odds[key];
+  }
+  let consensusApplied = false;
+  let consensusBookCount = options.books?.length ?? 0;
+  if (!options.estimated && options.books && options.books.length >= 2) {
+    const cons = resolveConsensusOdds(odds, options.books);
+    if (cons.consensusApplied) {
+      odds = cons.odds;
+      consensusApplied = true;
+      consensusBookCount = cons.bookCount;
+    }
   }
   Object.values(odds).forEach((v) => {
     if (v === undefined) return;
@@ -550,7 +651,11 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   const priorTotal = profile
     ? profile.avgHomeGoals + profile.avgAwayGoals
     : PRIOR_TOTAL_GOALS;
-  const leagueRho = profile ? profile.rho : RHO;
+  const calibrationActive = Boolean(options.calibration?.active && options.calibration.sampleSize >= 15);
+  const rhoAdjust = calibrationActive
+    ? Math.max(-0.04, Math.min(0.04, options.calibration?.rhoAdjust ?? 0))
+    : 0;
+  const leagueRho = Math.max(-0.12, Math.min(0.04, (profile ? profile.rho : RHO) + rhoAdjust));
   const shin1x2 = shinProbabilities(odds.home, odds.draw, odds.away);
   const [home = 0, draw = 0, away = 0] = shin1x2
     ? [shin1x2.home, shin1x2.draw, shin1x2.away]
@@ -636,32 +741,41 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     ),
   );
   const hasXg = options.stats?.homeXg !== undefined || options.stats?.awayXg !== undefined;
+  const hasShotsOnly =
+    !hasXg &&
+    (options.stats?.homeShots !== undefined || options.stats?.awayShots !== undefined);
   const hasFullXg =
     options.stats?.homeXg !== undefined &&
     options.stats?.awayXg !== undefined &&
     options.stats?.homeXga !== undefined &&
     options.stats?.awayXga !== undefined;
   const xgLambda = adjustedLambdas(marketLambdaHome, marketLambdaAway, options);
+  // Keep xG/proxy model coherent with real bookmaker odds by anchoring mildly toward market fit.
+  const xgBase = distribution(xgLambda.home, xgLambda.away, true, leagueRho);
+  const xgCoherent = options.estimated ? xgBase : matchMarkets(xgBase, cs.slice(0, 3).map((c) => ({ ...c, weight: 0.35 })));
   const specifications = [
     { name: "Market implied", weight: hasFullXg ? 0.22 : 0.28, ps: calibrated },
     { name: "Poisson", weight: hasFullXg ? 0.14 : 0.2, ps: plain },
     { name: "Dixon–Coles", weight: hasFullXg ? 0.17 : 0.2, ps: dc },
     { name: "Bivariate approximation", weight: hasFullXg ? 0.12 : 0.15, ps: bivariate },
-    ...(hasXg
+    ...(hasXg || hasShotsOnly
       ? [
           {
-            name: "xG model",
-            weight: hasFullXg ? 0.3 : 0.18,
-            ps: distribution(xgLambda.home, xgLambda.away, true, leagueRho),
+            name: hasXg ? "xG model" : "SoT proxy model",
+            weight: hasFullXg ? 0.28 : hasXg ? 0.18 : 0.12,
+            ps: xgCoherent,
           },
         ]
       : []),
   ];
   const weightSum = specifications.reduce((sum, m) => sum + m.weight, 0);
-  const final = bayesianFusion(
+  const rawFinal = bayesianFusion(
     specifications.map((m) => m.ps),
     specifications.map((m) => m.weight),
   );
+  const final = calibrationActive
+    ? applyMatrixTemperature(rawFinal, options.calibration?.temperature ?? 1)
+    : rawFinal;
   const ranked = (ps: number[]) =>
     cells
       .map((c, i) => ({ ...c, probability: ps[i] ?? 0 }))
@@ -695,7 +809,12 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     !anomalous &&
     !options.estimated &&
     specifications.every((m) => over(m.ps, 3) >= HIGH_SCORING_LIKELY);
-  const predictedScore = pickScore(matrix, sureOfGoals ? goalFloor((n) => over(final, n)) : 0);
+  const floor = sureOfGoals ? goalFloor((n) => over(final, n)) : 0;
+  const pureBestScore = [...matrix]
+    .filter((s) => s.home + s.away >= floor)
+    .reduce((best, s) => (s.probability > best.probability ? s : best));
+  const predictedScore =
+    options.scoreMode === "pure" ? pureBestScore : pickScore(matrix, floor);
   const expected = (side: "home" | "away") =>
     cells.reduce((sum, c, i) => sum + c[side] * (final[i] ?? 0), 0);
   const confidenceDetails = confidenceMetrics(
@@ -708,8 +827,7 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   const warnings: string[] = [];
   if (options.estimated) warnings.push(WARNINGS.estimated.en);
   if (anomalous) warnings.push(WARNINGS.disagree.en);
-  if (options.stats?.homeShots !== undefined || options.stats?.awayShots !== undefined)
-    warnings.push(WARNINGS.shots.en);
+  if (hasShotsOnly) warnings.push(WARNINGS.shots.en);
   const expHome = expected("home");
   const expAway = expected("away");
   return {
@@ -718,6 +836,10 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
     firstScorerHome: expHome / Math.max(expHome + expAway, EPS),
     matrix,
     predictedScore,
+    pureBestScore,
+    consensusApplied,
+    consensusBookCount,
+    calibrationApplied: calibrationActive,
     expectedHome: expHome,
     expectedAway: expAway,
     confidenceDetails,
@@ -765,6 +887,8 @@ export type FixtureStatContext = {
   awayRestDays?: number | undefined;
   homeInjuries?: number | undefined;
   awayInjuries?: number | undefined;
+  books?: BookOdds[] | undefined;
+  formBlended?: boolean | undefined;
 };
 
 /**
@@ -804,6 +928,7 @@ export function fixtureModelOptions(f: FixtureStatContext): ModelOptions {
     estimated: Boolean(f.estimated),
     ...(f.estimatedMarkets?.length ? { estimatedMarkets: f.estimatedMarkets } : {}),
     ...(f.league ? { league: f.league } : {}),
+    ...(f.books?.length ? { books: f.books } : {}),
     ...(Object.keys(stats).length ? { stats } : {}),
     ...(Object.keys(context).length ? { context } : {}),
   };

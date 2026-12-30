@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 import { type Entry } from "@/lib/appData";
-import { evaluateCalibration } from "@/lib/calibration";
+import { evaluateCalibration, fitCalibrationProfile } from "@/lib/calibration";
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
 
 export function CalibrationPanel({ entries, lang }: { entries: Entry[]; lang: "en" | "hr" }) {
   const t = (en: string, hr: string) => (lang === "hr" ? hr : en);
   const report = useMemo(() => evaluateCalibration(entries), [entries]);
+  const fitted = useMemo(() => fitCalibrationProfile(entries), [entries]);
 
   if (report.settled === 0) {
     return (
@@ -58,6 +59,36 @@ export function CalibrationPanel({ entries, lang }: { entries: Entry[]; lang: "e
           <small>Log-loss 1X2</small>
           <strong>{report.logLoss1X2.toFixed(4)}</strong>
         </div>
+      </div>
+
+      <div className="notice" role="status">
+        {fitted.active ? (
+          <>
+            <strong>
+              {t("Closed-loop calibration active", "Automatska kalibracija aktivna")}
+            </strong>{" "}
+            ({fitted.sampleSize} {t("settled", "ocijenjenih")}): T ={" "}
+            <strong>{fitted.temperature.toFixed(2)}</strong> · Δrho ={" "}
+            <strong>
+              {fitted.rhoAdjust >= 0 ? "+" : ""}
+              {fitted.rhoAdjust.toFixed(3)}
+            </strong>{" "}
+            · Log-Loss: {fitted.logLossBefore.toFixed(4)} →{" "}
+            <strong>{fitted.logLossAfter.toFixed(4)}</strong> · Brier:{" "}
+            {fitted.brierBefore.toFixed(4)} → <strong>{fitted.brierAfter.toFixed(4)}</strong>
+          </>
+        ) : (
+          <>
+            <strong>
+              {t("Closed-loop calibration warming up", "Samokalibracija prikuplja uzorak")}
+            </strong>{" "}
+            ({fitted.sampleSize}/15{" "}
+            {t(
+              "settled matches required before temperature & rho scaling activate safely).",
+              "završenih utakmica potrebno prije automatske prilagodbe temperature i rho parametra).",
+            )}
+          </>
+        )}
       </div>
 
       <p className="notice">

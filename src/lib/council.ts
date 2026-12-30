@@ -13,6 +13,7 @@ import {
   rankedProbabilityScore,
 } from "./syndicateEngine";
 import { buildUnifiedScoreMatrix } from "./unifiedEngine";
+import { shinProbabilities } from "./marketSharpness";
 import type { Fixture } from "./appData";
 
 export type Outcome1X2 = "1" | "X" | "2";
@@ -380,8 +381,11 @@ export function buildStatisticalCouncil(fixture: Fixture): AgentVerdict[] {
   const homeFormScore = formPoints(fixture.homeForm);
   const awayFormScore = formPoints(fixture.awayForm);
 
-  // 1) Market Architect — Pure Shin de-vig vs bookmaker implied probabilities (or stat estimate if no book odds)
-  const shin = removeMargin([odds.home, odds.draw, odds.away]);
+  // 1) Market Architect — True Shin de-vig vs bookmaker implied probabilities (fallback: power de-vig)
+  const shinRes = shinProbabilities(odds.home, odds.draw, odds.away);
+  const shin = shinRes
+    ? [shinRes.home, shinRes.draw, shinRes.away]
+    : removeMargin([odds.home, odds.draw, odds.away]);
   const [mH, mD, mA] = normalizeTriplet(shin[0] ?? 0.4, shin[1] ?? 0.28, shin[2] ?? 0.32);
   const mOut = pickOutcome(mH, mD, mA);
   const mScore = base.topScores[0]
@@ -592,6 +596,7 @@ export function computeCouncilConsensus(
   home: string,
   away: string,
   sources: { title: string; url: string }[] = [],
+  agentWeights?: Partial<Record<CouncilAgentId, number>>,
 ): CouncilConsensus {
   if (!verdicts.length) {
     return {
@@ -618,9 +623,14 @@ export function computeCouncilConsensus(
   }
 
   const total = verdicts.length;
-  const rawH = verdicts.reduce((s, v) => s + v.homeProb, 0) / total;
-  const rawD = verdicts.reduce((s, v) => s + v.drawProb, 0) / total;
-  const rawA = verdicts.reduce((s, v) => s + v.awayProb, 0) / total;
+  const weights = verdicts.map((v) => {
+    const w = agentWeights?.[v.agentId];
+    return typeof w === "number" && Number.isFinite(w) && w > 0 ? w : 1;
+  });
+  const wSum = weights.reduce((s, w) => s + w, 0) || total;
+  const rawH = verdicts.reduce((s, v, i) => s + v.homeProb * (weights[i] ?? 1), 0) / wSum;
+  const rawD = verdicts.reduce((s, v, i) => s + v.drawProb * (weights[i] ?? 1), 0) / wSum;
+  const rawA = verdicts.reduce((s, v, i) => s + v.awayProb * (weights[i] ?? 1), 0) / wSum;
   const [homeProb, drawProb, awayProb] = normalizeTriplet(rawH, rawD, rawA);
   const outcome = pickOutcome(homeProb, drawProb, awayProb);
   const topProb = Math.max(homeProb, drawProb, awayProb);
@@ -804,6 +814,32 @@ export function computeAgentLeaderboard(
       avgRps: evaluated ? round4(rpsSum / evaluated) : 0,
     };
   });
+}
+
+/**
+ * Derives regularized per-agent consensus weights from settled Council records.
+ * Returns empty (equal weights) until an agent has >= 10 settled matches.
+ * Uses inverse-Brier weighting shrunk gently toward 1.0 so no agent is silenced.
+ */
+export function computeCouncilAgentWeights(
+  records: CouncilRecord[],
+  minSettled = 10,
+): Partial<Record<CouncilAgentId, number>> {
+  const board = computeAgentLeaderboard(records, 0);
+  const eligible = board.filter(
+    (r) => r.id !== "consensus" && r.evaluated >= minSettled && r.avgBrier > 0,
+  );
+  if (eligible.length < 2) return {};
+  const meanBrier = eligible.reduce((s, r) => s + r.avgBrier, 0) / eligible.length;
+  const out: Partial<Record<CouncilAgentId, number>> = {};
+  for (const row of eligible) {
+    const id = row.id as CouncilAgentId;
+    const rawRatio = meanBrier / Math.max(row.avgBrier, 0.15);
+    const shrink = Math.min(1, row.evaluated / 40);
+    const weight = 1 + (rawRatio - 1) * shrink;
+    out[id] = Math.round(Math.max(0.65, Math.min(1.45, weight)) * 100) / 100;
+  }
+  return out;
 }
 
 /**

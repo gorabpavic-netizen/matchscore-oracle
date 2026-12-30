@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { LEAGUES, type Fixture } from "./appData";
 import { oddsFromAverages, type Odds } from "./calculationEngine";
+import { weightedForm, type RecentMatch } from "./formWeighting";
 
 export const ESPN_LEAGUES: Record<number, string> = {
   39: "eng.1", 140: "esp.1", 135: "ita.1", 78: "ger.1", 61: "fra.1",
@@ -207,9 +208,7 @@ function parseFormEntry(raw: unknown): {
   const teamId = typeof object(block["team"])["id"] === "string" ? String(object(block["team"])["id"]) : undefined;
   const events = list(block["events"]);
   if (!events.length) return null;
-  let wSum = 0;
-  let gfWeighted = 0;
-  let gaWeighted = 0;
+  const recentMatches: RecentMatch[] = [];
   let games = 0;
   let lastGameIso: string | undefined;
   const letters: string[] = [];
@@ -226,21 +225,21 @@ function parseFormEntry(raw: unknown): {
     if (!lastGameIso && typeof ev["gameDate"] === "string" && Number.isFinite(Date.parse(ev["gameDate"]))) {
       lastGameIso = ev["gameDate"];
     }
-    // Exponential time decay: newest match (index 0) carries 1.0, older matches decay by 0.82^n.
-    const w = Math.pow(0.82, games);
-    wSum += w;
-    gfWeighted += w * (isHome ? hs : as);
-    gaWeighted += w * (isHome ? as : hs);
+    recentMatches.push({
+      scored: isHome ? hs : as,
+      conceded: isHome ? as : hs,
+    });
     games++;
     const res = String(ev["gameResult"] ?? "").toUpperCase();
     if (res === "W" || res === "D" || res === "L") letters.push(res);
   }
-  if (!games || wSum <= 0) return null;
+  const wf = weightedForm(recentMatches, { decay: 0.82, priorWeight: 2, leagueAvgGoals: 1.35 });
+  if (!games || !wf) return null;
   return {
     ...(teamId ? { teamId } : {}),
     ...(letters.length ? { form: letters.slice(0, 5).join("") } : {}),
-    avgFor: round2(gfWeighted / wSum),
-    avgAgainst: round2(gaWeighted / wSum),
+    avgFor: wf.scoredPerGame,
+    avgAgainst: wf.concededPerGame,
     games,
     ...(lastGameIso ? { lastGameIso } : {}),
   };

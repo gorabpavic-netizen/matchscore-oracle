@@ -1718,7 +1718,7 @@ export function OddPulseTab({
                   </strong>
                   <span className="rounded border border-border/60 bg-background/40 px-2 py-0.5 text-[11px] font-semibold tabular-nums">
                     {t("Drop", "Pad")}: {mwResult.dropPct > 0 ? `−${mwResult.dropPct.toFixed(1)}%` : `+${Math.abs(mwResult.dropPct).toFixed(1)}%`} ·{" "}
-                    {t("Side stake", "Na strani")}: ~{mwResult.estimatedStakeOnSide.toLocaleString()} €
+                    {t("Est. heuristic interest", "Procijenjeni interes (heuristika)")}: ~{mwResult.estimatedStakeOnSide.toLocaleString()} €
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-foreground/90">

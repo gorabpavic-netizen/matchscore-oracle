@@ -7,6 +7,8 @@ import {
 } from "./calculationEngine";
 import { computeMarkovHtFtMatrix, type MarkovHtFtOptions } from "./syndicateEngine";
 import { buildUnifiedScoreMatrix, computeQuarterKelly } from "./unifiedEngine";
+import { shinProbabilities } from "./marketSharpness";
+import { resolveLeagueProfile } from "./leagueProfiles";
 import type { Fixture } from "./appData";
 
 export type DeskMarketId = "btts" | "ou25" | "dc" | "result1x2" | "htft";
@@ -410,7 +412,10 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
   ].sort((a, b) => b.prob - a.prob)[0]!;
   const dcImpliedBook = (() => {
     if (!odds) return null;
-    const clean = removeMargin([odds.home, odds.draw, odds.away]);
+    const shinRes = shinProbabilities(odds.home, odds.draw, odds.away);
+    const clean = shinRes
+      ? [shinRes.home, shinRes.draw, shinRes.away]
+      : removeMargin([odds.home, odds.draw, odds.away]);
     const ch = clean[0] ?? pHome;
     const cd = clean[1] ?? pDraw;
     const ca = clean[2] ?? pAway;
@@ -507,10 +512,14 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     fixture.awayAvgAgainst >= 1.35;
   const homeFatigue = (fixture.homeRestDays ?? 7) <= 3;
   const awayFatigue = (fixture.awayRestDays ?? 7) <= 3;
+  const leagueProf = resolveLeagueProfile(fixture.league);
+  const leagueSecondHalf = leagueProf.secondHalfShare;
+  const leagueFirstHalf = Math.round((1 - leagueSecondHalf) * 1000) / 1000;
   const htftRaw = computeMarkovHtFtMatrix(lh, la, {
     homeFatigue,
     awayFatigue,
     highVarianceTempo: leakyPair,
+    firstHalfShare: leagueFirstHalf,
   });
   const htftMatrix: HtFtCell[] = htftRaw.matrix.map((c) => ({
     code: c.code,
@@ -557,12 +566,12 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     outcomesCount: 9,
     prosEn: [
       `6-segment Markov HT/FT ranks ${topHtFt.code} #1 (${Math.round(topHtFt.probability * 100)}%, fair ≈ ${topHtFt.fairOdd.toFixed(2)}). Top-3 coverage: ${Math.round(top3Coverage * 100)}% (${top3HtFt.map((c) => `${c.code} ${Math.round(c.probability * 100)}%`).join(" · ")}).`,
-      `Non-homogeneous tempo (1H λ=${(lh * FIRST_HALF_SHARE + la * FIRST_HALF_SHARE).toFixed(2)}, 2H λ=${(lh * SECOND_HALF_SHARE + la * SECOND_HALF_SHARE).toFixed(2)})${homeFatigue || awayFatigue ? " + short-rest 2H fatigue shift" : ""}.`,
+      `Non-homogeneous tempo (1H λ=${(lh * leagueFirstHalf + la * leagueFirstHalf).toFixed(2)}, 2H λ=${(lh * leagueSecondHalf + la * leagueSecondHalf).toFixed(2)})${homeFatigue || awayFatigue ? " + short-rest 2H fatigue shift" : ""}.`,
       "Use the EV Checker below to compare your bookmaker odd before considering any high-variance HT/FT pick.",
     ],
     prosHr: [
       `6-segmentni Markov HT/FT rangira ${topHtFt.code} kao #1 (${Math.round(topHtFt.probability * 100)}%, fer ≈ ${topHtFt.fairOdd.toFixed(2)}). Top-3 pokrivenost: ${Math.round(top3Coverage * 100)}% (${top3HtFt.map((c) => `${c.code} ${Math.round(c.probability * 100)}%`).join(" · ")}).`,
-      `Nehomogeni tempo (1H λ=${(lh * FIRST_HALF_SHARE + la * FIRST_HALF_SHARE).toFixed(2)}, 2H λ=${(lh * SECOND_HALF_SHARE + la * SECOND_HALF_SHARE).toFixed(2)})${homeFatigue || awayFatigue ? " + pomak zbog kratkog odmora u 2H" : ""}.`,
+      `Nehomogeni tempo (1H λ=${(lh * leagueFirstHalf + la * leagueFirstHalf).toFixed(2)}, 2H λ=${(lh * leagueSecondHalf + la * leagueSecondHalf).toFixed(2)})${homeFatigue || awayFatigue ? " + pomak zbog kratkog odmora u 2H" : ""}.`,
       "Koristi EV kalkulator ispod za provjeru isplativosti kvote prije bilo kakvog rizičnog HT/FT odabira.",
     ],
     consEn: [
@@ -596,8 +605,8 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     kickoff: fixture.kickoff,
     lambdaHome: round2(lh),
     lambdaAway: round2(la),
-    lambda1H: round2((lh + la) * FIRST_HALF_SHARE),
-    lambda2H: round2((lh + la) * SECOND_HALF_SHARE),
+    lambda1H: round2((lh + la) * leagueFirstHalf),
+    lambda2H: round2((lh + la) * leagueSecondHalf),
     odds,
     ...(fixture.homeForm ? { homeForm: fixture.homeForm } : {}),
     ...(fixture.awayForm ? { awayForm: fixture.awayForm } : {}),

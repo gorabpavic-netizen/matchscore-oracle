@@ -13,6 +13,7 @@ import {
   type HtFtCode,
 } from "./marketDesk";
 import { buildUnifiedScoreMatrix } from "./unifiedEngine";
+import { resolveLeagueProfile } from "./leagueProfiles";
 
 export type HtFtDecision = "1/1" | "2/2" | "X/1" | "X/2" | "SKIP";
 export type HtFtCategory = "early-goal" | "cagey-1h" | "skip";
@@ -273,8 +274,11 @@ export function evaluateHalfTimeIq(
   const bttsMarket = gp.markets.find((m) => m.id === "btts");
   const htOver05Prob = htMarket?.probability ?? 0.65;
   const bttsProb = bttsMarket?.probability ?? 0.5;
-  const lambda1H = round2(gp.lambdaTotal * 0.45);
-  const lambda2H = round2(gp.lambdaTotal * 0.55);
+  const leagueProf = resolveLeagueProfile(fixture.league);
+  const secondHalfShare = leagueProf.secondHalfShare;
+  const firstHalfShare = Math.round((1 - secondHalfShare) * 1000) / 1000;
+  const lambda1H = round2(gp.lambdaTotal * firstHalfShare);
+  const lambda2H = round2(gp.lambdaTotal * secondHalfShare);
 
   // 9-combo Markov matrix (6 time segments + 2H game-state chase + Bayesian shrinkage)
   const leakyDefenses = Boolean(
@@ -289,6 +293,7 @@ export function evaluateHalfTimeIq(
     homeFatigue,
     awayFatigue,
     highVarianceTempo: leakyDefenses || bttsProb >= 0.56,
+    firstHalfShare,
   });
   const byCode = new Map(matrix.map((c) => [c.code, c]));
   const sortedMatrix = [...matrix].sort((a, b) => b.probability - a.probability);
