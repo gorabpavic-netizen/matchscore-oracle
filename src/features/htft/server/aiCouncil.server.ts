@@ -23,8 +23,7 @@ const FALLBACK_MODELS = [
 const MODEL_TIMEOUT_MS = 7_500;
 const COOLDOWN_MS = 5 * 60 * 1000;
 
-let cachedAvailableModels: { models: Set<string>; expiresAt: number } | null =
-  null;
+let cachedAvailableModels: { models: Set<string>; expiresAt: number } | null = null;
 const modelCooldownUntil = new Map<string, number>();
 
 const HTFT_OR_SKIP_ENUM = [
@@ -114,9 +113,7 @@ function buildFallbackNoCouncil(
         ? (prediction.skipReason ?? "Nedovoljno podataka za siguran tip.")
         : `Matematički model daje ${prediction.bestPick} (${(prediction.bestProb * 100).toFixed(1)}%).`,
     ],
-    rizici: [
-      "AI vijeće nije dostupno — koristi se samo izračunati Poisson model.",
-    ],
+    rizici: ["AI vijeće nije dostupno — koristi se samo izračunati Poisson model."],
     preskoci: prediction.skip,
     modelsUsed: {
       statistician: MODEL_STATISTICIAN,
@@ -132,10 +129,7 @@ function buildFallbackNoCouncil(
   };
 }
 
-function buildNumericContext(
-  match: HtFtMatchRecord,
-  prediction: HtFtPrediction,
-): string {
+function buildNumericContext(match: HtFtMatchRecord, prediction: HtFtPrediction): string {
   const orderedProbs = [...ALL_HTFT_CODES]
     .map((c) => `${c}: ${(prediction.probabilities[c] * 100).toFixed(1)}%`)
     .join(", ");
@@ -158,20 +152,13 @@ function extractJsonText(raw: string | undefined): string {
   return fenced?.[1]?.trim() ?? trimmed;
 }
 
-async function runWithTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  label: string,
-): Promise<T> {
+async function runWithTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`${label} timeout (${ms}ms)`)),
-          ms,
-        );
+        timer = setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms);
       }),
     ]);
   } finally {
@@ -223,22 +210,14 @@ async function invokeGeminiJson<T>(params: {
         `${params.roleLabel} (${model})`,
       );
 
-      const parsed = params.parser.parse(
-        JSON.parse(extractJsonText(resultText)),
-      );
+      const parsed = params.parser.parse(JSON.parse(extractJsonText(resultText)));
       const label =
-        model === params.primaryModel
-          ? model
-          : `${model} (fallback za ${params.primaryModel})`;
+        model === params.primaryModel ? model : `${model} (fallback za ${params.primaryModel})`;
       return { data: parsed, usedModel: label };
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
-      if (
-        msg.includes("429") ||
-        msg.includes("timeout") ||
-        msg.includes("RESOURCE_EXHAUSTED")
-      ) {
+      if (msg.includes("429") || msg.includes("timeout") || msg.includes("RESOURCE_EXHAUSTED")) {
         modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
       }
     }
@@ -261,11 +240,9 @@ export async function runHtFtAiCouncil(
   }
 
   const envObj = typeof process !== "undefined" ? process.env : undefined;
-  const serverKey =
-    envObj?.["GEMINI_API_KEY"]?.trim() || envObj?.["GOOGLE_API_KEY"]?.trim();
+  const serverKey = envObj?.["GEMINI_API_KEY"]?.trim() || envObj?.["GOOGLE_API_KEY"]?.trim();
   const trimmedUser = userApiKey?.trim();
-  const safeUserKey =
-    trimmedUser && /^[\w.-]{20,300}$/.test(trimmedUser) ? trimmedUser : "";
+  const safeUserKey = trimmedUser && /^[\w.-]{20,300}$/.test(trimmedUser) ? trimmedUser : "";
   const apiKey = serverKey || safeUserKey;
 
   if (!apiKey) {
@@ -353,9 +330,7 @@ export async function runHtFtAiCouncil(
     });
 
     const effectiveTip: HtFtCode | "PRESKOČI" =
-      prediction.skip || judgeRes.data.preskoci
-        ? "PRESKOČI"
-        : judgeRes.data.tip;
+      prediction.skip || judgeRes.data.preskoci ? "PRESKOČI" : judgeRes.data.tip;
 
     const report: AiCouncilReport = {
       eventId: match.eventId,
@@ -365,10 +340,7 @@ export async function runHtFtAiCouncil(
       pouzdanost: Math.round(judgeRes.data.pouzdanost),
       razlozi: judgeRes.data.razlozi,
       rizici: judgeRes.data.rizici,
-      preskoci:
-        prediction.skip ||
-        judgeRes.data.preskoci ||
-        effectiveTip === "PRESKOČI",
+      preskoci: prediction.skip || judgeRes.data.preskoci || effectiveTip === "PRESKOČI",
       modelsUsed: {
         statistician: statRes.usedModel,
         skeptic: skepticRes.usedModel,
@@ -385,8 +357,7 @@ export async function runHtFtAiCouncil(
     await saveCouncilReport(report);
     return report;
   } catch (err) {
-    const rawMsg =
-      err instanceof Error ? err.message : "Nepoznata greška AI vijeća";
+    const rawMsg = err instanceof Error ? err.message : "Nepoznata greška AI vijeća";
     const friendly =
       rawMsg.includes("429") || rawMsg.toLowerCase().includes("quota")
         ? "Limit ili kvota AI modela"

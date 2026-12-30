@@ -61,7 +61,15 @@ import { GgPredictTab } from "@/components/oracle/GgPredictTab";
 import { HtFtPrediktTab } from "@/features/htft/HtFtPrediktTab";
 import { useAiSettings, writeAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
-function FormRow({ label, form, record }: { label: string; form: string; record?: string | undefined }) {
+function FormRow({
+  label,
+  form,
+  record,
+}: {
+  label: string;
+  form: string;
+  record?: string | undefined;
+}) {
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
       <span className="font-medium text-foreground/90">{label}</span>
@@ -152,18 +160,33 @@ export function WorkspaceTabs(p: Props) {
               ...(ctx.homeAvgAgainst !== undefined ? { homeAvgAgainst: ctx.homeAvgAgainst } : {}),
               ...(ctx.awayAvgFor !== undefined ? { awayAvgFor: ctx.awayAvgFor } : {}),
               ...(ctx.awayAvgAgainst !== undefined ? { awayAvgAgainst: ctx.awayAvgAgainst } : {}),
-              ...(ctx.homeRecentGames !== undefined ? { homeRecentGames: ctx.homeRecentGames } : {}),
-              ...(ctx.awayRecentGames !== undefined ? { awayRecentGames: ctx.awayRecentGames } : {}),
+              ...(ctx.homeRecentGames !== undefined
+                ? { homeRecentGames: ctx.homeRecentGames }
+                : {}),
+              ...(ctx.awayRecentGames !== undefined
+                ? { awayRecentGames: ctx.awayRecentGames }
+                : {}),
             };
           }
-          if (r.odds && (!r.estimated || !f.odds)) next = { ...next,
-            odds: { ...(!f.estimated && !r.estimated ? f.odds : {}), ...r.odds },
-            oddsSource: r.oddsSource, estimated: r.estimated,
-            estimatedMarkets: [], estimateBasis: r.estimated ? "season" : undefined };
+          if (r.odds && (!r.estimated || !f.odds))
+            next = {
+              ...next,
+              odds: { ...(!f.estimated && !r.estimated ? f.odds : {}), ...r.odds },
+              oddsSource: r.oddsSource,
+              estimated: r.estimated,
+              estimatedMarkets: [],
+              estimateBasis: r.estimated ? "season" : undefined,
+            };
         } else if (!f.odds && p.apiKey && /^\d+$/.test(f.id)) {
           const r = await footballOddsCall({ data: { apiKey: p.apiKey, fixtureId: Number(f.id) } });
-          if (r.odds) next = { ...next, odds: r.odds, estimated: r.estimated, books: r.books,
-            estimateBasis: r.estimated ? "season" : undefined };
+          if (r.odds)
+            next = {
+              ...next,
+              odds: r.odds,
+              estimated: r.estimated,
+              books: r.books,
+              estimateBasis: r.estimated ? "season" : undefined,
+            };
         }
       } catch {
         // A missing provider response does not erase available prices or block a labelled fallback.
@@ -171,7 +194,13 @@ export function WorkspaceTabs(p: Props) {
       return completeMatchOdds(next);
     },
     onSuccess: (f) => p.onFixture(f),
-    onError: () => toast.error(t("Could not prepare this match. Try again.", "Utakmicu nije moguće pripremiti. Pokušajte ponovno.")),
+    onError: () =>
+      toast.error(
+        t(
+          "Could not prepare this match. Try again.",
+          "Utakmicu nije moguće pripremiti. Pokušajte ponovno.",
+        ),
+      ),
   });
   const activeDays = week && league !== ALL_LEAGUES ? 7 : rangeDays;
   const matchQuery = {
@@ -217,12 +246,7 @@ export function WorkspaceTabs(p: Props) {
       new Map(
         fixtures.flatMap((f) => {
           if (!f.odds) return [];
-          return [
-            [
-              f.id,
-              calculatePrediction(f.odds, fixtureModelOptions(f)),
-            ] as const,
-          ];
+          return [[f.id, calculatePrediction(f.odds, fixtureModelOptions(f))] as const];
         }),
       ),
     [fixtures],
@@ -485,9 +509,7 @@ export function WorkspaceTabs(p: Props) {
         windowStartDate={goalMatrixDate}
         partial={goalMatrixEspnMatches.partial}
         hasError={Boolean(goalMatrixEspnMatches.problem.problem)}
-        onShiftWindow={(deltaDays) =>
-          setGoalMatrixDate((prev) => addDays(prev, deltaDays))
-        }
+        onShiftWindow={(deltaDays) => setGoalMatrixDate((prev) => addDays(prev, deltaDays))}
         onResetToday={() => {
           const nextDate = today();
           setGoalMatrixDate(nextDate);
@@ -509,7 +531,9 @@ export function WorkspaceTabs(p: Props) {
         lang={p.prefs.lang}
         fixtures={ggEspnMatches.fixtures}
         loadingFixtures={ggEspnMatches.phase !== "idle"}
-        geminiKey={ai.settings.provider === "gemini" && ai.settings.key ? ai.settings.key : undefined}
+        geminiKey={
+          ai.settings.provider === "gemini" && ai.settings.key ? ai.settings.key : undefined
+        }
         onOpenSettings={() => p.onTab("settings")}
         onRefreshFixtures={() => {
           const nextDate = today();
@@ -578,7 +602,10 @@ export function WorkspaceTabs(p: Props) {
               )}
             </p>
             {switcher(
-              t("Remember API-Football key permanently on this device", "Trajno zapamti API-Football ključ na uređaju"),
+              t(
+                "Remember API-Football key permanently on this device",
+                "Trajno zapamti API-Football ključ na uređaju",
+              ),
               persistApiKey,
               (v) => {
                 setPersistApiKey(v);
@@ -601,7 +628,12 @@ export function WorkspaceTabs(p: Props) {
                 onClick={() => {
                   setPersistApiKey(true);
                   p.setApiKey(p.apiKey, true);
-                  toast.success(t("API-Football key saved permanently.", "API-Football ključ je trajno spremljen."));
+                  toast.success(
+                    t(
+                      "API-Football key saved permanently.",
+                      "API-Football ključ je trajno spremljen.",
+                    ),
+                  );
                 }}
               >
                 <BookmarkCheck size={15} />
@@ -696,7 +728,10 @@ export function WorkspaceTabs(p: Props) {
               )}
             </p>
             {switcher(
-              t("Include saved API keys in CSV export", "Uključi spremljene API ključeve u CSV izvoz"),
+              t(
+                "Include saved API keys in CSV export",
+                "Uključi spremljene API ključeve u CSV izvoz",
+              ),
               includeKeysInCsv,
               setIncludeKeysInCsv,
             )}
@@ -707,7 +742,9 @@ export function WorkspaceTabs(p: Props) {
                   !p.entries.length &&
                   !(
                     includeKeysInCsv &&
-                    Boolean(p.apiKey || ai.settings.key || ai.settings.groqKey || ai.settings.searchKey)
+                    Boolean(
+                      p.apiKey || ai.settings.key || ai.settings.groqKey || ai.settings.searchKey,
+                    )
                   )
                 }
                 onClick={() => {
@@ -735,7 +772,10 @@ export function WorkspaceTabs(p: Props) {
                   );
                   toast.success(
                     includeKeysInCsv
-                      ? t("CSV exported with predictions and API keys.", "CSV izvezen s prognozama i API ključevima.")
+                      ? t(
+                          "CSV exported with predictions and API keys.",
+                          "CSV izvezen s prognozama i API ključevima.",
+                        )
                       : t("CSV exported.", "CSV izvezen."),
                   );
                 }}
@@ -870,7 +910,8 @@ export function WorkspaceTabs(p: Props) {
       });
     const showApiFallback =
       source === "api-football" &&
-      (Boolean(matches.problem.problem) || (fixtures.length > 0 && realCount === 0 && matches.phase === "idle"));
+      (Boolean(matches.problem.problem) ||
+        (fixtures.length > 0 && realCount === 0 && matches.phase === "idle"));
 
     return (
       <section className="panel tab-panel">
@@ -933,7 +974,12 @@ export function WorkspaceTabs(p: Props) {
           <div className="button-row flex-wrap">
             {[
               { id: "today", d: today(), days: 1 as const, label: t("Today", "Danas") },
-              { id: "tomorrow", d: addDays(today(), 1), days: 1 as const, label: t("Tomorrow", "Sutra") },
+              {
+                id: "tomorrow",
+                d: addDays(today(), 1),
+                days: 1 as const,
+                label: t("Tomorrow", "Sutra"),
+              },
               { id: "3d", d: today(), days: 3 as const, label: t("Next 3 days", "Iduća 3 dana") },
               { id: "7d", d: today(), days: 7 as const, label: t("Next 7 days", "Idućih 7 dana") },
             ].map((item) => {
@@ -1125,9 +1171,7 @@ export function WorkspaceTabs(p: Props) {
                 t("Sort by", "Sortiraj po"),
                 sortBy,
                 (v) =>
-                  setSortBy(
-                    v === "pick" || v === "confidence" || v === "goals" ? v : "kickoff",
-                  ),
+                  setSortBy(v === "pick" || v === "confidence" || v === "goals" ? v : "kickoff"),
                 [
                   { value: "kickoff", label: t("Kick-off time", "Vrijeme početka") },
                   { value: "pick", label: t("Best ticket pick", "Najbolji tip") },
@@ -1174,7 +1218,8 @@ export function WorkspaceTabs(p: Props) {
           ) : (
             visible.map((f) => {
               const prediction = predictions.get(f.id);
-              const topPicks = prediction && f.odds ? topTicketPicks(prediction, f.odds, f.books, 2) : [];
+              const topPicks =
+                prediction && f.odds ? topTicketPicks(prediction, f.odds, f.books, 2) : [];
               const bestPick = topPicks[0];
               const margin = f.odds
                 ? (1 / f.odds.home + 1 / f.odds.draw + 1 / f.odds.away - 1) * 100
@@ -1270,7 +1315,8 @@ export function WorkspaceTabs(p: Props) {
                             </span>
                           )}
                           <span className="text-[11px] text-muted-foreground tabular-nums">
-                            xG {prediction.expectedHome.toFixed(2)}–{prediction.expectedAway.toFixed(2)}
+                            xG {prediction.expectedHome.toFixed(2)}–
+                            {prediction.expectedAway.toFixed(2)}
                           </span>
                           {f.actual && (
                             <span className="font-semibold text-foreground">
@@ -1667,7 +1713,3 @@ function ActualResult({
     </form>
   );
 }
-
-        
-
-   

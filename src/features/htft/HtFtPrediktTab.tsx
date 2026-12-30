@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  AlertCircle,
-  Calendar,
-  Filter,
-  Layers,
-  Loader2,
-  RefreshCw,
-} from "lucide-react";
+import { AlertCircle, Calendar, Filter, Layers, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import {
   fetchHtFtDashboard,
@@ -25,9 +18,7 @@ function formatDayLabel(ymd: string, todayYmd: string): string {
   if (ymd === todayYmd) return "Danas";
   try {
     const dt = new Date(`${ymd}T12:00:00Z`);
-    const weekday = new Intl.DateTimeFormat("hr-HR", {
-      weekday: "short",
-    }).format(dt);
+    const weekday = new Intl.DateTimeFormat("hr-HR", { weekday: "short" }).format(dt);
     return `${weekday} ${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.`;
   } catch {
     return ymd;
@@ -40,9 +31,7 @@ export function HtFtPrediktTab() {
   const [error, setError] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<string>("");
   const [selectedLeague, setSelectedLeague] = useState<string>("all");
-  const [viewFilter, setViewFilter] = useState<
-    "all" | "picks" | "transitions" | "skip"
-  >("all");
+  const [viewFilter, setViewFilter] = useState<"all" | "picks" | "transitions" | "skip">("all");
   const [subView, setSubView] = useState<"matches" | "backtest">("matches");
   const [lockingId, setLockingId] = useState<string | null>(null);
   const [hydratingMatchId, setHydratingMatchId] = useState<string | null>(null);
@@ -58,14 +47,10 @@ export function HtFtPrediktTab() {
       const res = await fetchHtFtDashboard(forceRefresh);
       setData(res);
       setSelectedDay((prev) =>
-        prev && res.days.includes(prev)
-          ? prev
-          : (res.days[0] ?? res.todayZagreb),
+        prev && res.days.includes(prev) ? prev : (res.days[0] ?? res.todayZagreb),
       );
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Neuspješno učitavanje rasporeda.",
-      );
+      setError(err instanceof Error ? err.message : "Neuspješno učitavanje rasporeda.");
     } finally {
       setLoading(false);
     }
@@ -79,14 +64,9 @@ export function HtFtPrediktTab() {
     if (!data) return [];
     return data.items.filter((it) => {
       if (selectedDay && it.match.dateZagreb !== selectedDay) return false;
-      if (selectedLeague !== "all" && it.match.leagueSlug !== selectedLeague)
-        return false;
+      if (selectedLeague !== "all" && it.match.leagueSlug !== selectedLeague) return false;
       if (viewFilter === "picks" && it.prediction.skip) return false;
-      if (
-        viewFilter === "transitions" &&
-        !it.prediction.transitionAdvice.needed
-      )
-        return false;
+      if (viewFilter === "transitions" && !it.prediction.transitionAdvice.needed) return false;
       if (viewFilter === "skip" && !it.prediction.skip) return false;
       return true;
     });
@@ -104,11 +84,7 @@ export function HtFtPrediktTab() {
     setLockingId(eventId);
     try {
       const target = data?.items.find((it) => it.match.eventId === eventId);
-      const pick = await lockHtFtPick(
-        eventId,
-        target?.match,
-        target?.prediction,
-      );
+      const pick = await lockHtFtPick(eventId, target?.match, target?.prediction);
       setData((prev) => {
         if (!prev) return prev;
         return {
@@ -116,17 +92,12 @@ export function HtFtPrediktTab() {
           items: prev.items.map((it) =>
             it.match.eventId === eventId ? { ...it, lockedPick: pick } : it,
           ),
-          lockedPicks: [
-            pick,
-            ...prev.lockedPicks.filter((p) => p.eventId !== eventId),
-          ],
+          lockedPicks: [pick, ...prev.lockedPicks.filter((p) => p.eventId !== eventId)],
         };
       });
       toast.success(`Tip ${pick.pickedCode} zaključan prije početka utakmice.`);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Zaključavanje nije uspjelo.",
-      );
+      toast.error(err instanceof Error ? err.message : "Zaključavanje nije uspjelo.");
     } finally {
       setLockingId(null);
     }
@@ -136,12 +107,7 @@ export function HtFtPrediktTab() {
     setCouncilBusyId(eventId);
     try {
       const target = data?.items.find((it) => it.match.eventId === eventId);
-      const report = await requestHtFtAiCouncil(
-        eventId,
-        force,
-        target?.match,
-        target?.prediction,
-      );
+      const report = await requestHtFtAiCouncil(eventId, force, target?.match, target?.prediction);
       setData((prev) => {
         if (!prev) return prev;
         return {
@@ -154,14 +120,10 @@ export function HtFtPrediktTab() {
       if (report.status === "ok") {
         toast.success(`AI vijeće: ${report.tip} (${report.pouzdanost}%)`);
       } else {
-        toast.info(
-          `AI vijeće nije dostupno (${report.errorNote ?? "bez AI vijeća"})`,
-        );
+        toast.info(`AI vijeće nije dostupno (${report.errorNote ?? "bez AI vijeća"})`);
       }
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Greška pri pozivu AI vijeća.",
-      );
+      toast.error(err instanceof Error ? err.message : "Greška pri pozivu AI vijeća.");
     } finally {
       setCouncilBusyId(null);
     }
@@ -177,9 +139,7 @@ export function HtFtPrediktTab() {
       await loadDashboard(false);
     } catch (err) {
       toast.error(
-        err instanceof Error
-          ? err.message
-          : "Greška pri sinkronizaciji 2026+ povijesti.",
+        err instanceof Error ? err.message : "Greška pri sinkronizaciji 2026+ povijesti.",
       );
     } finally {
       setSyncingHistory(false);
@@ -190,16 +150,10 @@ export function HtFtPrediktTab() {
     setHydratingMatchId(eventId);
     try {
       const res = await hydrateHtFtMatch(eventId);
-      toast.success(
-        `Učitano ${res.matchesEnriched} poluvremena iz 2026+ rasporeda za oba tima.`,
-      );
+      toast.success(`Učitano ${res.matchesEnriched} poluvremena iz 2026+ rasporeda za oba tima.`);
       await loadDashboard(false);
     } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Dohvaćanje uzoraka timova nije uspjelo.",
-      );
+      toast.error(err instanceof Error ? err.message : "Dohvaćanje uzoraka timova nije uspjelo.");
     } finally {
       setHydratingMatchId(null);
     }
@@ -215,11 +169,7 @@ export function HtFtPrediktTab() {
       );
       await loadDashboard(false);
     } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Dohvaćanje uzoraka dana nije uspjelo.",
-      );
+      toast.error(err instanceof Error ? err.message : "Dohvaćanje uzoraka dana nije uspjelo.");
     } finally {
       setHydratingDay(false);
     }
@@ -235,9 +185,7 @@ export function HtFtPrediktTab() {
         `Backtest završen: Split B točnost ${res.splitB.accuracyPct.toFixed(1)}% (${res.splitB.hitsCount}/${res.splitB.pickedCount}).`,
       );
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Greška pri pokretanju backtesta.",
-      );
+      toast.error(err instanceof Error ? err.message : "Greška pri pokretanju backtesta.");
     } finally {
       setRunningBacktest(false);
     }
@@ -253,8 +201,8 @@ export function HtFtPrediktTab() {
             HT FT Predikt
           </h2>
           <p className="text-xs text-muted-foreground mt-1">
-            Poluvrijeme / Kraj (9 ishoda) · 1P/2P Poisson model s korekcijom
-            poluvremena · Vrijeme Europe/Zagreb · Baza od 2026. nadalje
+            Poluvrijeme / Kraj (9 ishoda) · 1P/2P Poisson model s korekcijom poluvremena · Vrijeme
+            Europe/Zagreb · Baza od 2026. nadalje
           </p>
         </div>
 
@@ -300,9 +248,7 @@ export function HtFtPrediktTab() {
       {loading && !data && (
         <div className="rounded-2xl border border-border bg-card p-8 flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 size={24} className="animate-spin text-primary" />
-          <span>
-            Dohvaćanje rasporeda i provjera poluvremena iz ESPN baze...
-          </span>
+          <span>Dohvaćanje rasporeda i provjera poluvremena iz ESPN baze...</span>
         </div>
       )}
 
@@ -341,13 +287,11 @@ export function HtFtPrediktTab() {
             <div className="text-muted-foreground">
               U bazi 2026+:{" "}
               <strong className="text-foreground">
-                {data.syncStatus.finishedWithHtCount} utakmica s poznatim
-                poluvremenom
+                {data.syncStatus.finishedWithHtCount} utakmica s poznatim poluvremenom
               </strong>{" "}
               · Spremni tipovi:{" "}
               <strong className="text-foreground">
-                {filteredItems.filter((x) => !x.prediction.skip).length} /{" "}
-                {filteredItems.length}
+                {filteredItems.filter((x) => !x.prediction.skip).length} / {filteredItems.length}
               </strong>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -357,13 +301,8 @@ export function HtFtPrediktTab() {
                 onClick={() => void handleHydrateDay()}
                 className="min-h-[42px] px-3.5 py-2 rounded-lg bg-primary text-primary-foreground font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
-                <RefreshCw
-                  size={14}
-                  className={hydratingDay ? "animate-spin" : ""}
-                />
-                {hydratingDay
-                  ? "Izračunavam dan..."
-                  : "Izračunaj utakmice dana"}
+                <RefreshCw size={14} className={hydratingDay ? "animate-spin" : ""} />
+                {hydratingDay ? "Izračunavam dan..." : "Izračunaj utakmice dana"}
               </button>
               <button
                 type="button"
@@ -371,13 +310,8 @@ export function HtFtPrediktTab() {
                 onClick={() => void handleSyncHistory()}
                 className="min-h-[42px] px-3.5 py-2 rounded-lg border border-border bg-background text-foreground font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
-                <RefreshCw
-                  size={14}
-                  className={syncingHistory ? "animate-spin" : ""}
-                />
-                {syncingHistory
-                  ? "Učitavanje 2026..."
-                  : "Učitaj 2026+ povijest"}
+                <RefreshCw size={14} className={syncingHistory ? "animate-spin" : ""} />
+                {syncingHistory ? "Učitavanje 2026..." : "Učitaj 2026+ povijest"}
               </button>
             </div>
           </div>

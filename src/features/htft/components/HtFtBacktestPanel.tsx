@@ -8,11 +8,7 @@ import {
   RefreshCw,
   XCircle,
 } from "lucide-react";
-import type {
-  BacktestResult,
-  LockedHtFtPick,
-  SyncStatusInfo,
-} from "../model/types";
+import type { BacktestResult, LockedHtFtPick, SyncStatusInfo } from "../model/types";
 
 interface Props {
   syncStatus: SyncStatusInfo;
@@ -33,12 +29,9 @@ export function HtFtBacktestPanel({
   onSyncHistory,
   onRunBacktest,
 }: Props) {
-  const graded = lockedPicks.filter(
-    (p) => p.outcome === "hit" || p.outcome === "miss",
-  );
+  const graded = lockedPicks.filter((p) => p.outcome === "hit" || p.outcome === "miss");
   const hits = graded.filter((p) => p.outcome === "hit").length;
-  const lockedAcc =
-    graded.length > 0 ? ((hits / graded.length) * 100).toFixed(1) : null;
+  const lockedAcc = graded.length > 0 ? ((hits / graded.length) * 100).toFixed(1) : null;
 
   return (
     <section className="space-y-4">
@@ -51,9 +44,8 @@ export function HtFtBacktestPanel({
               Baza 2026+ i kronološki backtest
             </h3>
             <p className="text-xs text-muted-foreground mt-1">
-              Povijest od {syncStatus.historyStartDate} nadalje dohvaća se
-              postupno. Backtest koristi isključivo utakmice završene prije
-              početka svake testirane utakmice.
+              Povijest od {syncStatus.historyStartDate} nadalje dohvaća se postupno. Backtest
+              koristi isključivo utakmice završene prije početka svake testirane utakmice.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -63,13 +55,8 @@ export function HtFtBacktestPanel({
               onClick={onSyncHistory}
               className="min-h-[44px] px-4 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-semibold hover:bg-accent/50 transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
             >
-              <RefreshCw
-                size={14}
-                className={syncingHistory ? "animate-spin" : ""}
-              />
-              {syncingHistory
-                ? "Dohvaćam 2026..."
-                : "Dohvati još 2026+ podataka"}
+              <RefreshCw size={14} className={syncingHistory ? "animate-spin" : ""} />
+              {syncingHistory ? "Dohvaćam 2026..." : "Dohvati još 2026+ podataka"}
             </button>
             <button
               type="button"
@@ -91,9 +78,7 @@ export function HtFtBacktestPanel({
             </div>
           </div>
           <div className="rounded-xl bg-background/60 border border-border/60 p-3">
-            <div className="text-muted-foreground">
-              S poznatim PP (90&apos;)
-            </div>
+            <div className="text-muted-foreground">S poznatim PP (90&apos;)</div>
             <div className="text-lg font-bold text-foreground mt-0.5">
               {syncStatus.finishedWithHtCount}
             </div>
@@ -101,8 +86,7 @@ export function HtFtBacktestPanel({
           <div className="rounded-xl bg-background/60 border border-border/60 p-3">
             <div className="text-muted-foreground">Povijest 2026+ do</div>
             <div className="text-lg font-bold text-foreground mt-0.5">
-              {syncStatus.historyCompleteThroughDate ||
-                syncStatus.historyCursorDate}
+              {syncStatus.historyCompleteThroughDate || syncStatus.historyCursorDate}
             </div>
           </div>
           <div className="rounded-xl bg-background/60 border border-border/60 p-3">
@@ -121,8 +105,7 @@ export function HtFtBacktestPanel({
                 Izmjereni rezultati ({backtest.fromDate} → {backtest.toDate})
               </span>
               <span className="tabular-nums">
-                Kalibrirani prag (Split A):{" "}
-                {(backtest.calibratedThreshold * 100).toFixed(0)}%
+                Kalibrirani prag (Split A): {(backtest.calibratedThreshold * 100).toFixed(0)}%
               </span>
             </div>
             <div className="grid gap-2 sm:grid-cols-3 text-xs tabular-nums">
@@ -147,9 +130,9 @@ export function HtFtBacktestPanel({
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">
-            Backtest još nije pokrenut. Prvo učitajte dio 2026+ povijesti, a
-            zatim pokrenite kronološki test kako biste dobili stvarno izmjerenu
-            točnost na Split A i Split B skupovima.
+            Backtest još nije pokrenut. Prvo učitajte dio 2026+ povijesti, a zatim pokrenite
+            kronološki test kako biste dobili stvarno izmjerenu točnost na Split A i Split B
+            skupovima.
           </p>
         )}
       </div>
@@ -170,9 +153,8 @@ export function HtFtBacktestPanel({
 
         {lockedPicks.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            Još nema zaključanih tipova. Na kartici nadolazeće utakmice kliknite
-            &quot;Zaključaj tip&quot; prije početka susreta kako bi se ishod
-            automatski ocijenio nakon 90 minuta.
+            Još nema zaključanih tipova. Na kartici nadolazeće utakmice kliknite &quot;Zaključaj
+            tip&quot; prije početka susreta kako bi se ishod automatski ocijenio nakon 90 minuta.
           </p>
         ) : (
           <div className="divide-y divide-border/60">
@@ -193,20 +175,18 @@ export function HtFtBacktestPanel({
                 <div className="shrink-0 font-semibold">
                   {p.outcome === "hit" && (
                     <span className="text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
-                      <CheckCircle2 size={14} /> {p.actualCode} (
-                      {p.actualScoreFt90} / PP {p.actualScoreHt})
+                      <CheckCircle2 size={14} /> {p.actualCode} ({p.actualScoreFt90} / PP{" "}
+                      {p.actualScoreHt})
                     </span>
                   )}
                   {p.outcome === "miss" && (
                     <span className="text-rose-600 dark:text-rose-400 inline-flex items-center gap-1">
-                      <XCircle size={14} /> {p.actualCode} ({p.actualScoreFt90}{" "}
-                      / PP {p.actualScoreHt})
+                      <XCircle size={14} /> {p.actualCode} ({p.actualScoreFt90} / PP{" "}
+                      {p.actualScoreHt})
                     </span>
                   )}
                   {p.outcome === "void" && (
-                    <span className="text-muted-foreground">
-                      Odgođeno/Otkazano
-                    </span>
+                    <span className="text-muted-foreground">Odgođeno/Otkazano</span>
                   )}
                   {p.outcome === "pending" && (
                     <span className="text-muted-foreground inline-flex items-center gap-1">

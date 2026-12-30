@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { getActualResults } from "./football.functions";
 import { awaitingResult, type Entry } from "./appData";
 import type { FootballProblem } from "./footballData";
@@ -9,7 +10,7 @@ export function useActualResults(
   entries: Entry[],
   setEntries: Dispatch<SetStateAction<Entry[]>>,
 ) {
-  const call = getActualResults;
+  const call = useServerFn(getActualResults);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<{ found: number; problem: FootballProblem } | null>(null);
   const waiting = useMemo(

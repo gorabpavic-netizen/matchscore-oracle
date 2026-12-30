@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import type {
   AiCouncilReport,
   BacktestResult,
@@ -42,23 +40,42 @@ let memoryJsonStore: JsonStoreShape = {
   backtest: null,
 };
 
-function getDataDir(): string {
-  const dir = path.resolve(process.cwd(), ".data");
+let nodeFs: typeof import("node:fs") | null = null;
+let nodePath: typeof import("node:path") | null = null;
+
+async function loadNodeFs(): Promise<void> {
+  if (nodeFs && nodePath) return;
   try {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
+    const fsSpec = "node:" + "fs";
+    const pathSpec = "node:" + "path";
+    nodeFs = (await import(/* @vite-ignore */ fsSpec)) as typeof import("node:fs");
+    nodePath = (await import(/* @vite-ignore */ pathSpec)) as typeof import("node:path");
   } catch {
-    // Ignore read-only environments; in-memory fallback stays active.
+    nodeFs = null;
+    nodePath = null;
   }
-  return dir;
+}
+
+function getDataDir(): string | null {
+  if (!nodeFs || !nodePath || typeof process?.cwd !== "function") return null;
+  const dir = nodePath.resolve(process.cwd(), ".data");
+  try {
+    if (!nodeFs.existsSync(dir)) {
+      nodeFs.mkdirSync(dir, { recursive: true });
+    }
+    return dir;
+  } catch {
+    return null;
+  }
 }
 
 function loadJsonFallback(): void {
-  const file = path.join(getDataDir(), "htft-store.json");
+  const dir = getDataDir();
+  if (!dir || !nodeFs || !nodePath) return;
+  const file = nodePath.join(dir, "htft-store.json");
   try {
-    if (fs.existsSync(file)) {
-      const raw = fs.readFileSync(file, "utf-8");
+    if (nodeFs.existsSync(file)) {
+      const raw = nodeFs.readFileSync(file, "utf-8");
       const parsed = JSON.parse(raw) as Partial<JsonStoreShape>;
       memoryJsonStore = {
         matches: parsed.matches ?? {},
@@ -74,12 +91,14 @@ function loadJsonFallback(): void {
 }
 
 function flushJsonFallback(): void {
-  if (!useJsonFallback) return;
-  const file = path.join(getDataDir(), "htft-store.json");
+  if (!useJsonFallback || !nodeFs || !nodePath) return;
+  const dir = getDataDir();
+  if (!dir) return;
+  const file = nodePath.join(dir, "htft-store.json");
   try {
     const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(memoryJsonStore), "utf-8");
-    fs.renameSync(tmp, file);
+    nodeFs.writeFileSync(tmp, JSON.stringify(memoryJsonStore), "utf-8");
+    nodeFs.renameSync(tmp, file);
   } catch {
     // Read-only filesystem: keep state in memory
   }
@@ -91,10 +110,16 @@ async function ensureInit(): Promise<void> {
 
   initPromise = (async () => {
     try {
-      const sqliteMod = (await import("node:sqlite")) as {
+      await loadNodeFs();
+      const dir = getDataDir();
+      if (!dir || !nodePath) {
+        throw new Error("Filesystem unavailable");
+      }
+      const sqliteSpec = "node:" + "sqlite";
+      const sqliteMod = (await import(/* @vite-ignore */ sqliteSpec)) as {
         DatabaseSync: new (path: string) => SqliteDb;
       };
-      const dbPath = path.join(getDataDir(), "htft.sqlite");
+      const dbPath = nodePath.join(dir, "htft.sqlite");
       const db = new sqliteMod.DatabaseSync(dbPath);
       db.exec(`
         PRAGMA journal_mode = WAL;
@@ -177,9 +202,7 @@ function rowToMatch(r: Record<string, unknown>): HtFtMatchRecord {
     homeTeamName: String(r["home_team_name"] ?? ""),
     awayTeamId: String(r["away_team_id"] ?? ""),
     awayTeamName: String(r["away_team_name"] ?? ""),
-    statusKind: String(
-      r["status_kind"] ?? "other",
-    ) as HtFtMatchRecord["statusKind"],
+    statusKind: String(r["status_kind"] ?? "other") as HtFtMatchRecord["statusKind"],
     statusDetail: String(r["status_detail"] ?? ""),
     htHome: numOrNull(r["ht_home"]),
     htAway: numOrNull(r["ht_away"]),
@@ -206,13 +229,9 @@ function rowToLockedPick(r: Record<string, unknown>): LockedHtFtPick {
     pickedProb: Number(r["picked_prob"] ?? 0),
     confidencePct: Number(r["confidence_pct"] ?? 0),
     lockedAtIso: String(r["locked_at_iso"] ?? ""),
-    actualCode: r["actual_code"]
-      ? (String(r["actual_code"]) as HtFtCode)
-      : null,
+    actualCode: r["actual_code"] ? (String(r["actual_code"]) as HtFtCode) : null,
     actualScoreHt: r["actual_score_ht"] ? String(r["actual_score_ht"]) : null,
-    actualScoreFt90: r["actual_score_ft90"]
-      ? String(r["actual_score_ft90"])
-      : null,
+    actualScoreFt90: r["actual_score_ft90"] ? String(r["actual_score_ft90"]) : null,
     outcome: String(r["outcome"] ?? "pending") as LockedHtFtPick["outcome"],
     gradedAtIso: r["graded_at_iso"] ? String(r["graded_at_iso"]) : null,
   };
@@ -309,22 +328,16 @@ export async function upsertMatches(records: HtFtMatchRecord[]): Promise<void> {
   }
 }
 
-export async function getMatchById(
-  eventId: string,
-): Promise<HtFtMatchRecord | null> {
+export async function getMatchById(eventId: string): Promise<HtFtMatchRecord | null> {
   await ensureInit();
   if (useJsonFallback || !sqliteInstance) {
     return memoryJsonStore.matches[eventId] ?? null;
   }
-  const row = sqliteInstance
-    .prepare("SELECT * FROM htft_matches WHERE event_id = ?")
-    .get(eventId);
+  const row = sqliteInstance.prepare("SELECT * FROM htft_matches WHERE event_id = ?").get(eventId);
   return row ? rowToMatch(row) : null;
 }
 
-export async function getMatchesByDates(
-  dates: string[],
-): Promise<HtFtMatchRecord[]> {
+export async function getMatchesByDates(dates: string[]): Promise<HtFtMatchRecord[]> {
   if (dates.length === 0) return [];
   await ensureInit();
   if (useJsonFallback || !sqliteInstance) {
@@ -342,15 +355,11 @@ export async function getMatchesByDates(
   return rows.map(rowToMatch);
 }
 
-export async function getFinishedMatchesSince(
-  fromDateZagreb: string,
-): Promise<HtFtMatchRecord[]> {
+export async function getFinishedMatchesSince(fromDateZagreb: string): Promise<HtFtMatchRecord[]> {
   await ensureInit();
   if (useJsonFallback || !sqliteInstance) {
     return Object.values(memoryJsonStore.matches)
-      .filter(
-        (m) => m.statusKind === "finished" && m.dateZagreb >= fromDateZagreb,
-      )
+      .filter((m) => m.statusKind === "finished" && m.dateZagreb >= fromDateZagreb)
       .sort((a, b) => a.kickoffIso.localeCompare(b.kickoffIso));
   }
   const rows = sqliteInstance
@@ -368,9 +377,7 @@ export async function getMeta(key: string): Promise<string | null> {
   if (useJsonFallback || !sqliteInstance) {
     return memoryJsonStore.meta[key] ?? null;
   }
-  const row = sqliteInstance
-    .prepare("SELECT value FROM htft_meta WHERE key = ?")
-    .get(key);
+  const row = sqliteInstance.prepare("SELECT value FROM htft_meta WHERE key = ?").get(key);
   return row ? String(row["value"]) : null;
 }
 
@@ -389,9 +396,7 @@ export async function setMeta(key: string, value: string): Promise<void> {
     .run(key, value);
 }
 
-export async function getCouncilByEventId(
-  eventId: string,
-): Promise<AiCouncilReport | null> {
+export async function getCouncilByEventId(eventId: string): Promise<AiCouncilReport | null> {
   await ensureInit();
   if (useJsonFallback || !sqliteInstance) {
     return memoryJsonStore.councils[eventId] ?? null;
@@ -423,9 +428,7 @@ export async function getCouncilsByEventIds(
   }
   const placeholders = eventIds.map(() => "?").join(",");
   const rows = sqliteInstance
-    .prepare(
-      `SELECT event_id, payload_json FROM htft_council WHERE event_id IN (${placeholders})`,
-    )
+    .prepare(`SELECT event_id, payload_json FROM htft_council WHERE event_id IN (${placeholders})`)
     .all(...eventIds);
   for (const r of rows) {
     try {
@@ -440,9 +443,7 @@ export async function getCouncilsByEventIds(
   return map;
 }
 
-export async function saveCouncilReport(
-  report: AiCouncilReport,
-): Promise<void> {
+export async function saveCouncilReport(report: AiCouncilReport): Promise<void> {
   await ensureInit();
   if (useJsonFallback || !sqliteInstance) {
     memoryJsonStore.councils[report.eventId] = report;
@@ -533,22 +534,16 @@ export async function getSyncStatusInfo(): Promise<SyncStatusInfo> {
   const completeThrough = (await getMeta("history_complete_through")) ?? "";
   const lastDaily = await getMeta("last_daily_refresh_iso");
   const thresholdRaw = await getMeta("active_threshold");
-  const activeThreshold = thresholdRaw
-    ? Number(thresholdRaw)
-    : HTFT_DEFAULT_THRESHOLD;
+  const activeThreshold = thresholdRaw ? Number(thresholdRaw) : HTFT_DEFAULT_THRESHOLD;
 
   let totalStoredMatches = 0;
   let finishedWithHtCount = 0;
   if (useJsonFallback || !sqliteInstance) {
     const all = Object.values(memoryJsonStore.matches);
     totalStoredMatches = all.length;
-    finishedWithHtCount = all.filter(
-      (m) => m.statusKind === "finished" && m.htKnown,
-    ).length;
+    finishedWithHtCount = all.filter((m) => m.statusKind === "finished" && m.htKnown).length;
   } else {
-    const r1 = sqliteInstance
-      .prepare("SELECT COUNT(*) AS c FROM htft_matches")
-      .get();
+    const r1 = sqliteInstance.prepare("SELECT COUNT(*) AS c FROM htft_matches").get();
     const r2 = sqliteInstance
       .prepare(
         "SELECT COUNT(*) AS c FROM htft_matches WHERE status_kind = 'finished' AND ht_known = 1",
@@ -565,8 +560,6 @@ export async function getSyncStatusInfo(): Promise<SyncStatusInfo> {
     totalStoredMatches,
     finishedWithHtCount,
     lastDailyRefreshIso: lastDaily,
-    activeThreshold: Number.isFinite(activeThreshold)
-      ? activeThreshold
-      : HTFT_DEFAULT_THRESHOLD,
+    activeThreshold: Number.isFinite(activeThreshold) ? activeThreshold : HTFT_DEFAULT_THRESHOLD,
   };
 }
