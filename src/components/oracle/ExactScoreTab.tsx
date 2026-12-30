@@ -12,15 +12,14 @@ import {
   Edit3,
   Check,
   X,
-  Shield,
-  Activity,
   Award,
   History,
-  TrendingUp,
   Sparkles,
-  Sliders,
   Calendar,
   Download,
+  Search,
+  List,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Fixture, Entry } from "@/lib/appData";
@@ -33,6 +32,14 @@ import {
   type MainTipRecommendation,
   type MainTipType,
 } from "@/lib/exactScoreEngine";
+import {
+  filterExactScoreFixtures,
+  formatDayTabLabel,
+  formatShortKickoff,
+  getUniqueLeagues,
+  groupFixturesByDay,
+  localDayKey,
+} from "@/lib/exactScoreSchedule";
 
 type Props = {
   lang: "en" | "hr";
@@ -41,6 +48,8 @@ type Props = {
   loadingFixtures: boolean;
   onRefreshFixtures: () => void;
   onOpenFixture: (f: Fixture) => void;
+  partial?: boolean | undefined;
+  hasError?: boolean | undefined;
 };
 
 const STORAGE_KEY = "scoreoracle_published_exact_predictions";
@@ -50,21 +59,34 @@ const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 export function ExactScoreTab({
   lang,
   fixtures,
-  entries,
   loadingFixtures,
   onRefreshFixtures,
   onOpenFixture,
+  partial = false,
+  hasError = false,
 }: Props) {
   const hr = lang === "hr";
   const t = (en: string, h: string) => (hr ? h : en);
 
-  const [activeView, setActiveView] = useState<"analysis" | "tracker">("analysis");
+  const [activeView, setActiveView] = useState<"analysis" | "slate" | "tracker">("analysis");
   const [selectedFixtureId, setSelectedFixtureId] = useState<string | number>(
     fixtures[0]?.id ?? "",
   );
-  const [predictionMode, setPredictionMode] = useState<"realistic" | "value">("realistic");
+  const [selectedDay, setSelectedDay] = useState<string>("all");
+  const [selectedLeague, setSelectedLeague] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [predictionMode] = useState<"realistic" | "value">("realistic");
   const [expandHeatmap, setExpandHeatmap] = useState(false);
   const [expandPillars, setExpandPillars] = useState(true);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  // Visitor timezone resolved after mount to keep SSR and client markup aligned.
+  const [timeZone, setTimeZone] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  }, []);
+
+  const todayKey = useMemo(() => localDayKey(new Date(), timeZone), [timeZone]);
 
   // Review & Manual Edit Modal State
   const [isEditing, setIsEditing] = useState(false);
@@ -72,8 +94,8 @@ export function ExactScoreTab({
   const [editScoreAway, setEditScoreAway] = useState(1);
   const [editAlt1Home, setEditAlt1Home] = useState(2);
   const [editAlt1Away, setEditAlt1Away] = useState(0);
-  const [editAlt2Home, setEditAlt2Away] = useState(1);
-  const [editAlt2Away, setEditAlt2Home] = useState(0);
+  const [editAlt2Home, setEditAlt2Home] = useState(1);
+  const [editAlt2Away, setEditAlt2Away] = useState(0);
   const [editTipType, setEditTipType] = useState<MainTipType>("DOUBLE_CHANCE_1X");
   const [editAnalystNote, setEditAnalystNote] = useState("");
 
@@ -103,10 +125,71 @@ export function ExactScoreTab({
     }
   }, [publishedList]);
 
+  // Group ALL loaded ESPN fixtures across the next 7 days (zero truncation)
+  const dayGroups = useMemo(
+    () => groupFixturesByDay(fixtures, timeZone),
+    [fixtures, timeZone],
+  );
+  const leagueOptions = useMemo(() => getUniqueLeagues(fixtures), [fixtures]);
+
+  // Filtered 7-day slate matching active day / league / search
+  const filteredFixtures = useMemo(
+    () =>
+      filterExactScoreFixtures(fixtures, {
+        selectedDay,
+        league: selectedLeague,
+        search: searchQuery,
+        ...(timeZone ? { timeZone } : {}),
+      }),
+    [fixtures, selectedDay, selectedLeague, searchQuery, timeZone],
+  );
+
+  const filteredDayGroups = useMemo(
+    () => groupFixturesByDay(filteredFixtures, timeZone),
+    [filteredFixtures, timeZone],
+  );
+
+  // Reset invalid filters when a fresh fixture set removes a selected day/league
+  useEffect(() => {
+    if (selectedDay !== "all" && !dayGroups.some((g) => g.dayKey === selectedDay)) {
+      setSelectedDay("all");
+    }
+  }, [dayGroups, selectedDay]);
+
+  useEffect(() => {
+    if (selectedLeague !== "all" && !leagueOptions.includes(selectedLeague)) {
+      setSelectedLeague("all");
+    }
+  }, [leagueOptions, selectedLeague]);
+
+  // Keep selectedFixtureId valid whenever fixtures finish loading or filters change
+  useEffect(() => {
+    const pool = filteredFixtures.length > 0 ? filteredFixtures : fixtures;
+    if (pool.length === 0) return;
+    if (!pool.some((x) => String(x.id) === String(selectedFixtureId))) {
+      const first = pool[0];
+      if (first) setSelectedFixtureId(first.id);
+    }
+  }, [fixtures, filteredFixtures, selectedFixtureId]);
+
+  // Evaluate every match in the 7-day slate using the EXACT unchanged prediction engine
+  const evaluationsById = useMemo(() => {
+    const map = new Map<string, ExactScoreMatchEvaluation>();
+    for (const f of fixtures) {
+      map.set(String(f.id), evaluateExactScoreMatch(f, predictionMode));
+    }
+    return map;
+  }, [fixtures, predictionMode]);
+
   // Current selected fixture evaluation
   const currentFixture = useMemo(() => {
-    return fixtures.find((x) => String(x.id) === String(selectedFixtureId)) ?? fixtures[0];
-  }, [fixtures, selectedFixtureId]);
+    return (
+      filteredFixtures.find((x) => String(x.id) === String(selectedFixtureId)) ??
+      fixtures.find((x) => String(x.id) === String(selectedFixtureId)) ??
+      filteredFixtures[0] ??
+      fixtures[0]
+    );
+  }, [fixtures, filteredFixtures, selectedFixtureId]);
 
   const currentEval = useMemo<ExactScoreMatchEvaluation>(() => {
     if (!currentFixture) {
@@ -122,13 +205,21 @@ export function ExactScoreTab({
         predictionMode,
       );
     }
-    return evaluateExactScoreMatch(currentFixture, predictionMode);
-  }, [currentFixture, predictionMode]);
+    return (
+      evaluationsById.get(String(currentFixture.id)) ??
+      evaluateExactScoreMatch(currentFixture, predictionMode)
+    );
+  }, [currentFixture, evaluationsById, predictionMode]);
 
   // Check if current fixture is published
   const existingPublished = useMemo(() => {
     return publishedList.find((p) => String(p.fixtureId) === String(currentEval.fixtureId));
   }, [publishedList, currentEval.fixtureId]);
+
+  const publishedIds = useMemo(
+    () => new Set(publishedList.map((p) => String(p.fixtureId))),
+    [publishedList],
+  );
 
   // Auto-sync completed actual results from live fixtures
   useEffect(() => {
@@ -171,68 +262,71 @@ export function ExactScoreTab({
     setIsEditing(true);
   };
 
-  // Publish / Save prediction
-  const handlePublish = (override = false) => {
-    if (!currentEval.dataReady) return;
+  // Publish any evaluation directly (used from both Analysis and 7-day Slate views)
+  const publishEvaluation = (
+    evaluation: ExactScoreMatchEvaluation,
+    fixture: Fixture | undefined,
+    override = false,
+  ) => {
+    if (!evaluation.dataReady) return;
 
     const tipObj: MainTipRecommendation = override
       ? {
           type: editTipType,
           titleHr: getTipTitle(editTipType, "hr"),
           titleEn: getTipTitle(editTipType, "en"),
-          selection: getTipSelection(editTipType, currentEval.home, currentEval.away),
+          selection: getTipSelection(editTipType, evaluation.home, evaluation.away),
           marketCategoryHr: getTipCategory(editTipType, "hr"),
           marketCategoryEn: getTipCategory(editTipType, "en"),
-          probability: currentEval.mainTip.probability,
-          fairOdd: currentEval.mainTip.fairOdd,
-          rationaleHr: editAnalystNote || currentEval.mainTip.rationaleHr,
-          rationaleEn: editAnalystNote || currentEval.mainTip.rationaleEn,
+          probability: evaluation.mainTip.probability,
+          fairOdd: evaluation.mainTip.fairOdd,
+          rationaleHr: editAnalystNote || evaluation.mainTip.rationaleHr,
+          rationaleEn: editAnalystNote || evaluation.mainTip.rationaleEn,
         }
-      : currentEval.mainTip;
+      : evaluation.mainTip;
 
     const newPred: PublishedExactScorePrediction = {
-      fixtureId: currentEval.fixtureId,
-      matchKey: `${currentEval.home} vs ${currentEval.away}`,
-      home: currentEval.home,
-      away: currentEval.away,
-      league: currentEval.league,
-      kickoff: currentEval.kickoff,
+      fixtureId: evaluation.fixtureId,
+      matchKey: `${evaluation.home} vs ${evaluation.away}`,
+      home: evaluation.home,
+      away: evaluation.away,
+      league: evaluation.league,
+      kickoff: evaluation.kickoff,
       publishedAt: new Date().toISOString(),
       primaryScore: {
-        home: override ? editScoreHome : currentEval.selectedScore.home,
-        away: override ? editScoreAway : currentEval.selectedScore.away,
-        probability: currentEval.selectedScore.probability,
-        fairOdd: currentEval.selectedScore.fairOdd,
+        home: override ? editScoreHome : evaluation.selectedScore.home,
+        away: override ? editScoreAway : evaluation.selectedScore.away,
+        probability: evaluation.selectedScore.probability,
+        fairOdd: evaluation.selectedScore.fairOdd,
       },
       altScore1: {
-        home: override ? editAlt1Home : currentEval.altScore1.home,
-        away: override ? editAlt1Away : currentEval.altScore1.away,
-        probability: currentEval.altScore1.probability,
-        fairOdd: currentEval.altScore1.fairOdd,
+        home: override ? editAlt1Home : evaluation.altScore1.home,
+        away: override ? editAlt1Away : evaluation.altScore1.away,
+        probability: evaluation.altScore1.probability,
+        fairOdd: evaluation.altScore1.fairOdd,
       },
       altScore2: {
-        home: override ? editAlt2Home : currentEval.altScore2.home,
-        away: override ? editAlt2Away : currentEval.altScore2.away,
-        probability: currentEval.altScore2.probability,
-        fairOdd: currentEval.altScore2.fairOdd,
+        home: override ? editAlt2Home : evaluation.altScore2.home,
+        away: override ? editAlt2Away : evaluation.altScore2.away,
+        probability: evaluation.altScore2.probability,
+        fairOdd: evaluation.altScore2.fairOdd,
       },
       mainTip: tipObj,
-      analystNote: override && editAnalystNote ? editAnalystNote : undefined,
+      ...(override && editAnalystNote ? { analystNote: editAnalystNote } : {}),
       isCustomOverride: override,
       status: "pending",
     };
 
-    // If game has actual result already, grade it immediately
-    const finalPred = currentFixture?.actual
-      ? gradeExactScorePrediction(newPred, currentFixture.actual)
+    const finalPred = fixture?.actual
+      ? gradeExactScorePrediction(newPred, fixture.actual)
       : newPred;
 
     setPublishedList((prev) => {
-      const filtered = prev.filter((p) => String(p.fixtureId) !== String(currentEval.fixtureId));
+      const filtered = prev.filter((p) => String(p.fixtureId) !== String(evaluation.fixtureId));
       return [finalPred, ...filtered];
     });
 
-    setIsEditing(false);
+    if (override) setIsEditing(false);
     toast.success(
       t(
         override ? "Prediction edited and published!" : "Prediction published successfully!",
@@ -241,16 +335,28 @@ export function ExactScoreTab({
     );
   };
 
+  // Publish / Save current prediction
+  const handlePublish = (override = false) => {
+    publishEvaluation(currentEval, currentFixture, override);
+  };
+
   // Grade manual actual score entry
   const handleSaveManualResult = () => {
     if (!manualResultId || !manualResultScore.trim()) return;
-    const parts = manualResultScore.trim().split(/[-:]/).map((n) => parseInt(n.trim(), 10));
-    if (parts.length !== 2 || isNaN(parts[0]!) || isNaN(parts[1]!)) {
-      toast.error(t("Invalid score format (use e.g. 2-1)", "Neispravan format rezultata (koristi npr. 2-1)"));
+    const parts = manualResultScore
+      .trim()
+      .split(/[-:]/)
+      .map((n) => parseInt(n.trim(), 10));
+    const h = parts[0];
+    const a = parts[1];
+    if (parts.length !== 2 || h === undefined || a === undefined || isNaN(h) || isNaN(a)) {
+      toast.error(
+        t("Invalid score format (use e.g. 2-1)", "Neispravan format rezultata (koristi npr. 2-1)"),
+      );
       return;
     }
 
-    const formatted = `${parts[0]}-${parts[1]}`;
+    const formatted = `${h}-${a}`;
     setPublishedList((prev) =>
       prev.map((item) => {
         if (String(item.fixtureId) === String(manualResultId)) {
@@ -262,11 +368,15 @@ export function ExactScoreTab({
 
     setManualResultId(null);
     setManualResultScore("");
-    toast.success(t("Result saved and prediction graded!", "Rezultat spremljen i predikcija ocijenjena!"));
+    toast.success(
+      t("Result saved and prediction graded!", "Rezultat spremljen i predikcija ocijenjena!"),
+    );
   };
 
   // Calculate aggregate hit rates
   const hitRates = useMemo(() => computeExactScoreHitRates(publishedList), [publishedList]);
+
+  const showFilterBar = fixtures.length > 0 && activeView !== "tracker";
 
   return (
     <section className="panel tab-panel space-y-6">
@@ -275,21 +385,26 @@ export function ExactScoreTab({
         <div>
           <h2>
             <Target size={22} className="text-primary" />
-            {t("EaglePredict Quantitative Correct Score Engine", "EaglePredict · Kvantitativni točan rezultat & Glavni tip")}
+            {t(
+              "EaglePredict Quantitative Correct Score Engine",
+              "EaglePredict · Kvantitativni točan rezultat & Glavni tip",
+            )}
           </h2>
           <p>
             {t(
-              "5-pillar statistical model: Form (last 10), H2H, Home/Away goals, xG attack/defense, and injuries/motivation. Pure Poisson + Dixon-Coles without hardcoded fallbacks.",
-              "5 stupova analize: Forma (10 mečeva), H2H, golovi doma/vani, xG napad/obrana te izostanci/motivacija. Čisti Poisson + Dixon-Coles bez izmišljanja podataka.",
+              "5-pillar statistical model across all ESPN matches for the next 7 days. Pure Poisson + Dixon-Coles without hardcoded fallbacks.",
+              "5 stupova analize za sve ESPN utakmice narednih 7 dana. Čisti Poisson + Dixon-Coles bez izmišljanja podataka.",
             )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* View switcher */}
-          <div className="flex rounded-lg bg-secondary p-1 text-xs font-semibold">
+          <div className="flex flex-wrap rounded-lg bg-secondary p-1 text-xs font-semibold">
             <button
               className={`rounded-md px-3 py-1.5 transition flex items-center gap-1.5 ${
-                activeView === "analysis" ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground"
+                activeView === "analysis"
+                  ? "bg-primary text-primary-foreground shadow"
+                  : "text-muted-foreground"
               }`}
               onClick={() => setActiveView("analysis")}
             >
@@ -298,14 +413,44 @@ export function ExactScoreTab({
             </button>
             <button
               className={`rounded-md px-3 py-1.5 transition flex items-center gap-1.5 ${
-                activeView === "tracker" ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground"
+                activeView === "slate"
+                  ? "bg-primary text-primary-foreground shadow"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              onClick={() => setActiveView("slate")}
+            >
+              <List size={14} />
+              {t("All 7 Days", "Sve utakmice (7 dana)")}
+              {fixtures.length > 0 && (
+                <span
+                  className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                    activeView === "slate"
+                      ? "bg-primary-foreground/20 text-primary-foreground"
+                      : "bg-background/80 text-foreground"
+                  }`}
+                >
+                  {fixtures.length}
+                </span>
+              )}
+            </button>
+            <button
+              className={`rounded-md px-3 py-1.5 transition flex items-center gap-1.5 ${
+                activeView === "tracker"
+                  ? "bg-primary text-primary-foreground shadow"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
               onClick={() => setActiveView("tracker")}
             >
               <Award size={14} />
               {t("Hit Rates & Track Record", "Uspješnost i rezultati")}
               {publishedList.length > 0 && (
-                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-background/80 text-[10px]">
+                <span
+                  className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                    activeView === "tracker"
+                      ? "bg-primary-foreground/20 text-primary-foreground"
+                      : "bg-background/80 text-foreground"
+                  }`}
+                >
                   {publishedList.length}
                 </span>
               )}
@@ -318,7 +463,7 @@ export function ExactScoreTab({
             onClick={onRefreshFixtures}
           >
             <RefreshCw size={15} className={loadingFixtures ? "animate-spin" : ""} />
-            {t("Load 7-day ESPN", "Učitaj 7 dana ESPN")}
+            {t("Refresh 7-day ESPN", "Osvježi 7 dana ESPN")}
           </button>
 
           <a
@@ -326,9 +471,11 @@ export function ExactScoreTab({
             download="matchscore-oracle-lovable-updated.zip"
             className="rounded-lg px-3 py-1.5 text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-500 transition flex items-center gap-1.5 shadow"
             onClick={async (e) => {
+              e.preventDefault();
               try {
                 const res = await fetch("/matchscore-oracle-lovable-updated.zip");
-                if (res.ok) {
+                const contentType = res.headers.get("content-type") ?? "";
+                if (res.ok && !contentType.includes("text/html")) {
                   const blob = await res.blob();
                   const url = window.URL.createObjectURL(blob);
                   const a = document.createElement("a");
@@ -339,9 +486,16 @@ export function ExactScoreTab({
                   a.remove();
                   window.URL.revokeObjectURL(url);
                   toast.success(t("ZIP download started!", "Preuzimanje ZIP arhive je započeto!"));
+                } else {
+                  toast.info(
+                    t(
+                      "ZIP export is served from the hosted app build.",
+                      "ZIP datoteka dostupna je u glavnoj objavljenoj aplikaciji.",
+                    ),
+                  );
                 }
               } catch {
-                // let default anchor navigate
+                toast.error(t("Could not download ZIP file.", "Nije moguće preuzeti ZIP datoteku."));
               }
             }}
           >
@@ -351,39 +505,201 @@ export function ExactScoreTab({
         </div>
       </div>
 
-      {activeView === "analysis" ? (
-        <div className="space-y-6">
-          {/* Match Picker Bar */}
-          {fixtures.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3">
-              <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+      {/* Partial / Error Status Notices */}
+      {partial && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300 flex items-center gap-2">
+          <AlertTriangle size={15} className="shrink-0" />
+          <span>
+            {t(
+              "Some ESPN leagues did not respond. Showing all available matches for the next 7 days.",
+              "Neke ESPN lige nisu odgovorile. Prikazane su sve dostupne utakmice narednih 7 dana.",
+            )}
+          </span>
+        </div>
+      )}
+
+      {hasError && fixtures.length === 0 && !loadingFixtures && (
+        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertTriangle size={15} className="shrink-0" />
+            {t(
+              "Could not reach ESPN right now. Please try refreshing.",
+              "ESPN trenutno nije dostupan. Pokušajte ponovno osvježiti.",
+            )}
+          </span>
+          <button className="secondary-button text-xs" onClick={onRefreshFixtures}>
+            {t("Retry", "Pokušaj ponovno")}
+          </button>
+        </div>
+      )}
+
+      {/* 7-Day Filter Bar (Day Tabs + League + Search) */}
+      {showFilterBar && (
+        <div className="rounded-xl border border-border bg-card p-3 space-y-3">
+          {/* Day pills covering ALL 7 days */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1 mr-1">
                 <Calendar size={13} />
-                {t("Select match", "Odaberi utakmicu")}:
+                {t("Next 7 days", "Narednih 7 dana")}:
               </span>
-              <div className="flex max-w-full overflow-x-auto gap-1.5 py-1">
-                {fixtures.slice(0, 14).map((f) => {
-                  const active = String(f.id) === String(selectedFixtureId);
-                  const isPub = publishedList.some((p) => String(p.fixtureId) === String(f.id));
-                  return (
-                    <button
-                      key={f.id}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 ${
-                        active
-                          ? "bg-primary text-primary-foreground shadow"
-                          : "bg-secondary text-secondary-foreground hover:bg-secondary/80"
-                      }`}
-                      onClick={() => setSelectedFixtureId(f.id)}
-                    >
-                      {f.home} vs {f.away}
-                      {isPub && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" title="Objavljeno" />}
-                    </button>
-                  );
-                })}
+              <button
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  selectedDay === "all"
+                    ? "bg-primary text-primary-foreground shadow"
+                    : "bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                }`}
+                onClick={() => setSelectedDay("all")}
+              >
+                {t("All", "Svi dani")} ({fixtures.length})
+              </button>
+              {dayGroups.map((group) => {
+                const active = selectedDay === group.dayKey;
+                return (
+                  <button
+                    key={group.dayKey}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition ${
+                      active
+                        ? "bg-primary text-primary-foreground shadow"
+                        : "bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                    }`}
+                    onClick={() => setSelectedDay(group.dayKey)}
+                  >
+                    {formatDayTabLabel(group.dayKey, todayKey, lang)} ({group.fixtures.length})
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={t("Filter by league", "Filtriraj po ligi")}
+                value={selectedLeague}
+                onChange={(e) => setSelectedLeague(e.target.value)}
+                className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground"
+              >
+                <option value="all">
+                  {t("All leagues", "Sve lige")} ({leagueOptions.length})
+                </option>
+                {leagueOptions.map((lg) => (
+                  <option key={lg} value={lg}>
+                    {lg}
+                  </option>
+                ))}
+              </select>
+
+              <div className="relative flex-1 min-w-[180px] max-w-xs">
+                <Search
+                  size={13}
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  type="text"
+                  aria-label={t("Search team", "Pretraži momčad")}
+                  placeholder={t("Search team...", "Pretraži momčad...")}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-background pl-7 pr-2.5 py-1.5 text-xs text-foreground"
+                />
               </div>
             </div>
-          )}
+          </div>
 
-          {!currentEval.dataReady ? (
+          {/* Match Picker Bar (Analysis view) — NO 14-match limit! */}
+          {activeView === "analysis" && (
+            <div className="border-t border-border/60 pt-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>
+                  {t("Showing", "Prikazano")}{" "}
+                  <strong className="text-foreground">{filteredFixtures.length}</strong>{" "}
+                  {t("of", "od")} {fixtures.length}{" "}
+                  {t("matches (next 7 days)", "utakmica (narednih 7 dana)")}
+                </span>
+                <button
+                  className="text-primary hover:underline font-semibold"
+                  onClick={() => setActiveView("slate")}
+                >
+                  {t("View all predictions as list", "Prikaži sve predikcije na popisu")} →
+                </button>
+              </div>
+              {filteredFixtures.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-2">
+                  {t(
+                    "No matches match the selected filters.",
+                    "Nema utakmica za odabrane filtere.",
+                  )}
+                </p>
+              ) : (
+                <div className="flex max-w-full overflow-x-auto gap-1.5 py-1">
+                  {filteredFixtures.map((f) => {
+                    const active = String(f.id) === String(selectedFixtureId);
+                    const isPub = publishedIds.has(String(f.id));
+                    const ev = evaluationsById.get(String(f.id));
+                    const dayKey = localDayKey(f.kickoff, timeZone);
+                    const dayTag = formatDayTabLabel(dayKey, todayKey, lang);
+                    return (
+                      <button
+                        key={f.id}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition flex items-center gap-2 shrink-0 ${
+                          active
+                            ? "bg-primary text-primary-foreground shadow"
+                            : "bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                        }`}
+                        onClick={() => setSelectedFixtureId(f.id)}
+                      >
+                        <span
+                          className={`text-[10px] font-medium ${
+                            active ? "text-primary-foreground/80" : "text-muted-foreground"
+                          }`}
+                        >
+                          {dayTag}
+                        </span>
+                        <span>
+                          {f.home} vs {f.away}
+                        </span>
+                        {ev?.dataReady && (
+                          <span
+                            className={`font-mono text-[10px] px-1 py-0.2 rounded ${
+                              active
+                                ? "bg-primary-foreground/20 text-primary-foreground"
+                                : "bg-background/70 text-primary"
+                            }`}
+                          >
+                            {ev.selectedScore.home}:{ev.selectedScore.away}
+                          </span>
+                        )}
+                        {isPub && (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                            title={t("Published", "Objavljeno")}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeView === "analysis" ? (
+        <div className="space-y-6">
+          {loadingFixtures && fixtures.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-12 text-center space-y-3">
+              <Loader2 size={34} className="mx-auto text-primary animate-spin" />
+              <h3 className="text-lg font-bold text-foreground">
+                {t("Loading next 7 days from ESPN...", "Učitavanje utakmica za narednih 7 dana s ESPN-a...")}
+              </h3>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                {t(
+                  "Fetching schedules, standings, odds, and team form across all supported leagues.",
+                  "Dohvaćam raspored, tablice, kvote i formu momčadi za sve podržane lige.",
+                )}
+              </p>
+            </div>
+          ) : !currentEval.dataReady ? (
             <div className="rounded-xl border border-border bg-card p-12 text-center space-y-3">
               <AlertTriangle size={36} className="mx-auto text-amber-500" />
               <h3 className="text-lg font-bold text-foreground">
@@ -391,12 +707,14 @@ export function ExactScoreTab({
               </h3>
               <p className="text-sm text-muted-foreground max-w-md mx-auto">
                 {t(
-                  currentEval.missingDataReason ?? "Team statistics or schedules are not loaded. Fetch live ESPN football slate to proceed.",
-                  currentEval.missingDataReason ?? "Nogometni podaci nisu učitani. Učitajte 7 dana ESPN rasporeda.",
+                  currentEval.missingDataReason ??
+                    "Team statistics or schedules are not loaded. Fetch live ESPN football slate to proceed.",
+                  currentEval.missingDataReason ??
+                    "Nogometni podaci nisu učitani. Učitajte 7 dana ESPN rasporeda.",
                 )}
               </p>
               <button className="primary-button mt-2" onClick={onRefreshFixtures}>
-                {t("Load ESPN Matches", "Učitaj ESPN utakmice")}
+                {t("Load 7-day ESPN Matches", "Učitaj 7 dana ESPN utakmica")}
               </button>
             </div>
           ) : (
@@ -405,17 +723,10 @@ export function ExactScoreTab({
               <div className="rounded-xl border border-border bg-card p-5 space-y-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <span className="font-semibold text-foreground/90">{currentEval.league}</span>
                       <span>·</span>
-                      <span>
-                        {new Date(currentEval.kickoff).toLocaleString(hr ? "hr-HR" : "en-GB", {
-                          day: "2-digit",
-                          month: "2-digit",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
+                      <span>{formatShortKickoff(currentEval.kickoff, hr)}</span>
                       <span>·</span>
                       <span className="text-emerald-500 font-medium">
                         {hr ? currentEval.lineupStatusHr : currentEval.lineupStatusEn}
@@ -428,7 +739,8 @@ export function ExactScoreTab({
                       )}
                     </div>
                     <h3 className="text-2xl font-black text-foreground mt-1">
-                      {currentEval.home} <span className="text-primary font-normal">vs</span> {currentEval.away}
+                      {currentEval.home} <span className="text-primary font-normal">vs</span>{" "}
+                      {currentEval.away}
                     </h3>
                   </div>
 
@@ -459,10 +771,14 @@ export function ExactScoreTab({
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
                       <Sparkles size={14} />
-                      {t("EaglePredict 5-Pillar Statistical Breakdown", "EaglePredict 5 stupova analitičke obrade")}
+                      {t(
+                        "EaglePredict 5-Pillar Statistical Breakdown",
+                        "EaglePredict 5 stupova analitičke obrade",
+                      )}
                     </span>
                     <button
                       className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
+                      aria-label={t("Toggle 5-pillar breakdown", "Prikaži ili sakrij 5 stupova")}
                       onClick={() => setExpandPillars(!expandPillars)}
                     >
                       {expandPillars ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -477,13 +793,17 @@ export function ExactScoreTab({
                           1. {t("Form (Last 10)", "Forma (Zadnjih 10)")}
                         </span>
                         <div>
-                          <div className="font-semibold text-foreground truncate">{currentEval.home}:</div>
+                          <div className="font-semibold text-foreground truncate">
+                            {currentEval.home}:
+                          </div>
                           <span className="font-mono text-emerald-400 font-bold tracking-wider">
                             {currentEval.pillars.formHome.sequence}
                           </span>
                         </div>
                         <div>
-                          <div className="font-semibold text-foreground truncate">{currentEval.away}:</div>
+                          <div className="font-semibold text-foreground truncate">
+                            {currentEval.away}:
+                          </div>
                           <span className="font-mono text-amber-400 font-bold tracking-wider">
                             {currentEval.pillars.formAway.sequence}
                           </span>
@@ -499,7 +819,8 @@ export function ExactScoreTab({
                           {currentEval.pillars.h2hSummary}
                         </div>
                         <span className="text-[10px] text-muted-foreground block">
-                          {t("Weight factor", "Udio u modelu")}: {currentEval.pillars.h2hWeightPct}% ({t("Low weight", "Mala težina")})
+                          {t("Weight factor", "Udio u modelu")}:{" "}
+                          {currentEval.pillars.h2hWeightPct}% ({t("Low weight", "Mala težina")})
                         </span>
                       </div>
 
@@ -511,13 +832,15 @@ export function ExactScoreTab({
                         <div>
                           <span className="text-muted-foreground">Dom. na terenu: </span>
                           <strong className="text-foreground">
-                            {currentEval.pillars.homeAtHomeAvgFor} : {currentEval.pillars.homeAtHomeAvgAgainst}
+                            {currentEval.pillars.homeAtHomeAvgFor} :{" "}
+                            {currentEval.pillars.homeAtHomeAvgAgainst}
                           </strong>
                         </div>
                         <div>
                           <span className="text-muted-foreground">Gost u gostima: </span>
                           <strong className="text-foreground">
-                            {currentEval.pillars.awayAtAwayAvgFor} : {currentEval.pillars.awayAtAwayAvgAgainst}
+                            {currentEval.pillars.awayAtAwayAvgFor} :{" "}
+                            {currentEval.pillars.awayAtAwayAvgAgainst}
                           </strong>
                         </div>
                       </div>
@@ -546,11 +869,14 @@ export function ExactScoreTab({
                         <div>
                           <span className="text-muted-foreground">Izostanci: </span>
                           <strong className="text-foreground">
-                            {currentEval.pillars.injuriesHome} dom. / {currentEval.pillars.injuriesAway} gost.
+                            {currentEval.pillars.injuriesHome} dom. /{" "}
+                            {currentEval.pillars.injuriesAway} gost.
                           </strong>
                         </div>
                         <span className="text-[10px] text-emerald-400 block font-medium truncate">
-                          {hr ? currentEval.pillars.motivationTagHr : currentEval.pillars.motivationTagEn}
+                          {hr
+                            ? currentEval.pillars.motivationTagHr
+                            : currentEval.pillars.motivationTagEn}
                         </span>
                       </div>
                     </div>
@@ -576,7 +902,8 @@ export function ExactScoreTab({
                             {pct(currentEval.selectedScore.probability)}
                           </div>
                           <span className="text-xs text-muted-foreground">
-                            {t("Fair odd", "Fer tečaj")}: {currentEval.selectedScore.fairOdd.toFixed(2)}
+                            {t("Fair odd", "Fer tečaj")}:{" "}
+                            {currentEval.selectedScore.fairOdd.toFixed(2)}
                           </span>
                         </div>
                       </div>
@@ -620,7 +947,10 @@ export function ExactScoreTab({
                     <div className="space-y-1">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1">
                         <Zap size={14} />
-                        {t("Main Tip (EaglePredict Banker)", "Glavni tip · Preporučena oklada")}
+                        {t(
+                          "Main Tip (EaglePredict Banker)",
+                          "Glavni tip · Preporučena oklada",
+                        )}
                       </span>
                       <div className="text-xl font-black text-foreground">
                         {hr ? currentEval.mainTip.titleHr : currentEval.mainTip.titleEn}
@@ -651,7 +981,9 @@ export function ExactScoreTab({
                   <div className="flex items-center justify-between pt-1 text-xs">
                     <span className="text-muted-foreground">
                       {t("Recommended 0.25× Kelly stake", "Preporučeni 0,25× Kelly ulog")}:{" "}
-                      <strong className="text-foreground">{currentEval.selectedScore.quarterKellyPct}%</strong>
+                      <strong className="text-foreground">
+                        {currentEval.selectedScore.quarterKellyPct}%
+                      </strong>
                     </span>
                     <button
                       className="subtle-button text-xs"
@@ -674,7 +1006,10 @@ export function ExactScoreTab({
                 >
                   <span className="flex items-center gap-2">
                     <BarChart3 size={18} className="text-primary" />
-                    {t("Secondary Score Matrix (0..5 Heatmap)", "Pomoćna matrica rezultata (0..5 Toplinska karta)")}
+                    {t(
+                      "Secondary Score Matrix (0..5 Heatmap)",
+                      "Pomoćna matrica rezultata (0..5 Toplinska karta)",
+                    )}
                   </span>
                   {expandHeatmap ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                 </button>
@@ -684,7 +1019,9 @@ export function ExactScoreTab({
                       <div className="flex items-center gap-1 mb-1 text-[11px] font-semibold text-muted-foreground">
                         <span className="w-16 text-right pr-2">Dom \ Gost</span>
                         {Array.from({ length: 6 }, (_, i) => (
-                          <span key={i} className="w-12 text-center">{i}</span>
+                          <span key={i} className="w-12 text-center">
+                            {i}
+                          </span>
                         ))}
                       </div>
                       {Array.from({ length: 6 }, (_, h) => (
@@ -695,9 +1032,13 @@ export function ExactScoreTab({
                           {Array.from({ length: 6 }, (_, a) => {
                             const p = currentEval.matrix11x11[h * 11 + a] ?? 0;
                             const intensity = Math.min(1, p * 12);
-                            const isSelected = h === currentEval.selectedScore.home && a === currentEval.selectedScore.away;
-                            const isAlt1 = h === currentEval.altScore1.home && a === currentEval.altScore1.away;
-                            const isAlt2 = h === currentEval.altScore2.home && a === currentEval.altScore2.away;
+                            const isSelected =
+                              h === currentEval.selectedScore.home &&
+                              a === currentEval.selectedScore.away;
+                            const isAlt1 =
+                              h === currentEval.altScore1.home && a === currentEval.altScore1.away;
+                            const isAlt2 =
+                              h === currentEval.altScore2.home && a === currentEval.altScore2.away;
                             return (
                               <div
                                 key={a}
@@ -718,7 +1059,9 @@ export function ExactScoreTab({
                                       }
                                 }
                               >
-                                <span>{h}–{a}</span>
+                                <span>
+                                  {h}–{a}
+                                </span>
                                 <span className="text-[9px] opacity-90">{Math.round(p * 100)}%</span>
                               </div>
                             );
@@ -732,8 +1075,13 @@ export function ExactScoreTab({
 
               {/* Coherent Market Probabilities Footer */}
               <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                  <span>{t("Coherent Markets (Derived from Same Matrix)", "Usklađena tržišta (izvedena iz iste matrice)")}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted-foreground">
+                  <span>
+                    {t(
+                      "Coherent Markets (Derived from Same Matrix)",
+                      "Usklađena tržišta (izvedena iz iste matrice)",
+                    )}
+                  </span>
                   <span className="text-emerald-500 font-bold flex items-center gap-1">
                     <CheckCircle2 size={13} /> {currentEval.coherenceChecks.join(" · ")}
                   </span>
@@ -742,7 +1090,8 @@ export function ExactScoreTab({
                   <div className="rounded-lg bg-secondary/60 p-2.5 text-center">
                     <span className="text-muted-foreground block">1X2 Ishod</span>
                     <strong className="text-foreground text-sm">
-                      1: {pct(currentEval.homeWin)} · X: {pct(currentEval.draw)} · 2: {pct(currentEval.awayWin)}
+                      1: {pct(currentEval.homeWin)} · X: {pct(currentEval.draw)} · 2:{" "}
+                      {pct(currentEval.awayWin)}
                     </strong>
                   </div>
                   <div className="rounded-lg bg-secondary/60 p-2.5 text-center">
@@ -766,6 +1115,162 @@ export function ExactScoreTab({
                 </div>
               </div>
             </div>
+          )}
+        </div>
+      ) : activeView === "slate" ? (
+        /* ALL 7 DAYS PREDICTIONS OVERVIEW */
+        <div className="space-y-5">
+          {loadingFixtures && fixtures.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-12 text-center space-y-3">
+              <Loader2 size={34} className="mx-auto text-primary animate-spin" />
+              <h3 className="text-lg font-bold text-foreground">
+                {t("Loading next 7 days from ESPN...", "Učitavanje utakmica za narednih 7 dana s ESPN-a...")}
+              </h3>
+            </div>
+          ) : filteredDayGroups.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center space-y-3">
+              <Calendar size={32} className="mx-auto text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">
+                {fixtures.length === 0
+                  ? t(
+                      "No ESPN matches loaded yet for the next 7 days.",
+                      "Još nema učitanih ESPN utakmica za narednih 7 dana.",
+                    )
+                  : t(
+                      "No matches match your current filter.",
+                      "Nema utakmica za odabrani filter.",
+                    )}
+              </p>
+              {fixtures.length === 0 && (
+                <button className="primary-button" onClick={onRefreshFixtures}>
+                  {t("Load 7-day ESPN Matches", "Učitaj 7 dana ESPN utakmica")}
+                </button>
+              )}
+            </div>
+          ) : (
+            filteredDayGroups.map((group) => (
+              <div key={group.dayKey} className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-sm font-black text-foreground flex items-center gap-2">
+                    <Calendar size={15} className="text-primary" />
+                    <span>{formatDayTabLabel(group.dayKey, todayKey, lang)}</span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      ({group.dayKey})
+                    </span>
+                  </h3>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {group.fixtures.length} {t("matches", "utakmica")}
+                  </span>
+                </div>
+
+                <div className="grid gap-2.5">
+                  {group.fixtures.map((f) => {
+                    const ev = evaluationsById.get(String(f.id));
+                    const isPub = publishedIds.has(String(f.id));
+                    const kickoffTime = new Date(f.kickoff).toLocaleTimeString(
+                      hr ? "hr-HR" : "en-GB",
+                      { hour: "2-digit", minute: "2-digit" },
+                    );
+                    return (
+                      <div
+                        key={f.id}
+                        className="rounded-xl border border-border bg-card p-3.5 flex flex-wrap items-center justify-between gap-3 hover:border-primary/50 transition"
+                      >
+                        <div className="min-w-[200px] flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                            <span className="font-mono font-semibold text-foreground/90">
+                              {kickoffTime}
+                            </span>
+                            <span>·</span>
+                            <span className="font-semibold text-foreground/80">{f.league}</span>
+                            {f.status === "FT" && f.actual && (
+                              <span className="px-1.5 py-0.2 rounded bg-secondary text-foreground font-bold">
+                                FT {f.actual}
+                              </span>
+                            )}
+                            {f.status === "LIVE" && (
+                              <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 font-bold">
+                                LIVE
+                              </span>
+                            )}
+                            {isPub && (
+                              <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 font-bold flex items-center gap-1">
+                                <Check size={10} /> {t("Published", "Objavljeno")}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm font-bold text-foreground">
+                            {f.home} <span className="text-primary font-normal">vs</span> {f.away}
+                          </div>
+                        </div>
+
+                        {ev?.dataReady ? (
+                          <div className="flex flex-wrap items-center gap-3 text-xs">
+                            <div className="text-center min-w-[68px] rounded-lg bg-primary/10 border border-primary/40 px-2.5 py-1.5">
+                              <span className="block text-[9px] uppercase font-bold text-primary">
+                                {t("Exact", "Točan")}
+                              </span>
+                              <strong className="font-mono text-base font-black text-foreground tabular-nums">
+                                {ev.selectedScore.home}:{ev.selectedScore.away}
+                              </strong>
+                              <span className="block text-[10px] font-bold text-primary tabular-nums">
+                                {pct(ev.selectedScore.probability)}
+                              </span>
+                            </div>
+
+                            <div className="hidden sm:block text-center min-w-[82px]">
+                              <span className="block text-[9px] uppercase font-bold text-muted-foreground">
+                                {t("Alt 1 / Alt 2", "Alt 1 / Alt 2")}
+                              </span>
+                              <span className="font-mono font-semibold text-foreground tabular-nums">
+                                {ev.altScore1.home}:{ev.altScore1.away} · {ev.altScore2.home}:
+                                {ev.altScore2.away}
+                              </span>
+                            </div>
+
+                            <div className="text-left min-w-[140px] sm:w-[195px] rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1.5">
+                              <span className="block text-[9px] uppercase font-bold text-emerald-400">
+                                {t("Main Tip", "Glavni tip")}
+                              </span>
+                              <strong className="text-[11px] font-bold text-foreground block truncate">
+                                {hr ? ev.mainTip.titleHr : ev.mainTip.titleEn}
+                              </strong>
+                              <span className="text-[10px] font-bold text-emerald-400 tabular-nums">
+                                {pct(ev.mainTip.probability)}
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            {t("Insufficient data", "Nedovoljno podataka")}
+                          </span>
+                        )}
+
+                        <div className="flex items-center justify-end gap-1.5 sm:w-[162px] shrink-0">
+                          <button
+                            className="secondary-button text-xs font-semibold px-2.5 py-1.5"
+                            onClick={() => {
+                              setSelectedFixtureId(f.id);
+                              setActiveView("analysis");
+                            }}
+                          >
+                            {t("Analyze", "Analiziraj")}
+                          </button>
+                          {ev?.dataReady && !isPub && (
+                            <button
+                              className="primary-button text-xs font-semibold px-2.5 py-1.5"
+                              onClick={() => publishEvaluation(ev, f, false)}
+                            >
+                              {t("Publish", "Objavi")}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
           )}
         </div>
       ) : (
@@ -813,9 +1318,7 @@ export function ExactScoreTab({
               <span className="text-[11px] text-muted-foreground block">
                 {hitRates.mainTipHits} / {hitRates.totalFinished} {t("hits", "pogodaka")}
               </span>
-              <div className="text-[10px] text-emerald-400 font-medium">
-                EaglePredict Banker
-              </div>
+              <div className="text-[10px] text-emerald-400 font-medium">EaglePredict Banker</div>
             </div>
 
             <div className="rounded-xl border border-border bg-card p-4 text-center space-y-1">
@@ -836,30 +1339,51 @@ export function ExactScoreTab({
 
           {/* Published Predictions List */}
           <div className="rounded-xl border border-border bg-card p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                 <History size={18} className="text-primary" />
-                {t("Published Match Predictions & Results", "Objavljeni točni rezultati i stvarni ishodi")}
+                {t(
+                  "Published Match Predictions & Results",
+                  "Objavljeni točni rezultati i stvarni ishodi",
+                )}
               </h3>
-              {publishedList.length > 0 && (
-                <button
-                  className="subtle-button text-xs text-rose-400 hover:text-rose-300"
-                  onClick={() => {
-                    if (confirm(t("Clear published history?", "Obrisati povijest objavljenih predikcija?"))) {
-                      setPublishedList([]);
-                    }
-                  }}
-                >
-                  {t("Clear history", "Očisti povijest")}
-                </button>
-              )}
+              {publishedList.length > 0 &&
+                (confirmClear ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-rose-400">
+                      {t("Delete all saved picks?", "Obrisati sve spremljene predikcije?")}
+                    </span>
+                    <button
+                      className="rounded px-2.5 py-1 text-xs font-bold bg-rose-600 text-white hover:bg-rose-500"
+                      onClick={() => {
+                        setPublishedList([]);
+                        setConfirmClear(false);
+                      }}
+                    >
+                      {t("Yes, clear", "Da, obriši")}
+                    </button>
+                    <button
+                      className="secondary-button text-xs"
+                      onClick={() => setConfirmClear(false)}
+                    >
+                      {t("Cancel", "Odustani")}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    className="subtle-button text-xs text-rose-400 hover:text-rose-300"
+                    onClick={() => setConfirmClear(true)}
+                  >
+                    {t("Clear history", "Očisti povijest")}
+                  </button>
+                ))}
             </div>
 
             {publishedList.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground text-sm">
                 {t(
-                  "No published predictions yet. Pick a match from 'Analysis & Picks' and click 'Review & Publish' to begin tracking hit rates.",
-                  "Još nema objavljenih predikcija. Odaberite utakmicu u kartici 'Analiza i predikcija' i kliknite 'Pregledaj i objavi' kako biste započeli praćenje uspješnosti.",
+                  "No published predictions yet. Pick a match from 'Analysis & Picks' or 'All 7 Days' to begin tracking hit rates.",
+                  "Još nema objavljenih predikcija. Odaberite utakmicu u kartici 'Analiza i predikcija' ili 'Sve utakmice (7 dana)' kako biste započeli praćenje uspješnosti.",
                 )}
               </div>
             ) : (
@@ -867,8 +1391,6 @@ export function ExactScoreTab({
                 {publishedList.map((item) => {
                   const isWonExact = item.status === "won_exact";
                   const isWonAlt = item.status === "won_alt";
-                  const isLost = item.status === "lost";
-                  const isPending = !item.actualScore;
 
                   return (
                     <div
@@ -879,7 +1401,9 @@ export function ExactScoreTab({
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                           <span className="font-semibold text-foreground">{item.league}</span>
                           <span>·</span>
-                          <span>{new Date(item.kickoff).toLocaleDateString(hr ? "hr-HR" : "en-GB")}</span>
+                          <span>
+                            {new Date(item.kickoff).toLocaleDateString(hr ? "hr-HR" : "en-GB")}
+                          </span>
                           {item.isCustomOverride && (
                             <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-400">
                               {t("Custom Edit", "Korigirano")}
@@ -899,7 +1423,8 @@ export function ExactScoreTab({
                           <span>
                             {t("Alts", "Alternative")}:{" "}
                             <span className="font-mono text-muted-foreground">
-                              {item.altScore1.home}:{item.altScore1.away}, {item.altScore2.home}:{item.altScore2.away}
+                              {item.altScore1.home}:{item.altScore1.away}, {item.altScore2.home}:
+                              {item.altScore2.away}
                             </span>
                           </span>
                           <span>
@@ -964,10 +1489,14 @@ export function ExactScoreTab({
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
                 <Edit3 size={18} className="text-primary" />
-                {t("Review & Correct Prediction Before Publishing", "Pregledaj i ispravi predikciju prije objave")}
+                {t(
+                  "Review & Correct Prediction Before Publishing",
+                  "Pregledaj i ispravi predikciju prije objave",
+                )}
               </h3>
               <button
                 className="text-muted-foreground hover:text-foreground"
+                aria-label={t("Close", "Zatvori")}
                 onClick={() => setIsEditing(false)}
               >
                 <X size={18} />
@@ -977,7 +1506,10 @@ export function ExactScoreTab({
             <div className="space-y-4 text-xs">
               <div>
                 <span className="text-muted-foreground block mb-1">
-                  {t("Match", "Utakmica")}: <strong>{currentEval.home} vs {currentEval.away}</strong>
+                  {t("Match", "Utakmica")}:{" "}
+                  <strong>
+                    {currentEval.home} vs {currentEval.away}
+                  </strong>
                 </span>
               </div>
 
@@ -1108,10 +1640,7 @@ export function ExactScoreTab({
             </div>
 
             <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
-              <button
-                className="secondary-button text-xs"
-                onClick={() => setIsEditing(false)}
-              >
+              <button className="secondary-button text-xs" onClick={() => setIsEditing(false)}>
                 {t("Cancel", "Odustani")}
               </button>
               <button
@@ -1136,6 +1665,7 @@ export function ExactScoreTab({
               </h3>
               <button
                 className="text-muted-foreground hover:text-foreground"
+                aria-label={t("Close", "Zatvori")}
                 onClick={() => setManualResultId(null)}
               >
                 <X size={16} />
@@ -1144,7 +1674,10 @@ export function ExactScoreTab({
 
             <div className="space-y-2">
               <label className="text-xs text-muted-foreground block">
-                {t("Actual finished score (e.g. 2-1 or 0:0):", "Stvarni konačni rezultat (npr. 2-1 ili 0:0):")}
+                {t(
+                  "Actual finished score (e.g. 2-1 or 0:0):",
+                  "Stvarni konačni rezultat (npr. 2-1 ili 0:0):",
+                )}
               </label>
               <input
                 type="text"

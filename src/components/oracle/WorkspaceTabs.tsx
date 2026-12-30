@@ -164,6 +164,11 @@ export function WorkspaceTabs(p: Props) {
     date,
     days: activeDays,
   };
+  const [exactScoreDate, setExactScoreDate] = useState(today);
+  const exactScoreQuery = useMemo(
+    () => ({ leagueId: ALL_LEAGUES, date: exactScoreDate, days: 7 as const }),
+    [exactScoreDate],
+  );
   const espnMatches = useEspnMatches(
     matchQuery,
     source === "espn" &&
@@ -172,9 +177,9 @@ export function WorkspaceTabs(p: Props) {
         p.tab === "goalpulse" ||
         p.tab === "marketdesk" ||
         p.tab === "halftimeiq" ||
-        p.tab === "oddpulse" ||
-        p.tab === "exactscore"),
+        p.tab === "oddpulse"),
   );
+  const exactScoreEspnMatches = useEspnMatches(exactScoreQuery, p.tab === "exactscore");
   const footballMatches = useMatches(p.apiKey, matchQuery);
   const matches = source === "espn" ? espnMatches : footballMatches;
   const { fixtures, stamp } = matches;
@@ -249,8 +254,7 @@ export function WorkspaceTabs(p: Props) {
         p.tab === "goalpulse" ||
         p.tab === "marketdesk" ||
         p.tab === "halftimeiq" ||
-        p.tab === "oddpulse" ||
-        p.tab === "exactscore") &&
+        p.tab === "oddpulse") &&
       navigator.onLine
     )
       void load(false);
@@ -429,13 +433,18 @@ export function WorkspaceTabs(p: Props) {
     return (
       <ExactScoreTab
         lang={p.prefs.lang}
-        fixtures={fixtures}
+        fixtures={exactScoreEspnMatches.fixtures}
         entries={p.entries}
-        loadingFixtures={matches.phase !== "idle"}
+        loadingFixtures={exactScoreEspnMatches.phase !== "idle"}
+        partial={exactScoreEspnMatches.partial}
+        hasError={Boolean(exactScoreEspnMatches.problem.problem)}
         onRefreshFixtures={() => {
+          const nextDate = today();
+          setExactScoreDate(nextDate);
           setSource("espn");
-          setRangeDays(7);
-          void espnMatches.load(true);
+          if (nextDate === exactScoreDate) {
+            void exactScoreEspnMatches.load(true);
+          }
         }}
         onOpenFixture={(f) => selectedOdds.mutate(f)}
       />
