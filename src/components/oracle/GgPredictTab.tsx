@@ -51,6 +51,8 @@ type Props = {
   lang: "en" | "hr";
   fixtures: Fixture[];
   loadingFixtures: boolean;
+  geminiKey?: string | undefined;
+  onOpenSettings?: (() => void) | undefined;
   onRefreshFixtures: () => void;
   onOpenFixture: (f: Fixture) => void;
 };
@@ -64,6 +66,8 @@ export function GgPredictTab({
   lang,
   fixtures,
   loadingFixtures,
+  geminiKey,
+  onOpenSettings,
   onRefreshFixtures,
   onOpenFixture,
 }: Props) {
@@ -211,6 +215,7 @@ export function GgPredictTab({
                   bttsYes: fx.odds.bttsYes,
                 }
               : undefined,
+          ...(geminiKey ? { userApiKey: geminiKey } : {}),
         },
       });
       setConsensusMissingKey(Boolean(res.missingKey));
@@ -218,7 +223,12 @@ export function GgPredictTab({
       if (res.ok) {
         toast.success(t("4-model consensus complete.", "Konsenzus 4 modela je spreman."));
       } else if (res.missingKey) {
-        toast.error(t("GEMINI_API_KEY is not configured on the server.", "GEMINI_API_KEY nije postavljen na poslužitelju."));
+        toast.error(
+          t(
+            "No Gemini API key found. Set GEMINI_API_KEY in server Secrets or add it in Settings > AI.",
+            "Nema Gemini API ključa. Postavite GEMINI_API_KEY u server Secrets ili u Postavke > AI analitičar.",
+          ),
+        );
       } else {
         toast.error(t("AI models returned an error.", "AI modeli su vratili grešku."));
       }
@@ -256,7 +266,12 @@ export function GgPredictTab({
     setSlipResult(null);
     try {
       const res = await scanGgBetSlip({
-        data: { imageBase64: slipPreview, mimeType: slipMime, lang: aiLang },
+        data: {
+          imageBase64: slipPreview,
+          mimeType: slipMime,
+          lang: aiLang,
+          ...(geminiKey ? { userApiKey: geminiKey } : {}),
+        },
       });
       setSlipResult(res);
       if (res.ok) {
@@ -782,14 +797,25 @@ export function GgPredictTab({
           </div>
 
           {consensusMissingKey && (
-            <div className="flex items-start gap-2 rounded-xl border border-gold/40 bg-gold/10 p-3.5 text-xs text-gold">
-              <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-              <span>
-                {t(
-                  "GEMINI_API_KEY is not configured on the server yet, so only the deterministic GG AI Core is active. Set GEMINI_API_KEY in Settings > Secrets to unlock Gemini Helium, 4 Hydrogen, and 3.5 Flash Lite.",
-                  "GEMINI_API_KEY još nije postavljen na poslužitelju, pa je aktivan samo deterministički GG AI Core. Postavite GEMINI_API_KEY u Settings > Secrets kako biste uključili Gemini Helium, 4 Hydrogen i 3.5 Flash Lite.",
-                )}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gold/10 p-3.5 text-xs text-gold">
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                <span>
+                  {t(
+                    "No Gemini API key is active yet, so only the deterministic GG AI Core is running. Set GEMINI_API_KEY in server Secrets (AI Studio / Lovable) or add your free Gemini key in Settings > AI analyst to unlock Gemini Helium, 4 Hydrogen, and 3.5 Flash Lite.",
+                    "Gemini API ključ još nije aktivan, pa radi samo deterministički GG AI Core. Postavite GEMINI_API_KEY u server Secrets (AI Studio / Lovable) ili unesite svoj besplatni Gemini ključ u Postavke > AI analitičar za uključivanje Gemini Helium, 4 Hydrogen i 3.5 Flash Lite.",
+                  )}
+                </span>
+              </div>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="shrink-0 rounded-lg border border-gold/50 bg-background/60 px-3 py-1.5 text-xs font-bold text-foreground transition hover:bg-background"
+                >
+                  {t("Open Settings", "Otvori Postavke")}
+                </button>
+              )}
             </div>
           )}
 
@@ -997,8 +1023,24 @@ export function GgPredictTab({
                 )}
               </div>
             ) : !slipResult.ok ? (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive">
-                {slipResult.error}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive">
+                <span className="flex-1 min-w-0">
+                  {slipResult.missingKey
+                    ? t(
+                        "No Gemini API key is active yet. Set GEMINI_API_KEY in server Secrets (AI Studio / Lovable) or add your free Gemini key in Settings > AI analyst.",
+                        "Gemini API ključ još nije aktivan. Postavite GEMINI_API_KEY u server Secrets (AI Studio / Lovable) ili unesite svoj besplatni Gemini ključ u Postavke > AI analitičar.",
+                      )
+                    : slipResult.error}
+                </span>
+                {slipResult.missingKey && onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="shrink-0 rounded-lg border border-destructive/40 bg-background/70 px-3 py-1.5 text-xs font-bold text-foreground transition hover:bg-background"
+                  >
+                    {t("Open Settings", "Otvori Postavke")}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
@@ -1017,11 +1059,18 @@ export function GgPredictTab({
                       {slipResult.overallRisk.toUpperCase()}
                     </strong>
                   </span>
-                  {slipResult.combinedOdd !== null && (
-                    <span className="font-extrabold tabular-nums text-foreground">
-                      {t("Combined odd", "Ukupna kvota")}: {slipResult.combinedOdd.toFixed(2)}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {slipResult.modelUsed && (
+                      <span className="rounded border border-primary/35 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
+                        {slipResult.modelUsed}
+                      </span>
+                    )}
+                    {slipResult.combinedOdd !== null && (
+                      <span className="font-extrabold tabular-nums text-foreground">
+                        {t("Combined odd", "Ukupna kvota")}: {slipResult.combinedOdd.toFixed(2)}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {slipResult.summary && (
                   <p className="text-xs leading-relaxed text-foreground">{slipResult.summary}</p>

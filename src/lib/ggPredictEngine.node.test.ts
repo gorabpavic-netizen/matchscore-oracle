@@ -176,3 +176,49 @@ test("gradeGgTip and computeGgStats accurately grade markets and aggregate leagu
   assert.equal(stats.hitRatePct, 50);
   assert.equal(stats.byLeague.length, 2);
 });
+
+import { exportCsv, hydrateEntry, importCsv, importCsvBundle, type ExportedKeysConfig } from "./appData";
+
+test("exportCsv and importCsvBundle preserve predictions and API keys while importCsv stays compatible", () => {
+  const sampleEntry = hydrateEntry({
+    id: "11111111-1111-4111-8111-111111111111",
+    time: "2026-12-30T12:00:00.000Z",
+    odds: { home: 2.0, draw: 3.4, away: 3.6 },
+    options: { league: "Premier League" },
+    favorite: false,
+    homeTeam: "Arsenal",
+    awayTeam: "Chelsea",
+    league: "Premier League",
+  });
+  const keys: ExportedKeysConfig = {
+    v: 1,
+    apiFootballKey: "af_test_key_1234567890",
+    ai: {
+      provider: "gemini",
+      key: "AIzaSyTestKeyExample1234567890",
+      model: "gemini-helium",
+      web: true,
+      remember: true,
+      active: true,
+      groqKey: "gsk_test_1234567890123456",
+      searchKey: "tvly-test-1234567890123456",
+    },
+  };
+
+  // Keys-only export (0 predictions)
+  const keysOnlyCsv = exportCsv([], keys);
+  const keysOnlyImported = importCsvBundle(keysOnlyCsv);
+  assert.equal(keysOnlyImported.entries.length, 0);
+  assert.equal(keysOnlyImported.keys?.apiFootballKey, keys.apiFootballKey);
+  assert.equal(keysOnlyImported.keys?.ai?.key, keys.ai?.key);
+  assert.equal(importCsv(keysOnlyCsv).length, 0);
+
+  // Full export (predictions + keys)
+  const fullCsv = exportCsv([sampleEntry], keys);
+  const fullBundle = importCsvBundle(fullCsv);
+  assert.equal(fullBundle.entries.length, 1);
+  assert.equal(fullBundle.entries[0]?.homeTeam, "Arsenal");
+  assert.equal(fullBundle.keys?.apiFootballKey, keys.apiFootballKey);
+  assert.equal(fullBundle.keys?.ai?.groqKey, keys.ai?.groqKey);
+  assert.equal(importCsv(fullCsv).length, 1);
+});

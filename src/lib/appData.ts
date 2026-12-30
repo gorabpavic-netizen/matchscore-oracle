@@ -189,32 +189,75 @@ export function hydrateEntry(value: unknown): Entry {
   };
 }
 
+const exportedKeysSchema = z.object({
+  __type: z.literal("scoreoracle_keys_v1"),
+  v: z.literal(1),
+  apiFootballKey: z.string().max(300).optional(),
+  ai: z
+    .object({
+      provider: z.enum(["gemini", "openrouter", "groq"]),
+      key: z.string().max(400),
+      model: z.string().max(150),
+      web: z.boolean(),
+      remember: z.boolean(),
+      active: z.boolean(),
+      groqKey: z.string().max(400),
+      searchKey: z.string().max(400),
+    })
+    .optional(),
+});
+
+export type ExportedKeysConfig = Omit<z.infer<typeof exportedKeysSchema>, "__type">;
+
 function cell(value: string): string {
   return '"' + (/^[=+@\-\t\r]/.test(value) ? "'" + value : value).replaceAll('"', '""') + '"';
 }
-export function exportCsv(entries: Entry[]): string {
-  return (
-    "\uFEFFid,time,home,away,league,predicted,confidence,actual,input\r\n" +
-    entries
-      .map((e) =>
-        [
-          e.id,
-          e.time,
-          e.homeTeam ?? "Home",
-          e.awayTeam ?? "Away",
-          e.league ?? "",
-          `${e.result.predictedScore.home}-${e.result.predictedScore.away}`,
-          String(e.result.confidence),
-          e.actual ?? "",
-          JSON.stringify({ ...e, result: undefined }),
-        ]
-          .map(cell)
-          .join(","),
-      )
-      .join("\r\n")
+export function exportCsv(entries: Entry[], keys?: ExportedKeysConfig): string {
+  const rows = entries.map((e) =>
+    [
+      e.id,
+      e.time,
+      e.homeTeam ?? "Home",
+      e.awayTeam ?? "Away",
+      e.league ?? "",
+      `${e.result.predictedScore.home}-${e.result.predictedScore.away}`,
+      String(e.result.confidence),
+      e.actual ?? "",
+      JSON.stringify({ ...e, result: undefined }),
+    ]
+      .map(cell)
+      .join(","),
   );
+
+  const hasKeys =
+    Boolean(keys?.apiFootballKey) ||
+    Boolean(keys?.ai?.key) ||
+    Boolean(keys?.ai?.groqKey) ||
+    Boolean(keys?.ai?.searchKey);
+
+  if (keys && hasKeys) {
+    const payload = exportedKeysSchema.parse({ __type: "scoreoracle_keys_v1", ...keys });
+    rows.push(
+      [
+        "__SCOREORACLE_KEYS_V1__",
+        new Date().toISOString(),
+        "SETTINGS",
+        "API_KEYS",
+        "",
+        "",
+        "",
+        "",
+        JSON.stringify(payload),
+      ]
+        .map(cell)
+        .join(","),
+    );
+  }
+
+  return "\uFEFFid,time,home,away,league,predicted,confidence,actual,input\r\n" + rows.join("\r\n");
 }
-export function importCsv(text: string): Entry[] {
+
+function parseCsvRows(text: string): { header: string[] | undefined; rows: string[][] } {
   if (text.length > 5_000_000) throw new Error("CSV too large (5 MB max)");
   const rows: string[][] = [];
   let row: string[] = [],
@@ -245,10 +288,44 @@ export function importCsv(text: string): Entry[] {
     rows.push(row);
   }
   const header = rows.shift();
+  return { header, rows };
+}
+
+export function importCsvBundle(text: string): {
+  entries: Entry[];
+  keys: ExportedKeysConfig | null;
+} {
+  const { header, rows } = parseCsvRows(text);
+  const idIndex = header?.indexOf("id") ?? -1;
   const index = header?.indexOf("input") ?? -1;
   if (index < 0) throw new Error("Use a ScoreOracle CSV export");
-  if (rows.length > 2000) throw new Error("Maximum 2000 predictions per import");
-  return rows.map((r) => hydrateEntry(JSON.parse(r[index] ?? "")));
+  if (rows.length > 2005) throw new Error("Maximum 2000 predictions per import");
+
+  const entries: Entry[] = [];
+  let keys: ExportedKeysConfig | null = null;
+
+  for (const r of rows) {
+    const rawJson = r[index] ?? "";
+    const parsed: unknown = JSON.parse(rawJson);
+    const maybeId = idIndex >= 0 ? r[idIndex] : undefined;
+    if (
+      maybeId === "__SCOREORACLE_KEYS_V1__" ||
+      (typeof parsed === "object" &&
+        parsed !== null &&
+        (parsed as Record<string, unknown>)["__type"] === "scoreoracle_keys_v1")
+    ) {
+      const { __type: _omit, ...rest } = exportedKeysSchema.parse(parsed);
+      keys = rest;
+    } else {
+      entries.push(hydrateEntry(parsed));
+    }
+  }
+
+  return { entries, keys };
+}
+
+export function importCsv(text: string): Entry[] {
+  return importCsvBundle(text).entries;
 }
 export function mergeEntries(existing: Entry[], incoming: Entry[]): Entry[] {
   return [...new Map([...existing, ...incoming].map((e) => [e.id, e])).values()].sort((a, b) =>

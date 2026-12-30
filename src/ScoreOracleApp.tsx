@@ -66,8 +66,8 @@ import { shareImage } from "@/lib/downloads";
 import { LEAGUE_PROFILES } from "@/lib/leagueProfiles";
 import { fitCalibrationProfile } from "@/lib/calibration";
 
-/** Cleared by the browser when the tab closes. */
 const KEY_STORAGE = "scoreoracle-api-key";
+const KEY_REMEMBER_STORAGE = "scoreoracle-api-key-remember";
 const DEFAULTS: Odds = {
   home: 2.1,
   draw: 3.4,
@@ -203,10 +203,20 @@ export default function ScoreOracle() {
   const [apiKey, setApiKey] = useState("");
   // Reloads odds of saved predictions 1–2 hours before kick-off and recalculates them.
   usePreKickoffRefresh(apiKey, history, setHistory, lang);
-  function rememberKey(value: string) {
-    setApiKey(value);
+  function rememberKey(value: string, persist?: boolean) {
+    const clean = value.trim();
+    setApiKey(clean);
     try {
-      sessionStorage.setItem(KEY_STORAGE, value);
+      const shouldPersist =
+        persist ?? localStorage.getItem(KEY_REMEMBER_STORAGE) !== "0";
+      if (persist !== undefined) {
+        localStorage.setItem(KEY_REMEMBER_STORAGE, persist ? "1" : "0");
+      }
+      localStorage.removeItem(KEY_STORAGE);
+      sessionStorage.removeItem(KEY_STORAGE);
+      if (clean) {
+        (shouldPersist ? localStorage : sessionStorage).setItem(KEY_STORAGE, clean);
+      }
     } catch {
       // Blocked storage: the key then lasts until the page reloads.
     }
@@ -305,7 +315,11 @@ export default function ScoreOracle() {
     setReady(true);
     setOnline(navigator.onLine);
     try {
-      setApiKey(sessionStorage.getItem(KEY_STORAGE) ?? "");
+      setApiKey(
+        localStorage.getItem(KEY_STORAGE) ??
+          sessionStorage.getItem(KEY_STORAGE) ??
+          "",
+      );
     } catch {
       // Blocked storage: start without a key.
     }

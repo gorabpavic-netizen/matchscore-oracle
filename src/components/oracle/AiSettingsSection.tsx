@@ -1,14 +1,16 @@
 import { useState } from "react";
-import { useServerFn } from "@tanstack/react-start";
-import { Bot, Check, Power } from "lucide-react";
+import { BookmarkCheck, Bot, Check, Power, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { testAiConnection, testWebSearch } from "@/lib/aiAssistant.functions";
 import {
   DEFAULT_MODELS,
   KEY_PAGES,
   PROVIDER_NAMES,
   SEARCH_KEY_PAGE,
+  clearStoredAiKeys,
   explainAiProblem,
   keyMismatch,
+  writeAiSettings,
   type AiProvider,
   type AiSettings,
 } from "@/lib/aiAssistant";
@@ -22,14 +24,14 @@ type Props = {
 export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
   const hr = lang === "hr";
   const t = (en: string, h: string) => (hr ? h : en);
-  const call = useServerFn(testAiConnection);
+  const call = testAiConnection;
   const [status, setStatus] = useState("");
   const [works, setWorks] = useState(false);
   const [busy, setBusy] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [groqStatus, setGroqStatus] = useState("");
   const [groqBusy, setGroqBusy] = useState(false);
-  const searchCall = useServerFn(testWebSearch);
+  const searchCall = testWebSearch;
   const [searchStatus, setSearchStatus] = useState("");
   const [searchBusy, setSearchBusy] = useState(false);
   const testSearch = async () => {
@@ -291,7 +293,7 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
         </div>
       )}
       <label className="setting-switch">
-        <span>{t("Remember the keys on this device", "Zapamti ključeve na ovom uređaju")}</span>
+        <span>{t("Remember the keys permanently on this device", "Trajno zapamti ključeve na ovom uređaju")}</span>
         <input
           type="checkbox"
           role="switch"
@@ -308,6 +310,42 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
           <Check size={15} />
           {busy ? t("Testing…", "Testiram…") : t("Test connection", "Testiraj vezu")}
         </button>
+        <button
+          type="button"
+          className="subtle-button"
+          disabled={!settings.key && !settings.groqKey && !settings.searchKey}
+          onClick={() => {
+            const next: AiSettings = {
+              ...settings,
+              remember: true,
+              active: Boolean(settings.key) || settings.active,
+            };
+            update(next);
+            writeAiSettings(next);
+            toast.success(t("AI keys saved permanently on this device.", "AI ključevi su trajno spremljeni na ovom uređaju."));
+          }}
+        >
+          <BookmarkCheck size={15} />
+          {t("Save keys permanently", "Spremi ključeve trajno")}
+        </button>
+        {(settings.key || settings.groqKey || settings.searchKey) && (
+          <button
+            type="button"
+            className="subtle-button"
+            onClick={() => {
+              clearStoredAiKeys();
+              update({ key: "", groqKey: "", searchKey: "", active: false });
+              setWorks(false);
+              setStatus("");
+              setGroqStatus("");
+              setSearchStatus("");
+              toast.info(t("Saved AI keys deleted.", "Spremljeni AI ključevi su obrisani."));
+            }}
+          >
+            <Trash2 size={15} />
+            {t("Delete keys", "Obriši ključeve")}
+          </button>
+        )}
         {(works || settings.active) && (
           <button
             className="primary-button"

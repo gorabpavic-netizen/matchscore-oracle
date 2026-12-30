@@ -12,6 +12,7 @@ import {
   History,
   Check,
   BookmarkPlus,
+  BookmarkCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -26,9 +27,10 @@ import {
   LEAGUES,
   accuracy,
   exportCsv,
-  importCsv,
+  importCsvBundle,
   mergeEntries,
   type Entry,
+  type ExportedKeysConfig,
   type Fixture,
   type Preferences,
 } from "@/lib/appData";
@@ -56,7 +58,7 @@ import { OddPulseTab } from "@/components/oracle/OddPulseTab";
 import { ExactScoreTab } from "@/components/oracle/ExactScoreTab";
 import { GoalMatrixTab } from "@/components/oracle/GoalMatrixTab";
 import { GgPredictTab } from "@/components/oracle/GgPredictTab";
-import { useAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
+import { useAiSettings, writeAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 function FormRow({ label, form, record }: { label: string; form: string; record?: string | undefined }) {
   return (
@@ -90,7 +92,7 @@ type Props = {
   favorites: string[];
   setFavorites: Dispatch<SetStateAction<string[]>>;
   apiKey: string;
-  setApiKey: (v: string) => void;
+  setApiKey: (v: string, persist?: boolean) => void;
   sync: string;
   remove: (id: string) => void;
   onFixture: (f: Fixture) => void;
@@ -120,6 +122,16 @@ export function WorkspaceTabs(p: Props) {
   const [filterMode, setFilterMode] = useState<"all" | "real" | "upcoming">("all");
   const [sortBy, setSortBy] = useState<"kickoff" | "pick" | "confidence" | "goals">("kickoff");
   const [source, setSource] = useState<"espn" | "api-football">("espn");
+  const [persistApiKey, setPersistApiKey] = useState<boolean>(() => {
+    try {
+      return typeof localStorage !== "undefined"
+        ? localStorage.getItem("scoreoracle-api-key-remember") !== "0"
+        : true;
+    } catch {
+      return true;
+    }
+  });
+  const [includeKeysInCsv, setIncludeKeysInCsv] = useState(true);
   const selectedOdds = useMutation({
     mutationFn: async (f: Fixture) => {
       let next = f;
@@ -496,6 +508,8 @@ export function WorkspaceTabs(p: Props) {
         lang={p.prefs.lang}
         fixtures={ggEspnMatches.fixtures}
         loadingFixtures={ggEspnMatches.phase !== "idle"}
+        geminiKey={ai.settings.provider === "gemini" && ai.settings.key ? ai.settings.key : undefined}
+        onOpenSettings={() => p.onTab("settings")}
         onRefreshFixtures={() => {
           const nextDate = today();
           setGgDate(nextDate);
@@ -548,7 +562,7 @@ export function WorkspaceTabs(p: Props) {
                 autoComplete="off"
                 value={p.apiKey}
                 onChange={(e) => {
-                  p.setApiKey(e.target.value.trim());
+                  p.setApiKey(e.target.value.trim(), persistApiKey);
                   setStatus("");
                   setKeyWorks(false);
                 }}
@@ -557,18 +571,56 @@ export function WorkspaceTabs(p: Props) {
             </label>
             <p className="muted-copy">
               {t(
-                "The key is kept until you close this tab and is never saved to history. Free plans load matches day by day; loading a whole week needs a paid plan.",
-                "Ključ se čuva dok ne zatvorite karticu i nikada se ne sprema u povijest. Besplatni paket učitava utakmice dan po dan; cijeli tjedan traži plaćeni paket.",
+                "You can save this key permanently on your device or delete it anytime. Free plans load matches day by day; loading a whole week needs a paid plan.",
+                "Ključ možete trajno spremiti na ovom uređaju ili ga obrisati u bilo kojem trenutku. Besplatni paket učitava utakmice dan po dan; cijeli tjedan traži plaćeni paket.",
               )}
             </p>
-            <button
-              className="subtle-button"
-              disabled={!p.apiKey || test.isPending}
-              onClick={() => test.mutate({ data: { apiKey: p.apiKey } })}
-            >
-              <Check size={15} />
-              {t("Test connection", "Testiraj vezu")}
-            </button>
+            {switcher(
+              t("Remember API-Football key permanently on this device", "Trajno zapamti API-Football ključ na uređaju"),
+              persistApiKey,
+              (v) => {
+                setPersistApiKey(v);
+                p.setApiKey(p.apiKey, v);
+              },
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                className="subtle-button"
+                disabled={!p.apiKey || test.isPending}
+                onClick={() => test.mutate({ data: { apiKey: p.apiKey } })}
+              >
+                <Check size={15} />
+                {t("Test connection", "Testiraj vezu")}
+              </button>
+              <button
+                type="button"
+                className="subtle-button"
+                disabled={!p.apiKey}
+                onClick={() => {
+                  setPersistApiKey(true);
+                  p.setApiKey(p.apiKey, true);
+                  toast.success(t("API-Football key saved permanently.", "API-Football ključ je trajno spremljen."));
+                }}
+              >
+                <BookmarkCheck size={15} />
+                {t("Save permanently", "Spremi trajno")}
+              </button>
+              {p.apiKey && (
+                <button
+                  type="button"
+                  className="subtle-button"
+                  onClick={() => {
+                    p.setApiKey("", persistApiKey);
+                    setStatus("");
+                    setKeyWorks(false);
+                    toast.info(t("API-Football key deleted.", "API-Football ključ je obrisan."));
+                  }}
+                >
+                  <Trash2 size={15} />
+                  {t("Delete key", "Obriši ključ")}
+                </button>
+              )}
+            </div>
             {status && <p role="status">{status}</p>}
             {keyWorks && (
               <button className="primary-button" onClick={() => p.onTab("matches")}>
@@ -637,20 +689,54 @@ export function WorkspaceTabs(p: Props) {
             <h3>{t("Data management", "Upravljanje podacima")}</h3>
             <p className="muted-copy">
               {t(
-                "Your history is kept in this browser. Export a backup before clearing browser data or changing device.",
-                "Povijest se čuva u ovom pregledniku. Izvezite sigurnosnu kopiju prije brisanja podataka preglednika ili promjene uređaja.",
+                "Your history and saved API keys stay on this device. Export a CSV backup to restore predictions and all API keys immediately on another browser or device.",
+                "Povijest i spremljeni API ključevi čuvaju se na ovom uređaju. Izvezite CSV sigurnosnu kopiju kako biste odmah vratili prognoze i sve API ključeve na drugom uređaju ili pregledniku.",
               )}
             </p>
+            {switcher(
+              t("Include saved API keys in CSV export", "Uključi spremljene API ključeve u CSV izvoz"),
+              includeKeysInCsv,
+              setIncludeKeysInCsv,
+            )}
             <div className="button-row">
               <button
                 className="subtle-button"
-                disabled={!p.entries.length}
-                onClick={() =>
-                  downloadBlob(
-                    new Blob([exportCsv(p.entries)], { type: "text/csv;charset=utf-8" }),
-                    "scoreoracle-predictions.csv",
+                disabled={
+                  !p.entries.length &&
+                  !(
+                    includeKeysInCsv &&
+                    Boolean(p.apiKey || ai.settings.key || ai.settings.groqKey || ai.settings.searchKey)
                   )
                 }
+                onClick={() => {
+                  const keysBundle: ExportedKeysConfig | undefined = includeKeysInCsv
+                    ? {
+                        v: 1,
+                        ...(p.apiKey ? { apiFootballKey: p.apiKey } : {}),
+                        ai: {
+                          provider: ai.settings.provider,
+                          key: ai.settings.key,
+                          model: ai.settings.model,
+                          web: ai.settings.web,
+                          remember: true,
+                          active: Boolean(ai.settings.key),
+                          groqKey: ai.settings.groqKey,
+                          searchKey: ai.settings.searchKey,
+                        },
+                      }
+                    : undefined;
+                  downloadBlob(
+                    new Blob([exportCsv(p.entries, keysBundle)], {
+                      type: "text/csv;charset=utf-8",
+                    }),
+                    "scoreoracle-backup.csv",
+                  );
+                  toast.success(
+                    includeKeysInCsv
+                      ? t("CSV exported with predictions and API keys.", "CSV izvezen s prognozama i API ključevima.")
+                      : t("CSV exported.", "CSV izvezen."),
+                  );
+                }}
               >
                 <Download size={15} />
                 {t("Export CSV", "Izvezi CSV")}
@@ -666,13 +752,41 @@ export function WorkspaceTabs(p: Props) {
                     const file = e.target.files?.[0];
                     if (!file) return;
                     try {
-                      const incoming = importCsv(await file.text());
-                      p.setEntries((x) => mergeEntries(x, incoming));
+                      const bundle = importCsvBundle(await file.text());
+                      if (bundle.entries.length) {
+                        p.setEntries((x) => mergeEntries(x, bundle.entries));
+                      }
+                      let keysRestored = 0;
+                      if (bundle.keys) {
+                        if (bundle.keys.apiFootballKey) {
+                          setPersistApiKey(true);
+                          p.setApiKey(bundle.keys.apiFootballKey, true);
+                          keysRestored++;
+                        }
+                        if (bundle.keys.ai) {
+                          const nextAi = {
+                            ...ai.settings,
+                            ...bundle.keys.ai,
+                            remember: true,
+                            active: Boolean(bundle.keys.ai.key),
+                          };
+                          ai.update(nextAi);
+                          writeAiSettings(nextAi);
+                          if (nextAi.key) keysRestored++;
+                          if (nextAi.groqKey) keysRestored++;
+                          if (nextAi.searchKey) keysRestored++;
+                        }
+                      }
                       toast.success(
-                        t(
-                          `${incoming.length} predictions imported.`,
-                          `${incoming.length} prognoza uvezeno.`,
-                        ),
+                        keysRestored > 0
+                          ? t(
+                              `${bundle.entries.length} predictions & ${keysRestored} API key(s) imported and activated.`,
+                              `Uvezeno prognoza: ${bundle.entries.length} · aktivirano API ključeva: ${keysRestored}.`,
+                            )
+                          : t(
+                              `${bundle.entries.length} predictions imported.`,
+                              `${bundle.entries.length} prognoza uvezeno.`,
+                            ),
                       );
                     } catch (err) {
                       toast.error(err instanceof Error ? err.message : "CSV error");

@@ -38,6 +38,7 @@ export type GgSlipMatch = {
 export type GgSlipScanResponse = {
   ok: boolean;
   missingKey?: boolean;
+  modelUsed?: string;
   matches: GgSlipMatch[];
   combinedOdd: number | null;
   overallRisk: "low" | "medium" | "high";
@@ -80,46 +81,98 @@ const LANG_NAME: Record<GgLangCode, string> = {
   it: "Italian (Italiano)",
 };
 
-const MODEL_META = [
+type FreeSlotMeta = {
+  id: "gemini-helium" | "gemini-4-hydrogen" | "gemini-3.5-flash-lite";
+  label: string;
+  roleHr: string;
+  roleEn: string;
+  attempts: Array<{
+    model: string;
+    display: string;
+    thinking: "minimal" | "low";
+    timeoutMs: number;
+  }>;
+};
+
+const MODEL_META: FreeSlotMeta[] = [
   {
-    id: "gemini-helium" as const,
+    id: "gemini-helium",
     label: "Gemini Helium",
     roleHr: "Statistika, forma i kontekst",
     roleEn: "Stats, form & context",
-    thinking: "low" as const,
+    attempts: [
+      { model: "gemini-helium", display: "Gemini Helium", thinking: "minimal", timeoutMs: 6_000 },
+      { model: "gemini-3-flash-preview", display: "Gemini 3 Flash", thinking: "minimal", timeoutMs: 14_000 },
+      { model: "gemini-3.5-flash-lite", display: "Gemini 3.5 Flash Lite", thinking: "minimal", timeoutMs: 12_000 },
+    ],
   },
   {
-    id: "gemini-4-hydrogen" as const,
+    id: "gemini-4-hydrogen",
     label: "Gemini 4 Hydrogen",
     roleHr: "Duboka taktička i rizik analiza",
     roleEn: "Tactical & risk critique",
-    thinking: "low" as const,
+    attempts: [
+      { model: "gemini-4-hydrogen", display: "Gemini 4 Hydrogen", thinking: "low", timeoutMs: 7_000 },
+      { model: "gemini-3-flash-preview", display: "Gemini 3 Flash", thinking: "low", timeoutMs: 14_000 },
+      { model: "gemini-3.5-flash-lite", display: "Gemini 3.5 Flash Lite", thinking: "minimal", timeoutMs: 12_000 },
+    ],
   },
   {
-    id: "gemini-3.5-flash-lite" as const,
+    id: "gemini-3.5-flash-lite",
     label: "Gemini 3.5 Flash Lite",
     roleHr: "Brzi tržišni konsenzus",
     roleEn: "Fast market consensus",
-    thinking: "minimal" as const,
+    attempts: [
+      { model: "gemini-3.5-flash-lite", display: "Gemini 3.5 Flash Lite", thinking: "minimal", timeoutMs: 10_000 },
+      { model: "gemini-3-flash-preview", display: "Gemini 3 Flash", thinking: "minimal", timeoutMs: 12_000 },
+    ],
   },
 ];
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+function getGeminiClient(userApiKey?: string): GoogleGenAI | null {
+  const serverKey =
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.GOOGLE_API_KEY?.trim();
+  const fallbackKey = userApiKey?.trim();
+  const safeFallback =
+    fallbackKey && /^[\w.-]{20,300}$/.test(fallbackKey) ? fallbackKey : "";
+  const apiKey = serverKey || safeFallback;
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    httpOptions: {
+      timeout: 15_000,
+      retryOptions: { attempts: 1 },
+      headers: { "User-Agent": "aistudio-build" },
+    },
   });
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.finally(() => {
+      if (timer) clearTimeout(timer);
+    }),
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s.`)),
+        ms,
+      );
+    }),
+  ]);
 }
 
 function formatUpstreamError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
+  if (/timed out/i.test(msg)) {
+    return "Model response took too long (timeout). Please retry shortly.";
+  }
   if (/429|RESOURCE_EXHAUSTED/i.test(msg)) {
-    return "Quota limit reached (429). Try again shortly or switch to a higher-tier key in Settings > Secrets.";
+    return "Quota limit reached (429). Try again shortly or configure another key in Settings.";
   }
   if (/403|PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
-    return "API key rejected. Check GEMINI_API_KEY in Settings > Secrets.";
+    return "API key rejected. Check GEMINI_API_KEY in Settings > Secrets or Postavke > AI.";
   }
   if (/404|NOT_FOUND/i.test(msg)) {
     return "Selected model endpoint is temporarily unavailable.";
@@ -209,13 +262,14 @@ export type GgConsensusInput = {
     over25?: number | undefined;
     bttsYes?: number | undefined;
   } | undefined;
+  userApiKey?: string | undefined;
 };
 
 /** Runs 3 latest free-tier Gemini models concurrently for independent match consensus. */
 export async function runGgAiConsensus(
   input: GgConsensusInput,
 ): Promise<GgConsensusResponse> {
-  const ai = getGeminiClient();
+  const ai = getGeminiClient(input.userApiKey);
   const generatedAt = new Date().toISOString();
   if (!ai) {
     return {
@@ -228,7 +282,7 @@ export async function runGgAiConsensus(
         roleHr: m.roleHr,
         roleEn: m.roleEn,
         status: "error",
-        error: "GEMINI_API_KEY is not configured on the server.",
+        error: "GEMINI_API_KEY is not configured on the server or in Settings > AI.",
       })),
     };
   }
@@ -252,44 +306,57 @@ export async function runGgAiConsensus(
 
   const results = await Promise.allSettled(
     MODEL_META.map(async (meta): Promise<GgAiModelReport> => {
-      const interaction = await ai.interactions.create({
-        model: meta.id,
-        system_instruction: `You are ${meta.label}, an independent football statistical analyst specializing in: ${meta.roleEn}. Analyze the fixture strictly based on the provided data and football logic. Never promise guaranteed wins. Write "reasoning" (2 concise sentences) and "keyRisk" (1 concise sentence) in ${outLang}. Return confidence as an integer 30-90.`,
-        input: matchContext,
-        generation_config: { thinking_level: meta.thinking },
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: CONSENSUS_SCHEMA,
-        },
-        store: false,
-      });
+      let lastErr: unknown = null;
+      for (const attempt of meta.attempts) {
+        try {
+          const interaction = await withTimeout(
+            ai.interactions.create({
+              model: attempt.model,
+              system_instruction: `You are ${meta.label}, an independent football statistical analyst specializing in: ${meta.roleEn}. Analyze the fixture strictly based on the provided data and football logic. Never promise guaranteed wins. Write "reasoning" (2 concise sentences) and "keyRisk" (1 concise sentence) in ${outLang}. Return confidence as an integer 30-90.`,
+              input: matchContext,
+              generation_config: { thinking_level: attempt.thinking },
+              response_format: {
+                type: "text",
+                mime_type: "application/json",
+                schema: CONSENSUS_SCHEMA,
+              },
+              store: false,
+            }),
+            attempt.timeoutMs,
+            attempt.display,
+          );
 
-      const raw = interaction.output_text?.trim() ?? "";
-      if (!raw) throw new Error("Empty model output");
-      const parsed = JSON.parse(raw) as {
-        winnerPick: "1" | "X" | "2";
-        bttsPick: "YES" | "NO";
-        ou25Pick: "OVER" | "UNDER";
-        exactScore: string;
-        confidence: number;
-        reasoning: string;
-        keyRisk: string;
-      };
-      return {
-        id: meta.id,
-        label: meta.label,
-        roleHr: meta.roleHr,
-        roleEn: meta.roleEn,
-        status: "ok",
-        winnerPick: parsed.winnerPick,
-        bttsPick: parsed.bttsPick,
-        ou25Pick: parsed.ou25Pick,
-        exactScore: String(parsed.exactScore || "1-1").slice(0, 12),
-        confidence: Math.max(20, Math.min(95, Math.round(Number(parsed.confidence) || 60))),
-        reasoning: String(parsed.reasoning || "").slice(0, 500),
-        keyRisk: String(parsed.keyRisk || "").slice(0, 300),
-      };
+          const raw = interaction.output_text?.trim() ?? "";
+          if (!raw) throw new Error("Empty model output");
+          const parsed = JSON.parse(raw) as {
+            winnerPick: "1" | "X" | "2";
+            bttsPick: "YES" | "NO";
+            ou25Pick: "OVER" | "UNDER";
+            exactScore: string;
+            confidence: number;
+            reasoning: string;
+            keyRisk: string;
+          };
+          const usedFallback = attempt.model !== meta.id;
+          return {
+            id: meta.id,
+            label: usedFallback ? `${meta.label} (${attempt.display})` : meta.label,
+            roleHr: meta.roleHr,
+            roleEn: meta.roleEn,
+            status: "ok",
+            winnerPick: parsed.winnerPick,
+            bttsPick: parsed.bttsPick,
+            ou25Pick: parsed.ou25Pick,
+            exactScore: String(parsed.exactScore || "1-1").slice(0, 12),
+            confidence: Math.max(20, Math.min(95, Math.round(Number(parsed.confidence) || 60))),
+            reasoning: String(parsed.reasoning || "").slice(0, 500),
+            keyRisk: String(parsed.keyRisk || "").slice(0, 300),
+          };
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error(String(lastErr ?? "Model failed"));
     }),
   );
 
@@ -318,8 +385,9 @@ export async function scanBetSlipImage(input: {
   imageBase64: string;
   mimeType: "image/png" | "image/jpeg" | "image/webp";
   lang: GgLangCode;
+  userApiKey?: string | undefined;
 }): Promise<GgSlipScanResponse> {
-  const ai = getGeminiClient();
+  const ai = getGeminiClient(input.userApiKey);
   if (!ai) {
     return {
       ok: false,
@@ -329,7 +397,7 @@ export async function scanBetSlipImage(input: {
       overallRisk: "high",
       summary: "",
       warning: "",
-      error: "GEMINI_API_KEY is not configured on the server.",
+      error: "GEMINI_API_KEY is not configured on the server or in Settings > AI.",
     };
   }
 
@@ -360,84 +428,100 @@ export async function scanBetSlipImage(input: {
   }
 
   const outLang = LANG_NAME[input.lang] ?? "Croatian (hrvatski)";
-  try {
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      system_instruction: `You are an expert sports-betting slip analyst. Extract every visible match, league (or "Unknown"), market, selection, and decimal odd (omit odd or use 0 if unreadable) from the uploaded screenshot. Assess risk realistically (multi-leg accumulators compound variance quickly). Write "modelNote", "summary", and "warning" strictly in ${outLang}. If no matches or odds are visible on the image, return an empty matches array and explain clearly in summary.`,
-      input: [
-        {
-          type: "image",
-          mime_type: input.mimeType,
-          data: cleanB64,
-        },
-        {
-          type: "text",
-          text: "Extract all fixtures/selections from this betting slip or match list screenshot and evaluate overall slip risk honestly.",
-        },
-      ],
-      generation_config: { thinking_level: "low" },
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: SLIP_SCHEMA,
-      },
-      store: false,
-    });
+  const slipModels: Array<{ model: string; display: string; timeoutMs: number }> = [
+    { model: "gemini-helium", display: "Gemini Helium", timeoutMs: 5_500 },
+    { model: "gemini-3-flash-preview", display: "Gemini 3 Flash", timeoutMs: 16_000 },
+    { model: "gemini-3.5-flash-lite", display: "Gemini 3.5 Flash Lite", timeoutMs: 15_000 },
+  ];
 
-    const raw = interaction.output_text?.trim() ?? "";
-    if (!raw) throw new Error("Empty model response");
-    const parsed = JSON.parse(raw) as {
-      matches: Array<{
-        home: string;
-        away: string;
-        league: string;
-        market: string;
-        selection: string;
-        odd?: number;
-        riskLevel: "low" | "medium" | "high";
-        modelNote: string;
-      }>;
-      overallRisk: "low" | "medium" | "high";
-      summary: string;
-      warning: string;
-    };
+  let lastErr: unknown = null;
+  for (const candidate of slipModels) {
+    try {
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model: candidate.model,
+          system_instruction: `You are an expert sports-betting slip analyst. Extract every visible match, league (or "Unknown"), market, selection, and decimal odd (omit odd or use 0 if unreadable) from the uploaded screenshot. Assess risk realistically (multi-leg accumulators compound variance quickly). Write "modelNote", "summary", and "warning" strictly in ${outLang}. If no matches or odds are visible on the image, return an empty matches array and explain clearly in summary.`,
+          input: [
+            {
+              type: "image",
+              mime_type: input.mimeType,
+              data: cleanB64,
+            },
+            {
+              type: "text",
+              text: "Extract all fixtures/selections from this betting slip or match list screenshot and evaluate overall slip risk honestly.",
+            },
+          ],
+          generation_config: { thinking_level: "minimal" },
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: SLIP_SCHEMA,
+          },
+          store: false,
+        }),
+        candidate.timeoutMs,
+        candidate.display,
+      );
 
-    const matches: GgSlipMatch[] = (parsed.matches ?? []).slice(0, 25).map((m) => ({
-      home: String(m.home || "").slice(0, 80),
-      away: String(m.away || "").slice(0, 80),
-      league: String(m.league || "").slice(0, 80),
-      market: String(m.market || "").slice(0, 60),
-      selection: String(m.selection || "").slice(0, 60),
-      odd: typeof m.odd === "number" && Number.isFinite(m.odd) && m.odd > 1.01 ? Math.round(m.odd * 100) / 100 : null,
-      riskLevel: m.riskLevel === "low" || m.riskLevel === "medium" ? m.riskLevel : "high",
-      modelNote: String(m.modelNote || "").slice(0, 260),
-    }));
+      const raw = interaction.output_text?.trim() ?? "";
+      if (!raw) throw new Error("Empty model response");
+      const parsed = JSON.parse(raw) as {
+        matches: Array<{
+          home: string;
+          away: string;
+          league: string;
+          market: string;
+          selection: string;
+          odd?: number;
+          riskLevel: "low" | "medium" | "high";
+          modelNote: string;
+        }>;
+        overallRisk: "low" | "medium" | "high";
+        summary: string;
+        warning: string;
+      };
 
-    const validOdds = matches.map((m) => m.odd).filter((o): o is number => o !== null);
-    const combinedOdd =
-      validOdds.length > 0 && validOdds.length === matches.length
-        ? Math.round(validOdds.reduce((a, b) => a * b, 1) * 100) / 100
-        : null;
+      const matches: GgSlipMatch[] = (parsed.matches ?? []).slice(0, 25).map((m) => ({
+        home: String(m.home || "").slice(0, 80),
+        away: String(m.away || "").slice(0, 80),
+        league: String(m.league || "").slice(0, 80),
+        market: String(m.market || "").slice(0, 60),
+        selection: String(m.selection || "").slice(0, 60),
+        odd: typeof m.odd === "number" && Number.isFinite(m.odd) && m.odd > 1.01 ? Math.round(m.odd * 100) / 100 : null,
+        riskLevel: m.riskLevel === "low" || m.riskLevel === "medium" ? m.riskLevel : "high",
+        modelNote: String(m.modelNote || "").slice(0, 260),
+      }));
 
-    return {
-      ok: true,
-      matches,
-      combinedOdd,
-      overallRisk: parsed.overallRisk === "low" || parsed.overallRisk === "medium" ? parsed.overallRisk : "high",
-      summary: String(parsed.summary || "").slice(0, 600),
-      warning: String(parsed.warning || "").slice(0, 400),
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      matches: [],
-      combinedOdd: null,
-      overallRisk: "high",
-      summary: "",
-      warning: "",
-      error: formatUpstreamError(err),
-    };
+      const validOdds = matches.map((m) => m.odd).filter((o): o is number => o !== null);
+      const combinedOdd =
+        validOdds.length > 0 && validOdds.length === matches.length
+          ? Math.round(validOdds.reduce((a, b) => a * b, 1) * 100) / 100
+          : null;
+
+      return {
+        ok: true,
+        modelUsed: candidate.display,
+        matches,
+        combinedOdd,
+        overallRisk: parsed.overallRisk === "low" || parsed.overallRisk === "medium" ? parsed.overallRisk : "high",
+        summary: String(parsed.summary || "").slice(0, 600),
+        warning: String(parsed.warning || "").slice(0, 400),
+      };
+    } catch (err) {
+      lastErr = err;
+    }
   }
+
+  return {
+    ok: false,
+    matches: [],
+    combinedOdd: null,
+    overallRisk: "high",
+    summary: "",
+    warning: "",
+    error: formatUpstreamError(lastErr),
+  };
 }
 
 let nbaCache: { data: GgBasketballResponse; expires: number } | null = null;

@@ -7,6 +7,7 @@ import {
 } from "./ggPredict.server";
 
 const ggLangSchema = z.enum(["hr", "en", "de", "es", "fr", "it"]);
+const aiKeySchema = z.string().trim().regex(/^[\w.-]{20,300}$/);
 
 export const runGgConsensus = createServerFn({ method: "POST" })
   .inputValidator(
@@ -37,6 +38,7 @@ export const runGgConsensus = createServerFn({ method: "POST" })
           bttsYes: z.number().min(1.01).max(100).optional(),
         })
         .optional(),
+      userApiKey: aiKeySchema.optional(),
     }),
   )
   .handler(async ({ data }) => runGgAiConsensus(data));
@@ -47,6 +49,7 @@ export const scanGgBetSlip = createServerFn({ method: "POST" })
       imageBase64: z.string().min(32).max(5_800_000),
       mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
       lang: ggLangSchema,
+      userApiKey: aiKeySchema.optional(),
     }),
   )
   .handler(async ({ data }) => scanBetSlipImage(data));

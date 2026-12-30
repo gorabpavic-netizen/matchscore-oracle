@@ -62,7 +62,7 @@ export const DEFAULT_AI: AiSettings = {
   key: "",
   model: DEFAULT_MODELS.gemini,
   web: true,
-  remember: false,
+  remember: true,
   active: false,
   groqKey: "",
   searchKey: "",
@@ -82,11 +82,12 @@ export function readAiSettings(): AiSettings {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<AiSettings>;
     const provider: AiProvider =
       saved.provider === "openrouter" || saved.provider === "groq" ? saved.provider : "gemini";
-    const remember = saved.remember === true;
+    const remember = saved.remember !== false;
     const store = remember ? localStorage : sessionStorage;
-    const key = store.getItem(KEY_KEY) ?? "";
-    const groqKey = store.getItem(GROQ_KEY) ?? "";
-    const searchKey = store.getItem(SEARCH_KEY) ?? "";
+    const otherStore = remember ? sessionStorage : localStorage;
+    const key = store.getItem(KEY_KEY) ?? otherStore.getItem(KEY_KEY) ?? "";
+    const groqKey = store.getItem(GROQ_KEY) ?? otherStore.getItem(GROQ_KEY) ?? "";
+    const searchKey = store.getItem(SEARCH_KEY) ?? otherStore.getItem(SEARCH_KEY) ?? "";
     return {
       provider,
       key,
@@ -94,7 +95,7 @@ export function readAiSettings(): AiSettings {
         typeof saved.model === "string" && saved.model ? saved.model : DEFAULT_MODELS[provider],
       web: saved.web !== false,
       remember,
-      active: saved.active === true && Boolean(key),
+      active: (saved.active === true || Boolean(key)) && Boolean(key),
       groqKey,
       searchKey,
     };
@@ -103,7 +104,7 @@ export function readAiSettings(): AiSettings {
   }
 }
 
-function writeAiSettings(s: AiSettings) {
+export function writeAiSettings(s: AiSettings) {
   try {
     const { key, groqKey, searchKey, ...rest } = s;
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest));
@@ -122,6 +123,17 @@ function writeAiSettings(s: AiSettings) {
   }
 }
 
+export function clearStoredAiKeys() {
+  try {
+    for (const name of [KEY_KEY, GROQ_KEY, SEARCH_KEY]) {
+      localStorage.removeItem(name);
+      sessionStorage.removeItem(name);
+    }
+  } catch {
+    // Ignore blocked storage.
+  }
+}
+
 export function useAiSettings() {
   const [settings, setSettings] = useState<AiSettings>(DEFAULT_AI);
   const [loaded, setLoaded] = useState(false);
@@ -133,8 +145,13 @@ export function useAiSettings() {
     if (loaded) writeAiSettings(settings);
   }, [settings, loaded]);
   const update = useCallback(
-    (change: Partial<AiSettings>) => setSettings((s) => ({ ...s, ...change })),
-    [],
+    (change: Partial<AiSettings>) =>
+      setSettings((s) => {
+        const next = { ...s, ...change };
+        if (loaded) writeAiSettings(next);
+        return next;
+      }),
+    [loaded],
   );
   return { settings, update };
 }
