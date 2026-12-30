@@ -59,6 +59,7 @@ import { ExactScoreTab } from "@/components/oracle/ExactScoreTab";
 import { GoalMatrixTab } from "@/components/oracle/GoalMatrixTab";
 import { GgPredictTab } from "@/components/oracle/GgPredictTab";
 import { HtFtPrediktTab } from "@/features/htft/HtFtPrediktTab";
+import { TicketBuilderTab } from "@/features/ticketBuilder/TicketBuilderTab";
 import { useAiSettings, writeAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 function FormRow({
@@ -547,6 +548,7 @@ export function WorkspaceTabs(p: Props) {
       />
     );
   if (p.tab === "htft") return <HtFtPrediktTab />;
+  if (p.tab === "ticketbuilder") return <TicketBuilderTab lang={p.prefs.lang} />;
   if (p.tab === "ai")
     return (
       <AiChatPanel
