@@ -180,7 +180,7 @@ export default function ScoreOracle() {
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [valueProbability, setValueProbability] = useState("");
   const [valueOdds, setValueOdds] = useState("");
-  const tab = ["matches", "council", "goalpulse", "marketdesk", "halftimeiq", "oddpulse", "exactscore", "ai", "history", "settings"].includes(search.tab ?? "")
+  const tab = ["matches", "council", "goalpulse", "marketdesk", "halftimeiq", "oddpulse", "exactscore", "goalmatrix", "ai", "history", "settings"].includes(search.tab ?? "")
     ? search.tab!
     : "calculator";
   const historyTab = tab !== "calculator";
@@ -583,6 +583,7 @@ export default function ScoreOracle() {
               { id: "halftimeiq", en: "HalfTimeIQ", hr: "HalfTimeIQ", icon: <Layers size={16} /> },
               { id: "oddpulse", en: "OddPulse", hr: "OddPulse", icon: <Radar size={16} /> },
               { id: "exactscore", en: "Exact Score", hr: "Točan rezultat", icon: <Target size={16} /> },
+              { id: "goalmatrix", en: "GoalMatrix", hr: "GoalMatrix", icon: <BarChart3 size={16} /> },
               { id: "ai", en: "AI analyst", hr: "AI analitičar", icon: <Bot size={16} /> },
               { id: "history", en: "History", hr: "Povijest", icon: <History size={16} /> },
               { id: "settings", en: "Settings", hr: "Postavke", icon: <Layers3 size={16} /> },

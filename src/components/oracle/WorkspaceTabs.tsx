@@ -54,6 +54,7 @@ import { MarketDeskTab } from "@/components/oracle/MarketDeskTab";
 import { HalfTimeIqTab } from "@/components/oracle/HalfTimeIqTab";
 import { OddPulseTab } from "@/components/oracle/OddPulseTab";
 import { ExactScoreTab } from "@/components/oracle/ExactScoreTab";
+import { GoalMatrixTab } from "@/components/oracle/GoalMatrixTab";
 import { useAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 function FormRow({ label, form, record }: { label: string; form: string; record?: string | undefined }) {
@@ -180,6 +181,12 @@ export function WorkspaceTabs(p: Props) {
         p.tab === "oddpulse"),
   );
   const exactScoreEspnMatches = useEspnMatches(exactScoreQuery, p.tab === "exactscore");
+  const [goalMatrixDate, setGoalMatrixDate] = useState(today);
+  const goalMatrixQuery = useMemo(
+    () => ({ leagueId: ALL_LEAGUES, date: goalMatrixDate, days: 7 as const }),
+    [goalMatrixDate],
+  );
+  const goalMatrixEspnMatches = useEspnMatches(goalMatrixQuery, p.tab === "goalmatrix");
   const footballMatches = useMatches(p.apiKey, matchQuery);
   const matches = source === "espn" ? espnMatches : footballMatches;
   const { fixtures, stamp } = matches;
@@ -445,6 +452,33 @@ export function WorkspaceTabs(p: Props) {
           if (nextDate === exactScoreDate) {
             void exactScoreEspnMatches.load(true);
           }
+        }}
+        onOpenFixture={(f) => selectedOdds.mutate(f)}
+      />
+    );
+  if (p.tab === "goalmatrix")
+    return (
+      <GoalMatrixTab
+        lang={p.prefs.lang}
+        fixtures={goalMatrixEspnMatches.fixtures}
+        loadingFixtures={goalMatrixEspnMatches.phase !== "idle"}
+        windowStartDate={goalMatrixDate}
+        partial={goalMatrixEspnMatches.partial}
+        hasError={Boolean(goalMatrixEspnMatches.problem.problem)}
+        onShiftWindow={(deltaDays) =>
+          setGoalMatrixDate((prev) => addDays(prev, deltaDays))
+        }
+        onResetToday={() => {
+          const nextDate = today();
+          setGoalMatrixDate(nextDate);
+          setSource("espn");
+          if (nextDate === goalMatrixDate) {
+            void goalMatrixEspnMatches.load(true);
+          }
+        }}
+        onRefreshFixtures={() => {
+          setSource("espn");
+          void goalMatrixEspnMatches.load(true);
         }}
         onOpenFixture={(f) => selectedOdds.mutate(f)}
       />
