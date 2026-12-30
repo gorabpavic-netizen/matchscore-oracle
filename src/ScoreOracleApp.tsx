@@ -566,7 +566,7 @@ export default function ScoreOracle() {
               { id: "marketdesk", en: "MarketDesk", hr: "MarketDesk", icon: <FileText size={16} /> },
               { id: "halftimeiq", en: "HalfTimeIQ", hr: "HalfTimeIQ", icon: <Layers size={16} /> },
               { id: "oddpulse", en: "OddPulse", hr: "OddPulse", icon: <Radar size={16} /> },
-              { id: "exactscore", en: "Exact Score 3:2", hr: "Točan rezultat", icon: <Target size={16} /> },
+              { id: "exactscore", en: "Exact Score", hr: "Točan rezultat", icon: <Target size={16} /> },
               { id: "ai", en: "AI analyst", hr: "AI analitičar", icon: <Bot size={16} /> },
               { id: "history", en: "History", hr: "Povijest", icon: <History size={16} /> },
               { id: "settings", en: "Settings", hr: "Postavke", icon: <Layers3 size={16} /> },
@@ -594,6 +594,15 @@ export default function ScoreOracle() {
                 ? t("Offline-ready engine", "Izračun bez interneta")
                 : t("You’re offline", "Bez interneta")}
             </span>
+            <a
+              href="/matchscore-oracle-lovable-updated.zip"
+              download="matchscore-oracle-lovable-updated.zip"
+              className="rounded-lg px-2.5 py-1 text-xs font-bold bg-primary/20 text-primary border border-primary/30 hover:bg-primary/30 transition flex items-center gap-1.5 shadow-sm"
+              title={t("Download Lovable Project ZIP", "Preuzmi Lovable Projekt ZIP")}
+            >
+              <Download size={13} />
+              <span>{t("ZIP", "Preuzmi ZIP")}</span>
+            </a>
             <button
               className="language-button"
               onClick={() => setLang((l) => (l === "en" ? "hr" : "en"))}
