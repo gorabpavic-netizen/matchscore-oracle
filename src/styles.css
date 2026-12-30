@@ -1959,18 +1959,35 @@ footer {
 /* Upgrade: four-tab workspace, private history and data management. */
 .header-inner {
   max-width: 1440px;
-  padding: 0 18px;
-  gap: 10px;
+  padding: 0 12px;
+  gap: 8px;
+}
+.header-inner .brand {
+  flex-shrink: 0;
 }
 .header-nav {
-  gap: 7px;
-  margin-left: 0;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 5px;
+  margin-left: 2px;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.header-nav::-webkit-scrollbar {
+  display: none;
 }
 .header-nav button {
-  font-size: 11px;
-  gap: 4px;
+  flex: 0 0 auto;
+  font-size: 10px;
+  gap: 3px;
+  padding: 0 2px;
   white-space: nowrap;
+}
+.header-nav button svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
 }
 .header-tools {
   gap: 8px;

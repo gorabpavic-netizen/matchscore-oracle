@@ -55,6 +55,7 @@ import { HalfTimeIqTab } from "@/components/oracle/HalfTimeIqTab";
 import { OddPulseTab } from "@/components/oracle/OddPulseTab";
 import { ExactScoreTab } from "@/components/oracle/ExactScoreTab";
 import { GoalMatrixTab } from "@/components/oracle/GoalMatrixTab";
+import { GgPredictTab } from "@/components/oracle/GgPredictTab";
 import { useAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 function FormRow({ label, form, record }: { label: string; form: string; record?: string | undefined }) {
@@ -187,6 +188,12 @@ export function WorkspaceTabs(p: Props) {
     [goalMatrixDate],
   );
   const goalMatrixEspnMatches = useEspnMatches(goalMatrixQuery, p.tab === "goalmatrix");
+  const [ggDate, setGgDate] = useState(today);
+  const ggQuery = useMemo(
+    () => ({ leagueId: ALL_LEAGUES, date: ggDate, days: 7 as const }),
+    [ggDate],
+  );
+  const ggEspnMatches = useEspnMatches(ggQuery, p.tab === "ggpredict");
   const footballMatches = useMatches(p.apiKey, matchQuery);
   const matches = source === "espn" ? espnMatches : footballMatches;
   const { fixtures, stamp } = matches;
@@ -479,6 +486,23 @@ export function WorkspaceTabs(p: Props) {
         onRefreshFixtures={() => {
           setSource("espn");
           void goalMatrixEspnMatches.load(true);
+        }}
+        onOpenFixture={(f) => selectedOdds.mutate(f)}
+      />
+    );
+  if (p.tab === "ggpredict")
+    return (
+      <GgPredictTab
+        lang={p.prefs.lang}
+        fixtures={ggEspnMatches.fixtures}
+        loadingFixtures={ggEspnMatches.phase !== "idle"}
+        onRefreshFixtures={() => {
+          const nextDate = today();
+          setGgDate(nextDate);
+          setSource("espn");
+          if (nextDate === ggDate) {
+            void ggEspnMatches.load(true);
+          }
         }}
         onOpenFixture={(f) => selectedOdds.mutate(f)}
       />
