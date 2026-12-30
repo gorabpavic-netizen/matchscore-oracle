@@ -183,7 +183,21 @@ function ScoreOracle() {
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [valueProbability, setValueProbability] = useState("");
   const [valueOdds, setValueOdds] = useState("");
-  const tab = ["matches", "council", "goalpulse", "marketdesk", "halftimeiq", "oddpulse", "exactscore", "goalmatrix", "ggpredict", "ai", "history", "settings"].includes(search.tab ?? "")
+  const tab = [
+    "matches",
+    "council",
+    "goalpulse",
+    "marketdesk",
+    "halftimeiq",
+    "oddpulse",
+    "exactscore",
+    "goalmatrix",
+    "ggpredict",
+    "htft",
+    "ai",
+    "history",
+    "settings",
+  ].includes(search.tab ?? "")
     ? search.tab!
     : "calculator";
   const historyTab = tab !== "calculator";
@@ -207,8 +221,7 @@ function ScoreOracle() {
     const clean = value.trim();
     setApiKey(clean);
     try {
-      const shouldPersist =
-        persist ?? localStorage.getItem(KEY_REMEMBER_STORAGE) !== "0";
+      const shouldPersist = persist ?? localStorage.getItem(KEY_REMEMBER_STORAGE) !== "0";
       if (persist !== undefined) {
         localStorage.setItem(KEY_REMEMBER_STORAGE, persist ? "1" : "0");
       }
@@ -315,11 +328,7 @@ function ScoreOracle() {
     setReady(true);
     setOnline(navigator.onLine);
     try {
-      setApiKey(
-        localStorage.getItem(KEY_STORAGE) ??
-          sessionStorage.getItem(KEY_STORAGE) ??
-          "",
-      );
+      setApiKey(localStorage.getItem(KEY_STORAGE) ?? sessionStorage.getItem(KEY_STORAGE) ?? "");
     } catch {
       // Blocked storage: start without a key.
     }
@@ -372,8 +381,14 @@ function ScoreOracle() {
     for (const key of ["homeXg", "awayXg", "homeXga", "awayXga", "homeShots", "awayShots"] as const)
       if (statsInputs[key]?.trim()) stats[key] = Number(statsInputs[key]);
     if (h2hText.trim()) stats.h2h = h2hText;
-       const options: ModelOptions = { stats, context, ...(estimated ? { estimated } : {}), ...(matchLeague ? { league: matchLeague } : {}), estimatedMarkets };
-   adjustedLambdas(1, 1, options);
+    const options: ModelOptions = {
+      stats,
+      context,
+      ...(estimated ? { estimated } : {}),
+      ...(matchLeague ? { league: matchLeague } : {}),
+      estimatedMarkets,
+    };
+    adjustedLambdas(1, 1, options);
     return options;
   }
   async function calculate() {
@@ -495,9 +510,9 @@ function ScoreOracle() {
   /** Prices typed by hand are real market odds again. */
   function changeOdds(next: (p: Record<string, string>) => Record<string, string>, key?: string) {
     setInputs(next);
-    const remaining = key ? estimatedMarkets.filter(k => k !== key) : [];
+    const remaining = key ? estimatedMarkets.filter((k) => k !== key) : [];
     setEstimatedMarkets(remaining);
-    setEstimated(remaining.some(k => k === "home" || k === "draw" || k === "away"));
+    setEstimated(remaining.some((k) => k === "home" || k === "draw" || k === "away"));
     if (!key) setEstimateBasis(undefined);
   }
   /** Typing other teams detaches the form from the match picked earlier. */
@@ -511,17 +526,24 @@ function ScoreOracle() {
     return (
       <label className="odds-field" key={key}>
         <span className="field-label">{label}</span>
-        {estimatedMarkets.includes(key as keyof Odds) && <span className="field-desc">{t("Model estimate · not bookmaker odds", "Procjena modela · nije kvota kladionice")}</span>}
+        {estimatedMarkets.includes(key as keyof Odds) && (
+          <span className="field-desc">
+            {t("Model estimate · not bookmaker odds", "Procjena modela · nije kvota kladionice")}
+          </span>
+        )}
         {desc && <span className="field-desc">{desc}</span>}
         <span className="number-wrap">
           <button
             type="button"
             aria-label={`${t("Decrease", "Smanji")} ${label}`}
             onClick={() =>
-              changeOdds((p) => ({
-                ...p,
-                [key]: Math.max(1.01, Number(p[key] || 2) - 0.1).toFixed(2),
-              }), key)
+              changeOdds(
+                (p) => ({
+                  ...p,
+                  [key]: Math.max(1.01, Number(p[key] || 2) - 0.1).toFixed(2),
+                }),
+                key,
+              )
             }
           >
             <Minus size={12} />
@@ -546,10 +568,13 @@ function ScoreOracle() {
             type="button"
             aria-label={`${t("Increase", "Povećaj")} ${label}`}
             onClick={() =>
-              changeOdds((p) => ({
-                ...p,
-                [key]: Math.min(100, Number(p[key] || 2) + 0.1).toFixed(2),
-              }), key)
+              changeOdds(
+                (p) => ({
+                  ...p,
+                  [key]: Math.min(100, Number(p[key] || 2) + 0.1).toFixed(2),
+                }),
+                key,
+              )
             }
           >
             <Plus size={12} />
@@ -582,12 +607,28 @@ function ScoreOracle() {
               { id: "matches", en: "Matches", hr: "Utakmice", icon: <Globe2 size={16} /> },
               { id: "council", en: "AI Council", hr: "AI vijeće", icon: <Users size={16} /> },
               { id: "goalpulse", en: "GoalPulse", hr: "GoalPulse", icon: <Target size={16} /> },
-              { id: "marketdesk", en: "MarketDesk", hr: "MarketDesk", icon: <FileText size={16} /> },
+              {
+                id: "marketdesk",
+                en: "MarketDesk",
+                hr: "MarketDesk",
+                icon: <FileText size={16} />,
+              },
               { id: "halftimeiq", en: "HalfTimeIQ", hr: "HalfTimeIQ", icon: <Layers size={16} /> },
               { id: "oddpulse", en: "OddPulse", hr: "OddPulse", icon: <Radar size={16} /> },
-              { id: "exactscore", en: "Exact Score", hr: "Točan rezultat", icon: <Target size={16} /> },
-              { id: "goalmatrix", en: "GoalMatrix", hr: "GoalMatrix", icon: <BarChart3 size={16} /> },
+              {
+                id: "exactscore",
+                en: "Exact Score",
+                hr: "Točan rezultat",
+                icon: <Target size={16} />,
+              },
+              {
+                id: "goalmatrix",
+                en: "GoalMatrix",
+                hr: "GoalMatrix",
+                icon: <BarChart3 size={16} />,
+              },
               { id: "ggpredict", en: "GG Predict", hr: "GG Predict", icon: <Sparkles size={16} /> },
+              { id: "htft", en: "HT FT Predikt", hr: "HT FT Predikt", icon: <Layers size={16} /> },
               { id: "ai", en: "AI analyst", hr: "AI analitičar", icon: <Bot size={16} /> },
               { id: "history", en: "History", hr: "Povijest", icon: <History size={16} /> },
               { id: "settings", en: "Settings", hr: "Postavke", icon: <Layers3 size={16} /> },
@@ -767,14 +808,28 @@ function ScoreOracle() {
                     ))}
                   </div>
                 </div>
-                {estimatedMarkets.length > 0 && <p className="notice" role="status">
-                  {estimateBasis === "baseline"
-                    ? t("No bookmaker odds or team statistics were found. This is a basic estimate, not a team-specific prediction.", "Nisu pronađene kvote kladionica ni statistika timova. Ovo je osnovna procjena, ne prognoza temeljena na timovima.")
-                    : estimated
-                      ? t("Odds are estimated from team statistics, not bookmaker prices.", "Kvote su procijenjene iz statistike timova, nisu cijene kladionica.")
-                      : t("Available bookmaker prices were preserved. Missing markets were filled with model estimates.", "Dostupne kvote kladionica su sačuvane. Nedostajuća tržišta dopunjena su procjenom modela.")}
-                  {" "}{t("Estimated markets do not count as extra evidence or increase confidence.", "Procijenjena tržišta ne računaju se kao dodatni podaci i ne povećavaju pouzdanost.")}
-                </p>}
+                {estimatedMarkets.length > 0 && (
+                  <p className="notice" role="status">
+                    {estimateBasis === "baseline"
+                      ? t(
+                          "No bookmaker odds or team statistics were found. This is a basic estimate, not a team-specific prediction.",
+                          "Nisu pronađene kvote kladionica ni statistika timova. Ovo je osnovna procjena, ne prognoza temeljena na timovima.",
+                        )
+                      : estimated
+                        ? t(
+                            "Odds are estimated from team statistics, not bookmaker prices.",
+                            "Kvote su procijenjene iz statistike timova, nisu cijene kladionica.",
+                          )
+                        : t(
+                            "Available bookmaker prices were preserved. Missing markets were filled with model estimates.",
+                            "Dostupne kvote kladionica su sačuvane. Nedostajuća tržišta dopunjena su procjenom modela.",
+                          )}{" "}
+                    {t(
+                      "Estimated markets do not count as extra evidence or increase confidence.",
+                      "Procijenjena tržišta ne računaju se kao dodatni podaci i ne povećavaju pouzdanost.",
+                    )}
+                  </p>
+                )}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1815,6 +1870,3 @@ function SlidersIcon() {
     </svg>
   );
 }
-
-  
-    
