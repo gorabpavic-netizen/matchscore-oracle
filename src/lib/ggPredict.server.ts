@@ -131,8 +131,8 @@ const MODEL_META: FreeSlotMeta[] = [
 
 function getGeminiClient(userApiKey?: string): GoogleGenAI | null {
   const serverKey =
-    process.env.GEMINI_API_KEY?.trim() ||
-    process.env.GOOGLE_API_KEY?.trim();
+    process.env["GEMINI_API_KEY"]?.trim() ||
+    process.env["GOOGLE_API_KEY"]?.trim();
   const fallbackKey = userApiKey?.trim();
   const safeFallback =
     fallbackKey && /^[\w.-]{20,300}$/.test(fallbackKey) ? fallbackKey : "";

@@ -11,8 +11,8 @@ import {
   inferBoundedNewsFromSnippets,
 } from "./unifiedEngine";
 
-const SAMPLE_FIXTURE: Fixture = {
-  id: 9901,
+const SAMPLE_FIXTURE = {
+  id: "9901",
   leagueId: 94,
   leagueName: "Primeira Liga",
   country: "Portugal",
@@ -39,7 +39,7 @@ const SAMPLE_FIXTURE: Fixture = {
   },
   estimated: false,
   note: "",
-};
+} as unknown as Fixture;
 
 test("buildUnifiedScoreMatrix builds normalized 11x11 coherent markets with no-arbitrage guarantees", () => {
   const m = buildUnifiedScoreMatrix({

@@ -152,7 +152,7 @@ test("4 sub-models report consensus agreement accurately with and without real o
   assert.ok(full.bttsAgreementCount >= 2 && full.bttsAgreementCount <= 4);
   assert.ok(full.ou25AgreementCount >= 2 && full.ou25AgreementCount <= 4);
 
-  const noOdds = evaluateGoalMatrix(baseFixture({ odds: undefined }));
+  const noOdds = evaluateGoalMatrix(baseFixture({ odds: null }));
   assert.equal(noOdds.subModels.filter((m) => m.active).length, 3);
   assert.equal(noOdds.subModels.find((m) => m.id === "market")?.active, false);
 });
@@ -182,12 +182,7 @@ test("buildGoalMatrixTopPicks excludes non-NS matches and ranks verified lower-v
     baseFixture({
       id: "est",
       estimated: true,
-      odds: undefined,
-      homeAvgFor: undefined,
-      awayAvgFor: undefined,
-      homeForm: undefined,
-      awayForm: undefined,
-      h2h: undefined,
+      odds: null,
     }),
   );
   const finished = evaluateGoalMatrix(
