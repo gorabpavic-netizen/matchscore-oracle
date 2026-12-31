@@ -62,6 +62,7 @@ import { HtFtPrediktTab } from "@/features/htft/HtFtPrediktTab";
 import { TicketBuilderTab } from "@/features/ticketBuilder/TicketBuilderTab";
 import { CourtHandballTab } from "@/features/courtHandball/CourtHandballTab";
 import { MathPredTab } from "@/features/mathPred/MathPredTab";
+import { XgCoreTab } from "@/features/xgCore/XgCoreTab";
 import { useAiSettings, writeAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 function FormRow({
@@ -554,6 +555,7 @@ export function WorkspaceTabs(p: Props) {
   if (p.tab === "courthandball")
     return <CourtHandballTab lang={p.prefs.lang} apiFootballKey={p.apiKey} />;
   if (p.tab === "mathpred") return <MathPredTab lang={p.prefs.lang} />;
+  if (p.tab === "xgcore") return <XgCoreTab lang={p.prefs.lang} />;
   if (p.tab === "ai")
     return (
       <AiChatPanel
