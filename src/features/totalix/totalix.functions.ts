@@ -33,6 +33,12 @@ const sophiaSchema = z.object({
     .min(1)
     .max(16),
   lang: z.enum(["en", "hr"]),
+  userApiKey: z
+    .string()
+    .trim()
+    .regex(/^[\w.-]{20,300}$/)
+    .optional(),
+  userModel: z.string().trim().min(1).max(120).optional(),
 });
 
 export const getTotalixDailyFn = createServerFn({ method: "POST" })
@@ -50,5 +56,7 @@ export const askSophiaFn = createServerFn({ method: "POST" })
       match: data.match as unknown as TotalixMatchItem,
       messages: data.messages,
       lang: data.lang,
+      userApiKey: data.userApiKey,
+      userModel: data.userModel,
     }),
   );

@@ -974,30 +974,188 @@ export async function getTotalixStandings(params: {
 }
 
 function readEnvGeminiKey(): string {
+  if (typeof process === "undefined") return "";
   const p = process as { env?: Record<string, string | undefined> };
   return p.env?.["GEMINI_API_KEY"]?.trim() || p.env?.["GOOGLE_API_KEY"]?.trim() || "";
+}
+
+const GEMINI_REST_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const USER_MODEL_CACHE = new Map<string, CacheEntry<string[]>>();
+
+async function discoverGeminiGenerateModels(apiKey: string): Promise<string[]> {
+  const cacheKey = `${apiKey.slice(0, 8)}:${apiKey.length}`;
+  const cached = getCached(USER_MODEL_CACHE, cacheKey);
+  if (cached) return cached;
+
+  const res = await fetch(`${GEMINI_REST_BASE}/models?pageSize=200`, {
+    signal: AbortSignal.timeout(10_000),
+    headers: { "x-goog-api-key": apiKey, Accept: "application/json" },
+  });
+  if (!res.ok) {
+    return [];
+  }
+  const body = (await res.json().catch(() => null)) as {
+    models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+  } | null;
+  const models = (body?.models ?? [])
+    .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
+    .map((m) => (m.name ?? "").replace(/^models\//, ""))
+    .filter((m) => /^gemini/i.test(m));
+  if (models.length > 0) {
+    setCached(USER_MODEL_CACHE, cacheKey, models, 10 * 60_000);
+  }
+  return models;
+}
+
+async function callGeminiPublicGenerateContent(params: {
+  apiKey: string;
+  model: string;
+  systemInstruction: string;
+  messages: Array<{ role: "user" | "assistant"; text: string }>;
+}): Promise<{ ok: boolean; status: number; text: string; errorMessage: string }> {
+  const res = await fetch(
+    `${GEMINI_REST_BASE}/models/${encodeURIComponent(params.model)}:generateContent`,
+    {
+      method: "POST",
+      signal: AbortSignal.timeout(35_000),
+      headers: {
+        "x-goog-api-key": params.apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: params.systemInstruction }] },
+        contents: params.messages.slice(-8).map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.text }],
+        })),
+        generationConfig: { temperature: 0.25 },
+      }),
+    },
+  );
+  const body = (await res.json().catch(() => null)) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+    }>;
+    error?: { message?: string };
+  } | null;
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      text: "",
+      errorMessage: body?.error?.message?.slice(0, 240) ?? `HTTP ${res.status}`,
+    };
+  }
+
+  const parts = body?.candidates?.[0]?.content?.parts ?? [];
+  const text = parts
+    .filter((pt) => !pt.thought && typeof pt.text === "string")
+    .map((pt) => pt.text ?? "")
+    .join("")
+    .trim();
+
+  return { ok: Boolean(text), status: res.status, text, errorMessage: text ? "" : "Empty reply" };
+}
+
+async function askSophiaViaUserKey(params: {
+  apiKey: string;
+  systemInstruction: string;
+  messages: Array<{ role: "user" | "assistant"; text: string }>;
+  preferredModel?: string | undefined;
+  lang: "en" | "hr";
+}): Promise<string> {
+  const candidates: string[] = [];
+  const addCandidate = (m?: string) => {
+    if (m && !candidates.includes(m)) candidates.push(m);
+  };
+
+  if (
+    params.preferredModel &&
+    !/gemini-helium|gemini-4-|gemini-3\.5-flash-lite/i.test(params.preferredModel)
+  ) {
+    addCandidate(params.preferredModel);
+  }
+  addCandidate("gemini-2.5-flash");
+  addCandidate("gemini-2.5-flash-lite");
+  addCandidate("gemini-3-flash-preview");
+  addCandidate("gemini-2.0-flash");
+
+  let lastErr = "";
+  let had404 = false;
+
+  for (const model of candidates.slice(0, 2)) {
+    const res = await callGeminiPublicGenerateContent({
+      apiKey: params.apiKey,
+      model,
+      systemInstruction: params.systemInstruction,
+      messages: params.messages,
+    });
+    if (res.ok && res.text) return res.text;
+    lastErr = res.errorMessage;
+    if (res.status === 401 || res.status === 403 || /api[_ ]?key/i.test(res.errorMessage)) {
+      throw new Error(
+        params.lang === "hr"
+          ? "Gemini API ključ iz Postavki nije valjan ili je odbijen. Provjerite ključ u Postavkama."
+          : "The Gemini API key in Settings was rejected. Please verify your key in Settings.",
+      );
+    }
+    if (res.status === 429) {
+      throw new Error(
+        params.lang === "hr"
+          ? "Gemini API kvota za vaš ključ je trenutačno iscrpljena. Pokušajte malo kasnije."
+          : "Gemini API quota exceeded for your key. Please retry shortly.",
+      );
+    }
+    if (res.status === 404) {
+      had404 = true;
+    }
+  }
+
+  if (had404 || !lastErr) {
+    const discovered = await discoverGeminiGenerateModels(params.apiKey);
+    const preferredDiscovered =
+      discovered.find((m) => /2\.5-flash(?!.*lite)/i.test(m)) ??
+      discovered.find((m) => /2\.5-flash|2\.0-flash|3-flash|flash/i.test(m)) ??
+      discovered[0];
+    if (preferredDiscovered) {
+      const res = await callGeminiPublicGenerateContent({
+        apiKey: params.apiKey,
+        model: preferredDiscovered,
+        systemInstruction: params.systemInstruction,
+        messages: params.messages,
+      });
+      if (res.ok && res.text) return res.text;
+      lastErr = res.errorMessage;
+    }
+  }
+
+  throw new Error(
+    lastErr ||
+      (params.lang === "hr"
+        ? "Sophia AI nije uspjela dobiti odgovor s vašim Gemini ključem."
+        : "Sophia AI could not get a response using your Gemini key."),
+  );
 }
 
 export async function askSophiaAnalyst(params: {
   match: TotalixMatchItem;
   messages: Array<{ role: "user" | "assistant"; text: string }>;
   lang: "en" | "hr";
+  userApiKey?: string | undefined;
+  userModel?: string | undefined;
 }): Promise<SophiaTurn> {
-  const apiKey = readEnvGeminiKey();
-  if (!apiKey) {
+  const serverKey = readEnvGeminiKey();
+  const trimmedUser = params.userApiKey?.trim() ?? "";
+  const safeUserKey = /^[\w.-]{20,300}$/.test(trimmedUser) ? trimmedUser : "";
+
+  if (!serverKey && !safeUserKey) {
     throw new Error(
-      "GEMINI_API_KEY nije konfiguriran na poslužitelju. Postavite GEMINI_API_KEY u Secrets postavkama.",
+      params.lang === "hr"
+        ? "Gemini API ključ nije konfiguriran. Unesite svoj Gemini ključ u Postavke (Settings) ili postavite GEMINI_API_KEY na poslužitelju."
+        : "Gemini API key not configured. Enter your Gemini key in Settings or set GEMINI_API_KEY on the server.",
     );
   }
-
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      timeout: 45_000,
-      retryOptions: { attempts: 1 },
-      headers: { "User-Agent": "aistudio-build" },
-    },
-  });
 
   const m = params.match;
   const p = m.prediction;
@@ -1029,16 +1187,56 @@ export async function askSophiaAnalyst(params: {
     .map((turn) => `${turn.role === "user" ? "User" : "Sophia"}: ${turn.text}`)
     .join("\n");
 
-  const interaction = await ai.interactions.create({
-    model: "gemini-3.5-flash-lite",
-    input: historyText,
-    system_instruction: systemInstruction,
-    store: false,
-  });
+  let text = "";
 
-  const text = interaction.output_text?.trim();
+  // 1. Prefer server key via AI Studio Interactions API when configured on host
+  if (serverKey) {
+    try {
+      const ai = new GoogleGenAI({
+        apiKey: serverKey,
+        httpOptions: {
+          timeout: 45_000,
+          retryOptions: { attempts: 1 },
+          headers: { "User-Agent": "aistudio-build" },
+        },
+      });
+      const interaction = await ai.interactions.create({
+        model: "gemini-3.5-flash-lite",
+        input: historyText,
+        system_instruction: systemInstruction,
+        store: false,
+      });
+      text = interaction.output_text?.trim() ?? "";
+    } catch {
+      if (!safeUserKey) {
+        text = await askSophiaViaUserKey({
+          apiKey: serverKey,
+          systemInstruction,
+          messages: params.messages,
+          preferredModel: params.userModel,
+          lang: params.lang,
+        });
+      }
+    }
+  }
+
+  // 2. Use the user's Gemini API key from Settings (standard path on Lovable / GitHub deployments)
+  if (!text && safeUserKey) {
+    text = await askSophiaViaUserKey({
+      apiKey: safeUserKey,
+      systemInstruction,
+      messages: params.messages,
+      preferredModel: params.userModel,
+      lang: params.lang,
+    });
+  }
+
   if (!text) {
-    throw new Error("Sophia AI nije vratila tekstualni odgovor.");
+    throw new Error(
+      params.lang === "hr"
+        ? "Sophia AI nije vratila tekstualni odgovor."
+        : "Sophia AI returned an empty response.",
+    );
   }
 
   return {
