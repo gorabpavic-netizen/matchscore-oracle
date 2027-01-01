@@ -9,6 +9,13 @@ import {
   roundTo,
   ymdToCompact,
 } from "../model/totalixEngine";
+import {
+  buildSophiaModelCandidates,
+  cleanGeminiModelId,
+  isGeminiTextChatModel,
+  normalizeGeminiChatContents,
+  pickDiscoveredGeminiChatModels,
+} from "../model/geminiModels";
 import type {
   SophiaTurn,
   TotalixDailyResponse,
@@ -203,7 +210,12 @@ interface EspnCompetitor {
   homeAway?: string;
   score?: unknown;
   form?: string;
-  team?: { id?: string; displayName?: string; shortDisplayName?: string; name?: string };
+  team?: {
+    id?: string;
+    displayName?: string;
+    shortDisplayName?: string;
+    name?: string;
+  };
   records?: Array<{ summary?: string }>;
 }
 
@@ -233,7 +245,9 @@ interface EspnEvent {
   season?: { slug?: string };
   competitions?: Array<{
     competitors?: EspnCompetitor[];
-    status?: { type?: { state?: string; shortDetail?: string; description?: string } };
+    status?: {
+      type?: { state?: string; shortDetail?: string; description?: string };
+    };
     odds?: EspnOddsRaw[];
   }>;
 }
@@ -243,7 +257,9 @@ interface EspnSummary {
     league?: { slug?: string; name?: string; abbreviation?: string };
     competitions?: Array<{
       competitors?: EspnCompetitor[];
-      status?: { type?: { state?: string; shortDetail?: string; description?: string } };
+      status?: {
+        type?: { state?: string; shortDetail?: string; description?: string };
+      };
     }>;
   };
   boxscore?: {
@@ -873,7 +889,11 @@ export async function getTotalixDailySlate(params: {
   });
 
   // Sort live first, then prematch chronologically, then postmatch
-  const phaseOrder: Record<TotalixPhase, number> = { live: 0, prematch: 1, postmatch: 2 };
+  const phaseOrder: Record<TotalixPhase, number> = {
+    live: 0,
+    prematch: 1,
+    postmatch: 2,
+  };
   matches.sort(
     (a, b) => phaseOrder[a.phase] - phaseOrder[b.phase] || a.kickoffIso.localeCompare(b.kickoffIso),
   );
@@ -882,7 +902,12 @@ export async function getTotalixDailySlate(params: {
   for (const m of matches) {
     const prev = leagueCountsOut.get(m.leagueSlug);
     if (prev) prev.count += 1;
-    else leagueCountsOut.set(m.leagueSlug, { slug: m.leagueSlug, name: m.leagueName, count: 1 });
+    else
+      leagueCountsOut.set(m.leagueSlug, {
+        slug: m.leagueSlug,
+        name: m.leagueName,
+        count: 1,
+      });
   }
 
   const response: TotalixDailyResponse = {
@@ -999,8 +1024,8 @@ async function discoverGeminiGenerateModels(apiKey: string): Promise<string[]> {
   } | null;
   const models = (body?.models ?? [])
     .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
-    .map((m) => (m.name ?? "").replace(/^models\//, ""))
-    .filter((m) => /^gemini/i.test(m));
+    .map((m) => cleanGeminiModelId(m.name ?? ""))
+    .filter(isGeminiTextChatModel);
   if (models.length > 0) {
     setCached(USER_MODEL_CACHE, cacheKey, models, 10 * 60_000);
   }
@@ -1012,9 +1037,15 @@ async function callGeminiPublicGenerateContent(params: {
   model: string;
   systemInstruction: string;
   messages: Array<{ role: "user" | "assistant"; text: string }>;
-}): Promise<{ ok: boolean; status: number; text: string; errorMessage: string }> {
+}): Promise<{
+  ok: boolean;
+  status: number;
+  text: string;
+  errorMessage: string;
+}> {
+  const contents = normalizeGeminiChatContents(params.messages);
   const res = await fetch(
-    `${GEMINI_REST_BASE}/models/${encodeURIComponent(params.model)}:generateContent`,
+    `${GEMINI_REST_BASE}/models/${encodeURIComponent(cleanGeminiModelId(params.model))}:generateContent`,
     {
       method: "POST",
       signal: AbortSignal.timeout(35_000),
@@ -1024,10 +1055,7 @@ async function callGeminiPublicGenerateContent(params: {
       },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: params.systemInstruction }] },
-        contents: params.messages.slice(-8).map((m) => ({
-          role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: m.text }],
-        })),
+        contents,
         generationConfig: { temperature: 0.25 },
       }),
     },
@@ -1055,7 +1083,12 @@ async function callGeminiPublicGenerateContent(params: {
     .join("")
     .trim();
 
-  return { ok: Boolean(text), status: res.status, text, errorMessage: text ? "" : "Empty reply" };
+  return {
+    ok: Boolean(text),
+    status: res.status,
+    text,
+    errorMessage: text ? "" : "Empty reply",
+  };
 }
 
 async function askSophiaViaUserKey(params: {
@@ -1065,26 +1098,14 @@ async function askSophiaViaUserKey(params: {
   preferredModel?: string | undefined;
   lang: "en" | "hr";
 }): Promise<string> {
-  const candidates: string[] = [];
-  const addCandidate = (m?: string) => {
-    if (m && !candidates.includes(m)) candidates.push(m);
-  };
-
-  if (
-    params.preferredModel &&
-    !/gemini-helium|gemini-4-|gemini-3\.5-flash-lite/i.test(params.preferredModel)
-  ) {
-    addCandidate(params.preferredModel);
-  }
-  addCandidate("gemini-2.5-flash");
-  addCandidate("gemini-2.5-flash-lite");
-  addCandidate("gemini-3-flash-preview");
-  addCandidate("gemini-2.0-flash");
-
+  const candidates = buildSophiaModelCandidates(params.preferredModel);
+  const tried: string[] = [];
   let lastErr = "";
-  let had404 = false;
+  let lastStatus = 0;
+  let sawQuota = false;
 
-  for (const model of candidates.slice(0, 2)) {
+  const tryModel = async (model: string): Promise<string | null> => {
+    tried.push(model);
     const res = await callGeminiPublicGenerateContent({
       apiKey: params.apiKey,
       model,
@@ -1093,6 +1114,7 @@ async function askSophiaViaUserKey(params: {
     });
     if (res.ok && res.text) return res.text;
     lastErr = res.errorMessage;
+    lastStatus = res.status;
     if (res.status === 401 || res.status === 403 || /api[_ ]?key/i.test(res.errorMessage)) {
       throw new Error(
         params.lang === "hr"
@@ -1101,33 +1123,31 @@ async function askSophiaViaUserKey(params: {
       );
     }
     if (res.status === 429) {
-      throw new Error(
-        params.lang === "hr"
-          ? "Gemini API kvota za vaš ključ je trenutačno iscrpljena. Pokušajte malo kasnije."
-          : "Gemini API quota exceeded for your key. Please retry shortly.",
-      );
+      sawQuota = true;
     }
-    if (res.status === 404) {
-      had404 = true;
+    return null;
+  };
+
+  for (const model of candidates) {
+    const reply = await tryModel(model);
+    if (reply) return reply;
+  }
+
+  if (lastStatus === 404 || lastStatus === 400 || sawQuota || !lastErr) {
+    const discovered = await discoverGeminiGenerateModels(params.apiKey);
+    const fallbacks = pickDiscoveredGeminiChatModels(discovered, tried).slice(0, 2);
+    for (const model of fallbacks) {
+      const reply = await tryModel(model);
+      if (reply) return reply;
     }
   }
 
-  if (had404 || !lastErr) {
-    const discovered = await discoverGeminiGenerateModels(params.apiKey);
-    const preferredDiscovered =
-      discovered.find((m) => /2\.5-flash(?!.*lite)/i.test(m)) ??
-      discovered.find((m) => /2\.5-flash|2\.0-flash|3-flash|flash/i.test(m)) ??
-      discovered[0];
-    if (preferredDiscovered) {
-      const res = await callGeminiPublicGenerateContent({
-        apiKey: params.apiKey,
-        model: preferredDiscovered,
-        systemInstruction: params.systemInstruction,
-        messages: params.messages,
-      });
-      if (res.ok && res.text) return res.text;
-      lastErr = res.errorMessage;
-    }
+  if (sawQuota) {
+    throw new Error(
+      params.lang === "hr"
+        ? "Gemini API kvota za vaš ključ je trenutačno iscrpljena. Pokušajte malo kasnije."
+        : "Gemini API quota exceeded for your key. Please retry shortly.",
+    );
   }
 
   throw new Error(

@@ -107,7 +107,13 @@ export async function testAi(provider: AiProvider, key: string) {
     const models = (list ?? [])
       .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
       .map((m) => (m.name ?? "").replace(/^models\//, ""))
-      .filter((m) => /^gemini/.test(m));
+      .filter(
+        (m) =>
+          /^gemini/.test(m) &&
+          !/(?:^|[-_])(tts|image|imagen|veo|audio|live|robotics|computer|embedding|customtools|aqa|bisociate|transcri)(?:$|[-_])/i.test(
+            m,
+          ),
+      );
     return { problem: "" as AiProblem, detail: "", models, note: "", freeOnly: false };
   }
   if (provider === "groq") {
@@ -430,12 +436,7 @@ export async function askAi(input: {
 
 type Sent = Awaited<ReturnType<typeof send>>;
 /** Reads an OpenAI-style answer, as OpenRouter and Groq send it. */
-function readChoice(
-  r: Sent,
-  via: string,
-  extra: Source[] = [],
-  toolSteps: string[] = [],
-): AiReply {
+function readChoice(r: Sent, via: string, extra: Source[] = [], toolSteps: string[] = []): AiReply {
   if (!r) return FAILED("offline");
   if (!r.response.ok) {
     const p = problemOf(r.response.status, r.body);
@@ -479,4 +480,3 @@ function readChoice(
     noArbitrageOk: true,
   };
 }
-
