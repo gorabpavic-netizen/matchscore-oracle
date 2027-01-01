@@ -65,6 +65,7 @@ import { MathPredTab } from "@/features/mathPred/MathPredTab";
 import { XgCoreTab } from "@/features/xgCore/XgCoreTab";
 import { HoopsTotalsTab } from "@/features/hoopsTotals/HoopsTotalsTab";
 import { CornersTab } from "@/features/corners/CornersTab";
+import { TotalixTab } from "@/features/totalix/TotalixTab";
 import { useAiSettings, writeAiSettings, type ActiveCalculation } from "@/lib/aiAssistant";
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 function FormRow({
@@ -560,6 +561,7 @@ export function WorkspaceTabs(p: Props) {
   if (p.tab === "xgcore") return <XgCoreTab lang={p.prefs.lang} />;
   if (p.tab === "hoopstotals") return <HoopsTotalsTab lang={p.prefs.lang} />;
   if (p.tab === "corners") return <CornersTab lang={p.prefs.lang} />;
+  if (p.tab === "totalix") return <TotalixTab lang={p.prefs.lang} />;
   if (p.tab === "ai")
     return (
       <AiChatPanel
