@@ -330,7 +330,10 @@ export function TotalixTab({ lang }: Props) {
                   id: "prematch",
                   label: `${t("Pre-match", "Prije")} (${dailyData?.counts.prematch ?? 0})`,
                 },
-                { id: "live", label: `${t("Live", "Uživo")} (${dailyData?.counts.live ?? 0})` },
+                {
+                  id: "live",
+                  label: `${t("Live", "Uživo")} (${dailyData?.counts.live ?? 0})`,
+                },
                 {
                   id: "postmatch",
                   label: `${t("Post-match", "Završeno")} (${dailyData?.counts.postmatch ?? 0})`,

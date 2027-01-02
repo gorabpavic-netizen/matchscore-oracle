@@ -9,14 +9,7 @@ import {
 import { resolveLeagueProfile } from "./leagueProfiles";
 
 export type GoalMarketKey =
-  | "bttsYes"
-  | "bttsNo"
-  | "over25"
-  | "under25"
-  | "over15"
-  | "under15"
-  | "over35"
-  | "under35";
+  "bttsYes" | "bttsNo" | "over25" | "under25" | "over15" | "under15" | "over35" | "under35";
 
 export type GoalMarketEvaluation = {
   key: GoalMarketKey;
@@ -188,7 +181,10 @@ function parseRecordPpg(record?: string): number | null {
 
 function parseFormMomentum(form?: string): number | null {
   if (!form) return null;
-  const chars = form.toUpperCase().replace(/[^WDL]/g, "").slice(0, 5);
+  const chars = form
+    .toUpperCase()
+    .replace(/[^WDL]/g, "")
+    .slice(0, 5);
   if (!chars.length) return null;
   let wSum = 0;
   let pts = 0;
@@ -308,9 +304,15 @@ export function evaluateGoalMatrix(fixture: Fixture): GoalMatrixEvaluation {
     fixture.awayAvgFor > 0;
 
   const hFor = hasGoalAvgs && fixture.homeAvgFor ? fixture.homeAvgFor : teamBaseline;
-  const hAg = fixture.homeAvgAgainst !== undefined && fixture.homeAvgAgainst > 0 ? fixture.homeAvgAgainst : teamBaseline;
+  const hAg =
+    fixture.homeAvgAgainst !== undefined && fixture.homeAvgAgainst > 0
+      ? fixture.homeAvgAgainst
+      : teamBaseline;
   const aFor = hasGoalAvgs && fixture.awayAvgFor ? fixture.awayAvgFor : teamBaseline;
-  const aAg = fixture.awayAvgAgainst !== undefined && fixture.awayAvgAgainst > 0 ? fixture.awayAvgAgainst : teamBaseline;
+  const aAg =
+    fixture.awayAvgAgainst !== undefined && fixture.awayAvgAgainst > 0
+      ? fixture.awayAvgAgainst
+      : teamBaseline;
 
   const homeAttackIndex = round2(hFor / teamBaseline);
   const homeDefenseIndex = round2(hAg / teamBaseline);
@@ -318,8 +320,16 @@ export function evaluateGoalMatrix(fixture: Fixture): GoalMatrixEvaluation {
   const awayDefenseIndex = round2(aAg / teamBaseline);
 
   // Sub-model 1: Pure Poisson (overall attack × defense + league home advantage)
-  const pLh = clamp(teamBaseline * homeAttackIndex * awayDefenseIndex * Math.sqrt(leagueProf.homeAdvantage), 0.25, 4.6);
-  const pLa = clamp((teamBaseline * awayAttackIndex * homeDefenseIndex) / Math.sqrt(leagueProf.homeAdvantage), 0.25, 4.4);
+  const pLh = clamp(
+    teamBaseline * homeAttackIndex * awayDefenseIndex * Math.sqrt(leagueProf.homeAdvantage),
+    0.25,
+    4.6,
+  );
+  const pLa = clamp(
+    (teamBaseline * awayAttackIndex * homeDefenseIndex) / Math.sqrt(leagueProf.homeAdvantage),
+    0.25,
+    4.4,
+  );
   const poissonMat = buildMatrix(pLh, pLa, 0);
   const poissonSum = summarizeMatrix(poissonMat);
 
@@ -397,10 +407,10 @@ export function evaluateGoalMatrix(fixture: Fixture): GoalMatrixEvaluation {
   const eloSum = summarizeMatrix(eloMat);
 
   // Weighted fusion of matrices (real market odds carry strong weight when verified)
-  const wPoisson = marketActive ? 0.14 : 0.30;
+  const wPoisson = marketActive ? 0.14 : 0.3;
   const wDc = marketActive ? 0.22 : 0.38;
   const wMkt = marketActive ? 0.44 : 0;
-  const wElo = marketActive ? 0.20 : 0.32;
+  const wElo = marketActive ? 0.2 : 0.32;
   const wTotal = wPoisson + wDc + wMkt + wElo;
 
   const fusedMatrix = new Array<number>(SIZE * SIZE).fill(0);
@@ -413,12 +423,8 @@ export function evaluateGoalMatrix(fixture: Fixture): GoalMatrixEvaluation {
       wTotal;
   }
   const fusedSum = summarizeMatrix(fusedMatrix);
-  const lambdaHome = round2(
-    (pLh * wPoisson + dcLh * wDc + mktLh * wMkt + eloLh * wElo) / wTotal,
-  );
-  const lambdaAway = round2(
-    (pLa * wPoisson + dcLa * wDc + mktLa * wMkt + eloLa * wElo) / wTotal,
-  );
+  const lambdaHome = round2((pLh * wPoisson + dcLh * wDc + mktLh * wMkt + eloLh * wElo) / wTotal);
+  const lambdaAway = round2((pLa * wPoisson + dcLa * wDc + mktLa * wMkt + eloLa * wElo) / wTotal);
   const expectedTotal = round2(lambdaHome + lambdaAway);
 
   const subModels: GoalSubModelResult[] = [
@@ -609,8 +615,56 @@ export function evaluateGoalMatrix(fixture: Fixture): GoalMatrixEvaluation {
     hasRealBookOdds &&
     volatility !== "high" &&
     confidence >= 62 &&
-    primaryPick.probability >= 0.60 &&
-    (bttsAgreementCount === activeModels.length || ou25AgreementCount === activeModels.length || primaryPick.isValue);
+    primaryPick.probability >= 0.6 &&
+    (bttsAgreementCount === activeModels.length ||
+      ou25AgreementCount === activeModels.length ||
+      primaryPick.isValue);
+
+  // Coherent exact score aligned with 1X2 lean & expected goal tempo (avoids raw-Poisson 1:1 collapse)
+  let gmHomeWin = 0;
+  let gmDraw = 0;
+  let gmAwayWin = 0;
+  const allMatrixCells: GoalMatrixCell[] = [];
+  for (let h = 0; h < SIZE; h++) {
+    for (let a = 0; a < SIZE; a++) {
+      const p = fusedMatrix[h * SIZE + a] ?? 0;
+      if (h > a) gmHomeWin += p;
+      else if (h === a) gmDraw += p;
+      else gmAwayWin += p;
+      if (p > 0) allMatrixCells.push({ home: h, away: a, probability: round4(p) });
+    }
+  }
+  const lean: "1" | "2" | "X" =
+    gmHomeWin >= gmAwayWin + 0.03 && gmHomeWin >= gmDraw
+      ? "1"
+      : gmAwayWin >= gmHomeWin + 0.03 && gmAwayWin >= gmDraw
+        ? "2"
+        : "X";
+  const leanPool = allMatrixCells
+    .filter((c) =>
+      lean === "1" ? c.home > c.away : lean === "2" ? c.away > c.home : c.home === c.away,
+    )
+    .sort((a, b) => b.probability - a.probability);
+  let coherentTopScore: GoalMatrixCell = leanPool[0] ?? fusedSum.topExactScore;
+  if (lean === "X") {
+    const c00 = leanPool.find((c) => c.home === 0 && c.away === 0);
+    const c11 = leanPool.find((c) => c.home === 1 && c.away === 1);
+    const c22 = leanPool.find((c) => c.home === 2 && c.away === 2);
+    if (expectedTotal <= 2.1 && c00 && (!c11 || c00.probability >= c11.probability * 0.72)) {
+      coherentTopScore = c00;
+    } else if (
+      expectedTotal >= 3.05 &&
+      c22 &&
+      (!c11 || c22.probability >= c11.probability * 0.56)
+    ) {
+      coherentTopScore = c22;
+    }
+  } else if (expectedTotal >= 2.85 && coherentTopScore.home + coherentTopScore.away <= 2) {
+    const hi = leanPool.find(
+      (c) => c.home + c.away >= 3 && c.probability >= coherentTopScore.probability * 0.72,
+    );
+    if (hi) coherentTopScore = hi;
+  }
 
   return {
     fixtureId: String(fixture.id),
@@ -646,7 +700,7 @@ export function evaluateGoalMatrix(fixture: Fixture): GoalMatrixEvaluation {
     under25: fusedSum.under25,
     over35: fusedSum.over35,
     under35: fusedSum.under35,
-    topExactScore: fusedSum.topExactScore,
+    topExactScore: coherentTopScore,
     markets,
     subModels,
     bttsConsensus,

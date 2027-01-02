@@ -155,6 +155,126 @@ function hashSeed(input: TotalixWhatIfInput): number {
   return h >>> 0;
 }
 
+export function parseTotalixRecordStrength(recordSummary: string): {
+  winPct: number;
+  games: number;
+  reliability: number;
+} {
+  const cleaned = recordSummary.trim();
+  if (!cleaned) return { winPct: 0.5, games: 0, reliability: 0 };
+  const parts = cleaned.split("-").map((x) => Number(x.trim()));
+  const w = parts[0] ?? 0;
+  const d = parts[1] ?? 0;
+  const l = parts[2] ?? 0;
+  const games = w + d + l;
+  if (!Number.isFinite(games) || games <= 0) {
+    return { winPct: 0.5, games: 0, reliability: 0 };
+  }
+  return {
+    winPct: clamp((w + 0.5 * d) / games, 0.12, 0.88),
+    games,
+    reliability: clamp(games / 12, 0, 1),
+  };
+}
+
+export function fitTotalixLambdasFromOdds(params: {
+  homeProb: number;
+  drawProb: number;
+  awayProb: number;
+  overLine?: number | null;
+  overProb?: number | null;
+  baselineTotal?: number;
+  dcRho?: number;
+}): { lambdaHome: number; lambdaAway: number } {
+  const {
+    homeProb,
+    drawProb,
+    awayProb,
+    overLine = null,
+    overProb = null,
+    baselineTotal = 2.65,
+    dcRho = -0.055,
+  } = params;
+
+  const hasValidLine =
+    overLine !== null &&
+    overProb !== null &&
+    (Math.abs(overLine - 1.5) < 0.06 ||
+      Math.abs(overLine - 2.5) < 0.06 ||
+      Math.abs(overLine - 3.5) < 0.06 ||
+      Math.abs(overLine - 4.5) < 0.06);
+
+  const lineBoost = hasValidLine
+    ? ((overLine ?? 2.5) - 2.5) * 0.45 + ((overProb ?? 0.5) - 0.5) * 0.45
+    : 0;
+  const totalBase = clamp(baselineTotal + lineBoost, 1.8, 4.1);
+  let lh = clamp(totalBase * 0.53 + (homeProb - awayProb) * 1.15, 0.35, 3.8);
+  let la = clamp(totalBase * 0.47 + (awayProb - homeProb) * 1.15, 0.3, 3.5);
+
+  const evalLoss = (x: number, y: number): number => {
+    const MAX_G = 8;
+    const pH = Array.from({ length: MAX_G + 1 }, (_, k) => poissonPmf(k, x));
+    const pA = Array.from({ length: MAX_G + 1 }, (_, k) => poissonPmf(k, y));
+    let wSum = 0;
+    let hw = 0;
+    let dw = 0;
+    let aw = 0;
+    let ov = 0;
+    const targetCutoff = hasValidLine ? Math.ceil(overLine!) : 3;
+    for (let h = 0; h <= MAX_G; h += 1) {
+      for (let a = 0; a <= MAX_G; a += 1) {
+        const w = (pH[h] ?? 0) * (pA[a] ?? 0) * dixonColesTau(h, a, x, y, dcRho);
+        wSum += w;
+        if (h > a) hw += w;
+        else if (h === a) dw += w;
+        else aw += w;
+        if (hasValidLine && h + a >= targetCutoff) ov += w;
+      }
+    }
+    const norm = wSum || 1;
+    hw /= norm;
+    dw /= norm;
+    aw /= norm;
+    ov /= norm;
+    let err = (hw - homeProb) ** 2 + (dw - drawProb) ** 2 + (aw - awayProb) ** 2;
+    if (hasValidLine && overProb !== null) {
+      err += (ov - overProb) ** 2 * 1.35;
+    } else {
+      err += (x + y - totalBase) ** 2 * 0.04;
+    }
+    return err;
+  };
+
+  let best = evalLoss(lh, la);
+  for (const step of [0.35, 0.16, 0.07, 0.03]) {
+    for (let it = 0; it < 6; it += 1) {
+      let moved = false;
+      for (const [dx, dy] of [
+        [step, 0],
+        [-step, 0],
+        [0, step],
+        [0, -step],
+        [step, step],
+        [-step, -step],
+        [step, -step],
+        [-step, step],
+      ] as const) {
+        const nx = clamp(lh + dx, 0.25, 4.2);
+        const ny = clamp(la + dy, 0.2, 3.8);
+        const nl = evalLoss(nx, ny);
+        if (nl < best - 1e-7) {
+          lh = nx;
+          la = ny;
+          best = nl;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+  return { lambdaHome: roundTo(lh, 3), lambdaAway: roundTo(la, 3) };
+}
+
 export function analyzeTotalixMatch(rawInput: TotalixWhatIfInput): TotalixFullPrediction {
   const tempo = clamp(rawInput.tempoMultiplier, 0.75, 1.35);
   const lambdaHomeGoals = clamp(rawInput.lambdaHomeGoals * tempo, 0.2, 4.5);
@@ -347,7 +467,51 @@ export function analyzeTotalixMatch(rawInput: TotalixWhatIfInput): TotalixFullPr
 
   allCells.sort((a, b) => b.probBlended - a.probBlended);
   const topScores = allCells.slice(0, 6);
-  const mostLikelyScore = allCells[0]!;
+
+  // Choose an outcome-coherent, tempo-aware primary scoreline instead of raw Poisson 1:1 collapse
+  let targetH = 1;
+  let targetA = 1;
+  if (recommended === "X") {
+    if (lambdaTotalGoals < 2.15) {
+      targetH = 0;
+      targetA = 0;
+    } else if (lambdaTotalGoals >= 3.18 || (lambdaTotalGoals >= 2.98 && bttsYes >= 0.6)) {
+      targetH = 2;
+      targetA = 2;
+    } else {
+      targetH = 1;
+      targetA = 1;
+    }
+  } else if (recommended === "1") {
+    let h = Math.round(lambdaHomeGoals);
+    let a = Math.round(lambdaAwayGoals);
+    if (a === 1 && lambdaAwayGoals < 1.02 && bttsYes < 0.55) a = 0;
+    if (h === 2 && lambdaHomeGoals >= 2.2 && lambdaHomeGoals - lambdaAwayGoals >= 1.0) h = 3;
+    if (h <= a) {
+      if (lambdaTotalGoals < 2.6 && a > 0) a = Math.max(0, h - 1);
+      else h = a + 1;
+    }
+    if (h <= a) h = a + 1;
+    targetH = clamp(h, 1, 5);
+    targetA = clamp(a, 0, 4);
+  } else {
+    let h = Math.round(lambdaHomeGoals);
+    let a = Math.round(lambdaAwayGoals);
+    if (h === 1 && lambdaHomeGoals < 1.02 && bttsYes < 0.55) h = 0;
+    if (a === 2 && lambdaAwayGoals >= 2.2 && lambdaAwayGoals - lambdaHomeGoals >= 1.0) a = 3;
+    if (a <= h) {
+      if (lambdaTotalGoals < 2.6 && h > 0) h = Math.max(0, a - 1);
+      else a = h + 1;
+    }
+    if (a <= h) a = h + 1;
+    targetA = clamp(a, 1, 5);
+    targetH = clamp(h, 0, 4);
+  }
+
+  const mostLikelyScore =
+    allCells.find((c) => c.home === targetH && c.away === targetA) ??
+    allCells.find((c) => c.outcome === recommended) ??
+    allCells[0]!;
 
   return {
     lambdaHomeGoals: roundTo(lambdaHomeGoals, 2),

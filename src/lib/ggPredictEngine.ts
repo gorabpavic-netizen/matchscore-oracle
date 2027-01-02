@@ -1,25 +1,12 @@
 import type { Fixture } from "./appData";
-import {
-  dixonColesFactor,
-  effectiveFixtureOdds,
-  poisson,
-} from "./calculationEngine";
+import { dixonColesFactor, effectiveFixtureOdds, poisson } from "./calculationEngine";
 import { evaluateGoalMatrix, type GoalMatrixEvaluation } from "./goalMatrixEngine";
 import { resolveLeagueProfile } from "./leagueProfiles";
 
 export type GgLangCode = "hr" | "en" | "de" | "es" | "fr" | "it";
 
 export type GgMarketKey =
-  | "home"
-  | "draw"
-  | "away"
-  | "dc1x"
-  | "dcx2"
-  | "dc12"
-  | "over25"
-  | "under25"
-  | "bttsYes"
-  | "bttsNo";
+  "home" | "draw" | "away" | "dc1x" | "dcx2" | "dc12" | "over25" | "under25" | "bttsYes" | "bttsNo";
 
 export type GgHandicapLine = {
   label: string;
@@ -189,11 +176,7 @@ function buildMatrix(lh: number, la: number, rho: number): number[] {
   return out;
 }
 
-function computeHandicapLine(
-  matrix: number[],
-  line: number,
-  label: string,
-): GgHandicapLine {
+function computeHandicapLine(matrix: number[], line: number, label: string): GgHandicapLine {
   let homeProb = 0;
   let pushProb = 0;
   let awayProb = 0;
@@ -246,11 +229,7 @@ export function evaluateGgCore(fixture: Fixture): GgCorePrediction {
   const dc12 = round4(clamp(probHome + probAway, 0, 1));
 
   const winnerPick: "1" | "X" | "2" =
-    probHome >= probDraw && probHome >= probAway
-      ? "1"
-      : probAway >= probDraw
-        ? "2"
-        : "X";
+    probHome >= probDraw && probHome >= probAway ? "1" : probAway >= probDraw ? "2" : "X";
 
   const dcPick: "1X" | "X2" | "12" =
     dc1x >= dcx2 && dc1x >= dc12 ? "1X" : dcx2 >= dc12 ? "X2" : "12";
@@ -294,10 +273,12 @@ export function evaluateGgCore(fixture: Fixture): GgCorePrediction {
 
   // Real bookmaker odds lookup (only when genuine non-estimated odds exist)
   const resolved = effectiveFixtureOdds(fixture);
-  const realOdds =
-    resolved && !fixture.estimated && !resolved.estimated ? resolved.odds : null;
+  const realOdds = resolved && !fixture.estimated && !resolved.estimated ? resolved.odds : null;
   const isEstMarket = (k: string) =>
-    Boolean(fixture.estimatedMarkets?.includes(k as keyof NonNullable<Fixture["odds"]>) || resolved?.estimatedMarkets?.includes(k as keyof NonNullable<Fixture["odds"]>));
+    Boolean(
+      fixture.estimatedMarkets?.includes(k as keyof NonNullable<Fixture["odds"]>) ||
+      resolved?.estimatedMarkets?.includes(k as keyof NonNullable<Fixture["odds"]>),
+    );
 
   const getBook = (k: GgMarketKey): number | null => {
     if (!realOdds) return null;
@@ -442,9 +423,7 @@ function buildCombo(items: GgCorePrediction[]): GgDailyCombo | null {
       isRealOdd: e.bestPick.bookOdd !== null,
     };
   });
-  const combinedProbability = round4(
-    legs.reduce((acc, l) => acc * l.probability, 1),
-  );
+  const combinedProbability = round4(legs.reduce((acc, l) => acc * l.probability, 1));
   const combinedOdd = round2(legs.reduce((acc, l) => acc * l.oddUsed, 1));
   return {
     legs,
@@ -468,8 +447,10 @@ export function buildGgDailyPicks(evals: GgCorePrediction[]): GgDailyPicks {
   }
 
   const byConfidence = [...upcoming].sort((a, b) => {
-    const sa = a.confidence + (a.hasRealOdds ? 15 : 0) + (a.goalMatrix.volatility === "low" ? 8 : 0);
-    const sb = b.confidence + (b.hasRealOdds ? 15 : 0) + (b.goalMatrix.volatility === "low" ? 8 : 0);
+    const sa =
+      a.confidence + (a.hasRealOdds ? 15 : 0) + (a.goalMatrix.volatility === "low" ? 8 : 0);
+    const sb =
+      b.confidence + (b.hasRealOdds ? 15 : 0) + (b.goalMatrix.volatility === "low" ? 8 : 0);
     return sb - sa;
   });
 
@@ -480,8 +461,10 @@ export function buildGgDailyPicks(evals: GgCorePrediction[]): GgDailyPicks {
   const bySafety = [...upcoming].sort((a, b) => {
     const playableA = playableOdd(a) >= 1.25 && playableOdd(a) <= 2.15 ? 18 : 0;
     const playableB = playableOdd(b) >= 1.25 && playableOdd(b) <= 2.15 ? 18 : 0;
-    const sa = a.bestPick.probability * 100 + a.confidence * 0.25 + (a.hasRealOdds ? 12 : 0) + playableA;
-    const sb = b.bestPick.probability * 100 + b.confidence * 0.25 + (b.hasRealOdds ? 12 : 0) + playableB;
+    const sa =
+      a.bestPick.probability * 100 + a.confidence * 0.25 + (a.hasRealOdds ? 12 : 0) + playableA;
+    const sb =
+      b.bestPick.probability * 100 + b.confidence * 0.25 + (b.hasRealOdds ? 12 : 0) + playableB;
     return sb - sa;
   });
   const pickOfTheDay =
@@ -495,7 +478,12 @@ export function buildGgDailyPicks(evals: GgCorePrediction[]): GgDailyPicks {
     .sort((a, b) => {
       const evA = a.bestPick.evPct ?? -5;
       const evB = b.bestPick.evPct ?? -5;
-      return evB + b.confidence * 0.2 + (b.hasRealOdds ? 6 : 0) - (evA + a.confidence * 0.2 + (a.hasRealOdds ? 6 : 0));
+      return (
+        evB +
+        b.confidence * 0.2 +
+        (b.hasRealOdds ? 6 : 0) -
+        (evA + a.confidence * 0.2 + (a.hasRealOdds ? 6 : 0))
+      );
     });
 
   // Fallback: inspect balanced 1X2 / O2.5 / BTTS markets when bestPick leans short
@@ -529,17 +517,15 @@ export function buildGgDailyPicks(evals: GgCorePrediction[]): GgDailyPicks {
 
   let highOddPick: GgCorePrediction | null =
     highFromBest.find(
-      (e) =>
-        e.fixtureId !== matchOfTheDay?.fixtureId &&
-        e.fixtureId !== pickOfTheDay?.fixtureId,
-    ) ?? highFromBest[0] ?? null;
+      (e) => e.fixtureId !== matchOfTheDay?.fixtureId && e.fixtureId !== pickOfTheDay?.fixtureId,
+    ) ??
+    highFromBest[0] ??
+    null;
 
   if (!highOddPick) {
     const altPool = byConfidence
       .filter(
-        (e) =>
-          e.fixtureId !== matchOfTheDay?.fixtureId &&
-          e.fixtureId !== pickOfTheDay?.fixtureId,
+        (e) => e.fixtureId !== matchOfTheDay?.fixtureId && e.fixtureId !== pickOfTheDay?.fixtureId,
       )
       .map(deriveHighValueAlt)
       .filter((x): x is GgCorePrediction => x !== null);
@@ -580,10 +566,7 @@ export function calcOddsProbability(decimalOdd: number): {
   }
   const impliedPct = round2((1 / decimalOdd) * 100);
   const net = decimalOdd - 1;
-  const american =
-    decimalOdd >= 2
-      ? `+${Math.round(net * 100)}`
-      : `${Math.round(-100 / net)}`;
+  const american = decimalOdd >= 2 ? `+${Math.round(net * 100)}` : `${Math.round(-100 / net)}`;
   // Simplified fractional representation (nearest denominator up to 20)
   let bestNum = Math.round(net);
   let bestDen = 1;
@@ -618,7 +601,12 @@ export function calcArbitrage(
   stakes: number[];
 } {
   const cleanOdds = odds.filter((o) => Number.isFinite(o) && o > 1.01);
-  if (cleanOdds.length < 2 || cleanOdds.length !== odds.length || !Number.isFinite(totalStake) || totalStake <= 0) {
+  if (
+    cleanOdds.length < 2 ||
+    cleanOdds.length !== odds.length ||
+    !Number.isFinite(totalStake) ||
+    totalStake <= 0
+  ) {
     return {
       valid: false,
       impliedSumPct: 0,
@@ -771,13 +759,7 @@ export function calcLineMovement(
   const curP = (1 / currentOdd) * 100;
   const shiftPp = round2(curP - openP);
   const signal: "sharp_drop" | "moderate_drop" | "drift" | "flat" =
-    shiftPp >= 5
-      ? "sharp_drop"
-      : shiftPp >= 2
-        ? "moderate_drop"
-        : shiftPp <= -2
-          ? "drift"
-          : "flat";
+    shiftPp >= 5 ? "sharp_drop" : shiftPp >= 2 ? "moderate_drop" : shiftPp <= -2 ? "drift" : "flat";
   return {
     valid: true,
     openingImpliedPct: round2(openP),

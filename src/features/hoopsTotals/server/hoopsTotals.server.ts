@@ -42,6 +42,16 @@ interface TeamMetrics {
 
 const DAILY_CACHE = new Map<string, CacheEntry<HoopsTotalsDailyResponse>>();
 const TEAM_METRICS_CACHE = new Map<string, CacheEntry<TeamMetrics>>();
+const GAME_ODDS_CACHE = new Map<
+  string,
+  CacheEntry<{
+    bookLine: number | null;
+    spreadHome: number | null;
+    oddOver: number | null;
+    oddUnder: number | null;
+    oddsProvider: string | null;
+  } | null>
+>();
 
 const BASKETBALL_LEAGUES: LeagueBaseline[] = [
   {
@@ -107,7 +117,7 @@ function getCached<T>(map: Map<string, CacheEntry<T>>, key: string): T | null {
 }
 
 function setCached<T>(map: Map<string, CacheEntry<T>>, key: string, value: T, ttlMs: number): void {
-  if (map.size > 400) {
+  if (map.size > 500) {
     const firstKey = map.keys().next().value;
     if (firstKey !== undefined) map.delete(firstKey);
   }
@@ -123,7 +133,7 @@ async function fetchJsonWithTimeout<T>(
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", "User-Agent": "ScoreOracle/1.0" },
     });
     if (!res.ok) return { ok: false, status: res.status };
     const data = (await res.json()) as T;
@@ -199,6 +209,16 @@ interface EspnTeamProfileResponse {
   };
 }
 
+interface EspnTeamScheduleResponse {
+  events?: Array<{
+    date?: string;
+    competitions?: Array<{
+      competitors?: EspnCompetitor[];
+      status?: { type?: { completed?: boolean } };
+    }>;
+  }>;
+}
+
 interface EspnCompetitor {
   homeAway?: string;
   score?: unknown;
@@ -215,6 +235,8 @@ interface EspnCompetitor {
 interface EspnOdds {
   overUnder?: number;
   spread?: number;
+  overOdds?: number | string;
+  underOdds?: number | string;
   provider?: { name?: string };
   total?: {
     over?: {
@@ -244,6 +266,10 @@ interface EspnScoreboardResponse {
   events?: EspnScoreboardEvent[];
 }
 
+interface EspnSummaryPickcenterResponse {
+  pickcenter?: EspnOdds[];
+}
+
 function findStatValue(categories: EspnStatsCategory[], statName: string): number | null {
   for (const cat of categories) {
     for (const st of cat.stats ?? []) {
@@ -256,9 +282,127 @@ function findStatValue(categories: EspnStatsCategory[], statName: string): numbe
   return null;
 }
 
-async function fetchTeamMetrics(
+function extractBasketballOdds(oddsList: Array<EspnOdds | null | undefined> | undefined): {
+  bookLine: number | null;
+  spreadHome: number | null;
+  oddOver: number | null;
+  oddUnder: number | null;
+  oddsProvider: string | null;
+} {
+  if (!Array.isArray(oddsList)) {
+    return { bookLine: null, spreadHome: null, oddOver: null, oddUnder: null, oddsProvider: null };
+  }
+  for (const o of oddsList) {
+    if (!o) continue;
+    const bookLine =
+      parseOptionalNumber(o.overUnder) ??
+      parseOptionalNumber(o.total?.over?.close?.line) ??
+      parseOptionalNumber(o.total?.over?.open?.line);
+    const spreadHome = parseOptionalNumber(o.spread);
+    const oddOver =
+      americanToDecimal(o.total?.over?.close?.odds) ??
+      americanToDecimal(o.total?.over?.open?.odds) ??
+      americanToDecimal(o.overOdds);
+    const oddUnder =
+      americanToDecimal(o.total?.under?.close?.odds) ??
+      americanToDecimal(o.total?.under?.open?.odds) ??
+      americanToDecimal(o.underOdds);
+    if (bookLine !== null || spreadHome !== null || oddOver !== null || oddUnder !== null) {
+      return {
+        bookLine,
+        spreadHome,
+        oddOver,
+        oddUnder,
+        oddsProvider: o.provider?.name ?? "ESPN Odds",
+      };
+    }
+  }
+  return { bookLine: null, spreadHome: null, oddOver: null, oddUnder: null, oddsProvider: null };
+}
+
+async function fetchSummaryOddsFallback(
+  leagueSlug: string,
+  eventId: string,
+  isFinished: boolean,
+): Promise<{
+  bookLine: number | null;
+  spreadHome: number | null;
+  oddOver: number | null;
+  oddUnder: number | null;
+  oddsProvider: string | null;
+} | null> {
+  const key = `odds:${leagueSlug}:${eventId}`;
+  const cached = getCached(GAME_ODDS_CACHE, key);
+  if (cached !== null) return cached;
+
+  const res = await fetchJsonWithTimeout<EspnSummaryPickcenterResponse>(
+    `https://site.api.espn.com/apis/site/v2/sports/basketball/${leagueSlug}/summary?event=${eventId}`,
+    5000,
+  );
+  if (!res.ok) {
+    setCached(GAME_ODDS_CACHE, key, null, 5 * 60 * 1000);
+    return null;
+  }
+  const parsed = extractBasketballOdds(res.data.pickcenter);
+  const out = parsed.bookLine !== null || parsed.oddOver !== null ? parsed : null;
+  setCached(GAME_ODDS_CACHE, key, out, isFinished ? 24 * 60 * 60 * 1000 : 10 * 60 * 1000);
+  return out;
+}
+
+async function fetchTeamSchedulePpg(
   leagueSlug: string,
   teamId: string,
+  beforeDateZagreb: string,
+  league: LeagueBaseline,
+): Promise<{ ptsFor: number | null; ptsAgainst: number | null; sampleCount: number }> {
+  const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/${leagueSlug}/teams/${teamId}/schedule`;
+  const res = await fetchJsonWithTimeout<EspnTeamScheduleResponse>(url, 5500);
+  if (!res.ok || !Array.isArray(res.data.events)) {
+    return { ptsFor: null, ptsAgainst: null, sampleCount: 0 };
+  }
+
+  const samples: Array<{ dateIso: string; myPts: number; oppPts: number }> = [];
+  for (const ev of res.data.events) {
+    const comp = ev.competitions?.[0];
+    if (!comp?.status?.type?.completed || !ev.date) continue;
+    const gZag = formatZagrebDate(ev.date);
+    if (gZag >= beforeDateZagreb || gZag < "2025-10-01") continue;
+    const comps = comp.competitors ?? [];
+    const me = comps.find((c) => c.team?.id === teamId);
+    const opp = comps.find((c) => c.team?.id !== teamId);
+    if (!me || !opp) continue;
+    const myPts = parseOptionalNumber(me.score);
+    const oppPts = parseOptionalNumber(opp.score);
+    if (myPts === null || oppPts === null || myPts <= 25 || oppPts <= 25) continue;
+    samples.push({ dateIso: ev.date, myPts, oppPts });
+  }
+
+  if (samples.length === 0) return { ptsFor: null, ptsAgainst: null, sampleCount: 0 };
+  samples.sort((a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime());
+  const recent = samples.slice(0, 12);
+
+  const priorPts = (league.paceLeague / 100) * league.ortgLeague;
+  let wSum = 0;
+  let wFor = 0;
+  let wAg = 0;
+  recent.forEach((s, i) => {
+    const w = Math.pow(0.88, i);
+    wSum += w;
+    wFor += w * s.myPts;
+    wAg += w * s.oppPts;
+  });
+  const shrink = 4.0;
+  return {
+    ptsFor: Number(((wFor + shrink * priorPts) / (wSum + shrink)).toFixed(2)),
+    ptsAgainst: Number(((wAg + shrink * priorPts) / (wSum + shrink)).toFixed(2)),
+    sampleCount: recent.length,
+  };
+}
+
+async function fetchTeamMetrics(
+  league: LeagueBaseline,
+  teamId: string,
+  beforeDateZagreb: string,
   fallbackAvgPts: number | null,
   fallbackRecord: string | null,
 ): Promise<TeamMetrics> {
@@ -272,12 +416,12 @@ async function fetchTeamMetrics(
     };
   }
 
-  const cacheKey = `${leagueSlug}:${teamId}`;
+  const cacheKey = `${league.slug}:${teamId}:${beforeDateZagreb}`;
   const cached = getCached(TEAM_METRICS_CACHE, cacheKey);
   if (cached) return cached;
 
-  const statsUrl = `https://site.api.espn.com/apis/site/v2/sports/basketball/${leagueSlug}/teams/${teamId}/statistics`;
-  const teamUrl = `https://site.api.espn.com/apis/site/v2/sports/basketball/${leagueSlug}/teams/${teamId}`;
+  const statsUrl = `https://site.api.espn.com/apis/site/v2/sports/basketball/${league.slug}/teams/${teamId}/statistics`;
+  const teamUrl = `https://site.api.espn.com/apis/site/v2/sports/basketball/${league.slug}/teams/${teamId}`;
 
   const [statsRes, teamRes] = await Promise.all([
     fetchJsonWithTimeout<EspnTeamStatsResponse>(statsUrl, 5500),
@@ -299,19 +443,33 @@ async function fetchTeamMetrics(
   const ptsForStat = recStats.find((s) => s.name === "avgPointsFor");
   const ptsAgainstStat = recStats.find((s) => s.name === "avgPointsAgainst");
 
-  const ptsFor =
+  let ptsFor =
     parseOptionalNumber(ptsForStat?.value ?? ptsForStat?.displayValue) ??
     boxAvgPts ??
     fallbackAvgPts;
-  const ptsAgainst = parseOptionalNumber(ptsAgainstStat?.value ?? ptsAgainstStat?.displayValue);
+  let ptsAgainst = parseOptionalNumber(ptsAgainstStat?.value ?? ptsAgainstStat?.displayValue);
   const recordSummary = recItem?.summary ?? fallbackRecord;
-
   const boxPoss = computePossessionsFromBox({ fga, orb, tov, fta });
+
+  // Fetch recent pre-match schedule history whenever ptsAgainst or box stats are missing
+  if (ptsAgainst === null || ptsFor === null || boxPoss === null) {
+    const sched = await fetchTeamSchedulePpg(league.slug, teamId, beforeDateZagreb, league);
+    if (sched.sampleCount > 0) {
+      if (ptsFor === null) ptsFor = sched.ptsFor;
+      else if (sched.ptsFor !== null) {
+        ptsFor = Number((ptsFor * 0.55 + sched.ptsFor * 0.45).toFixed(2));
+      }
+      if (ptsAgainst === null) ptsAgainst = sched.ptsAgainst;
+      else if (sched.ptsAgainst !== null) {
+        ptsAgainst = Number((ptsAgainst * 0.55 + sched.ptsAgainst * 0.45).toFixed(2));
+      }
+    }
+  }
 
   let source: TeamMetrics["source"] = "league-baseline";
   if (boxPoss !== null) {
     source = "espn-team-box";
-  } else if (ptsFor !== null) {
+  } else if (ptsFor !== null || ptsAgainst !== null) {
     source = "espn-record";
   }
 
@@ -323,7 +481,7 @@ async function fetchTeamMetrics(
     source,
   };
 
-  setCached(TEAM_METRICS_CACHE, cacheKey, metrics, 45 * 60 * 1000);
+  setCached(TEAM_METRICS_CACHE, cacheKey, metrics, 2 * 60 * 60 * 1000);
   return metrics;
 }
 
@@ -340,26 +498,39 @@ function resolveTeamRatings(
     };
   }
 
-  const paceFromPts =
-    metrics.ptsFor !== null
-      ? clamp(
-          (metrics.ptsFor / league.ortgLeague) * 100 * 0.55 + league.paceLeague * 0.45,
-          league.paceLeague * 0.84,
-          league.paceLeague * 1.16,
-        )
-      : league.paceLeague;
+  // Avoid circular pace inflation from single-team scoring alone: use combined ptsFor + ptsAgainst tempo proxy
+  let estPace = league.paceLeague;
+  if (metrics.pace !== null) {
+    estPace = metrics.pace * 0.78 + league.paceLeague * 0.22;
+  } else if (metrics.ptsFor !== null && metrics.ptsAgainst !== null) {
+    const impliedGamePace =
+      (((metrics.ptsFor + metrics.ptsAgainst) * 0.5) / league.ortgLeague) * 100;
+    estPace = clamp(
+      impliedGamePace * 0.45 + league.paceLeague * 0.55,
+      league.paceLeague * 0.88,
+      league.paceLeague * 1.12,
+    );
+  } else if (metrics.ptsFor !== null) {
+    const impliedOffPace = (metrics.ptsFor / league.ortgLeague) * 100;
+    estPace = clamp(
+      impliedOffPace * 0.25 + league.paceLeague * 0.75,
+      league.paceLeague * 0.91,
+      league.paceLeague * 1.09,
+    );
+  }
 
-  const pace = Number(clamp(metrics.pace ?? paceFromPts, 52, 118).toFixed(1));
+  const pace = Number(clamp(estPace, 54, 116).toFixed(1));
 
-  const ortg =
-    metrics.ptsFor !== null
-      ? Number(clamp((metrics.ptsFor / pace) * 100, 72, 142).toFixed(1))
-      : league.ortgLeague;
-
-  const drtg =
+  // Empirical shrinkage toward league ORtg / DRtg to stabilize small sample extremes
+  const rawOrtg =
+    metrics.ptsFor !== null ? clamp((metrics.ptsFor / pace) * 100, 74, 140) : league.ortgLeague;
+  const rawDrtg =
     metrics.ptsAgainst !== null
-      ? Number(clamp((metrics.ptsAgainst / pace) * 100, 72, 142).toFixed(1))
+      ? clamp((metrics.ptsAgainst / pace) * 100, 74, 140)
       : league.ortgLeague;
+
+  const ortg = Number((rawOrtg * 0.8 + league.ortgLeague * 0.2).toFixed(1));
+  const drtg = Number((rawDrtg * 0.8 + league.ortgLeague * 0.2).toFixed(1));
 
   return {
     pace,
@@ -371,6 +542,7 @@ function resolveTeamRatings(
 
 interface RawSlateGame {
   id: string;
+  eventId: string;
   league: LeagueBaseline;
   kickoffIso: string;
   dateZagreb: string;
@@ -466,25 +638,22 @@ export async function getDailyHoopsTotals(
       const statusKind: RawSlateGame["statusKind"] =
         state === "post" ? "finished" : state === "in" ? "live" : "scheduled";
 
-      const odds0 = comp?.odds?.[0];
-      const bookLine =
-        parseOptionalNumber(odds0?.overUnder) ??
-        parseOptionalNumber(odds0?.total?.over?.close?.line) ??
-        parseOptionalNumber(odds0?.total?.over?.open?.line);
-      const spreadHome = parseOptionalNumber(odds0?.spread);
-      const oddOver =
-        americanToDecimal(odds0?.total?.over?.close?.odds) ??
-        americanToDecimal(odds0?.total?.over?.open?.odds);
-      const oddUnder =
-        americanToDecimal(odds0?.total?.under?.close?.odds) ??
-        americanToDecimal(odds0?.total?.under?.open?.odds);
+      const oddsParsed = extractBasketballOdds(comp?.odds);
 
-      const homeAvgStat = home.statistics?.find((s) => s.name === "avgPoints")?.displayValue;
-      const awayAvgStat = away.statistics?.find((s) => s.name === "avgPoints")?.displayValue;
+      // Zero leakage: ESPN scoreboard competitor.statistics reports in-game/final points on finished games!
+      const homeAvgStat =
+        statusKind === "scheduled"
+          ? home.statistics?.find((s) => s.name === "avgPoints")?.displayValue
+          : undefined;
+      const awayAvgStat =
+        statusKind === "scheduled"
+          ? away.statistics?.find((s) => s.name === "avgPoints")?.displayValue
+          : undefined;
 
       seenIds.add(dedupeKey);
       rawGames.push({
         id: `hoops-${league.slug}-${eventId}`,
+        eventId,
         league,
         kickoffIso,
         dateZagreb,
@@ -506,16 +675,36 @@ export async function getDailyHoopsTotals(
           statusKind === "finished" || statusKind === "live"
             ? parseOptionalNumber(away.score)
             : null,
-        spreadHome,
-        bookLine,
-        oddOver,
-        oddUnder,
-        oddsProvider: odds0?.provider?.name ?? null,
+        spreadHome: oddsParsed.spreadHome,
+        bookLine: oddsParsed.bookLine,
+        oddOver: oddsParsed.oddOver,
+        oddUnder: oddsParsed.oddUnder,
+        oddsProvider: oddsParsed.oddsProvider,
       });
     }
   }
 
-  // Prioritize up to 16 games (scheduled/live & bookmaker odds & higher-tier leagues first)
+  // Hydrate pickcenter odds from /summary?event= when scoreboard omitted odds lines
+  const missingOddsGames = [...rawGames]
+    .filter((g) => g.bookLine === null || g.oddOver === null || g.oddUnder === null)
+    .sort((a, b) => b.league.rank - a.league.rank)
+    .slice(0, 28);
+
+  await mapLimit(missingOddsGames, 8, async (g) => {
+    const fb = await fetchSummaryOddsFallback(
+      g.league.slug,
+      g.eventId,
+      g.statusKind === "finished",
+    );
+    if (!fb) return;
+    if (g.bookLine === null && fb.bookLine !== null) g.bookLine = fb.bookLine;
+    if (g.spreadHome === null && fb.spreadHome !== null) g.spreadHome = fb.spreadHome;
+    if (g.oddOver === null && fb.oddOver !== null) g.oddOver = fb.oddOver;
+    if (g.oddUnder === null && fb.oddUnder !== null) g.oddUnder = fb.oddUnder;
+    if (g.oddsProvider === null && fb.oddsProvider !== null) g.oddsProvider = fb.oddsProvider;
+  });
+
+  // Prioritize up to 32 games (scheduled/live & bookmaker odds & higher-tier leagues first)
   const prioritized = [...rawGames]
     .sort((a, b) => {
       const aLive = a.statusKind === "finished" ? 0 : 1;
@@ -527,16 +716,21 @@ export async function getDailyHoopsTotals(
       if (a.league.rank !== b.league.rank) return b.league.rank - a.league.rank;
       return a.kickoffIso.localeCompare(b.kickoffIso);
     })
-    .slice(0, 16);
+    .slice(0, 32);
 
   const teamLookupMap = new Map<
     string,
-    { leagueSlug: string; teamId: string; fallbackPts: number | null; fallbackRec: string | null }
+    {
+      league: LeagueBaseline;
+      teamId: string;
+      fallbackPts: number | null;
+      fallbackRec: string | null;
+    }
   >();
   for (const g of prioritized) {
     if (g.homeTeamId) {
       teamLookupMap.set(`${g.league.slug}:${g.homeTeamId}`, {
-        leagueSlug: g.league.slug,
+        league: g.league,
         teamId: g.homeTeamId,
         fallbackPts: g.homeAvgPts,
         fallbackRec: g.homeRecord,
@@ -544,7 +738,7 @@ export async function getDailyHoopsTotals(
     }
     if (g.awayTeamId) {
       teamLookupMap.set(`${g.league.slug}:${g.awayTeamId}`, {
-        leagueSlug: g.league.slug,
+        league: g.league,
         teamId: g.awayTeamId,
         fallbackPts: g.awayAvgPts,
         fallbackRec: g.awayRecord,
@@ -553,11 +747,12 @@ export async function getDailyHoopsTotals(
   }
 
   const metricsMap = new Map<string, TeamMetrics>();
-  const teamTasks = Array.from(teamLookupMap.entries()).slice(0, 28);
-  await mapLimit(teamTasks, 6, async ([key, meta]) => {
+  const teamTasks = Array.from(teamLookupMap.entries()).slice(0, 56);
+  await mapLimit(teamTasks, 8, async ([key, meta]) => {
     const metrics = await fetchTeamMetrics(
-      meta.leagueSlug,
+      meta.league,
       meta.teamId,
+      targetDateZagreb,
       meta.fallbackPts,
       meta.fallbackRec,
     );
@@ -604,7 +799,10 @@ export async function getDailyHoopsTotals(
 
     const pOt = estimateOtProbFromSpread(g.spreadHome);
 
-    // Compute preliminary projection to supply a fair half-point line when ESPN has no bookmaker odds
+    // Compute preliminary projection and league-parity fair benchmark line when ESPN lacks a book line
+    const leagueParTotal =
+      (g.league.paceLeague / 100) * (g.league.ortgLeague * 2) * (1 + (5 / g.league.minReg) * pOt);
+
     const prelim = computeHoopsTotals({
       paceHome: homeRatings.pace,
       paceAway: awayRatings.pace,
@@ -617,12 +815,12 @@ export async function getDailyHoopsTotals(
       minReg: g.league.minReg,
       pOt,
       sd: g.league.sd,
-      line: g.bookLine ?? 180,
+      line: g.bookLine ?? Math.round(leagueParTotal * 2) / 2,
       oddOver: g.oddOver,
       oddUnder: g.oddUnder,
     });
 
-    const line = g.bookLine ?? Math.round(prelim.projOt * 2) / 2;
+    const line = g.bookLine ?? Math.round((leagueParTotal * 0.45 + prelim.projOt * 0.55) * 2) / 2;
 
     const input: HoopsTotalsInput = {
       homeTeamName: g.homeTeamName,

@@ -141,4 +141,82 @@ describe("mathPred mathEngine", () => {
     expect(computeActualHtFt(null, 1, 2, 1)).toBeNull();
     expect(formatZagrebDate("2026-12-31T23:45:00Z")).toBe("2027-01-01");
   });
+
+  it("fits non-2.5 totals (O3.5), avoids 1-1 collapse, and differentiates no-odds matches via W-D-L record", () => {
+    const highTempo = evaluateSoccerMatch(
+      makeMatch({
+        id: "mp-o35",
+        odds: {
+          homeOdd: 2.05,
+          drawOdd: 3.7,
+          awayOdd: 3.3,
+          overLine: 3.5,
+          overOdd: 2.1,
+          underOdd: 1.72,
+          spreadLine: null,
+          spreadHomeOdd: null,
+          spreadAwayOdd: null,
+          provider: "DraftKings",
+        },
+      }),
+      [],
+    );
+    const lowTempo = evaluateSoccerMatch(
+      makeMatch({
+        id: "mp-u15",
+        odds: {
+          homeOdd: 2.05,
+          drawOdd: 3.2,
+          awayOdd: 3.9,
+          overLine: 1.5,
+          overOdd: 1.65,
+          underOdd: 2.2,
+          spreadLine: null,
+          spreadHomeOdd: null,
+          spreadAwayOdd: null,
+          provider: "DraftKings",
+        },
+      }),
+      [],
+    );
+    expect(highTempo.lambdaHome + highTempo.lambdaAway).toBeGreaterThan(
+      lowTempo.lambdaHome + lowTempo.lambdaAway + 0.5,
+    );
+
+    const exactStr = highTempo.markets.exact.code;
+    const [eh, ea] = exactStr.split("-").map(Number);
+    const exactRes = eh! > ea! ? "1" : ea! > eh! ? "2" : "X";
+    expect(exactRes).toBe(highTempo.markets["1x2"].code);
+
+    const strongHomeNoOdds = evaluateSoccerMatch(
+      makeMatch({
+        id: "mp-noodds-1",
+        odds: null as unknown as RawSoccerMatch["odds"],
+        homeRecent: [],
+        awayRecent: [],
+        homeForm: "",
+        awayForm: "",
+        homeRecord: "14-2-1",
+        awayRecord: "2-3-12",
+      }),
+      [],
+    );
+    const strongAwayNoOdds = evaluateSoccerMatch(
+      makeMatch({
+        id: "mp-noodds-2",
+        odds: null as unknown as RawSoccerMatch["odds"],
+        homeRecent: [],
+        awayRecent: [],
+        homeForm: "",
+        awayForm: "",
+        homeRecord: "2-3-12",
+        awayRecord: "14-2-1",
+      }),
+      [],
+    );
+    expect(strongHomeNoOdds.markets["1x2"].code).toBe("1");
+    expect(strongAwayNoOdds.markets["1x2"].code).toBe("2");
+    expect(strongHomeNoOdds.markets.exact.code).not.toBe("1-1");
+    expect(strongAwayNoOdds.markets.exact.code).not.toBe("1-1");
+  });
 });

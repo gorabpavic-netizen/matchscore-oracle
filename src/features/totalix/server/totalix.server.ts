@@ -5,7 +5,9 @@ import {
   analyzeTotalixMatch,
   clamp,
   evaluateTotalixPostMatch,
+  fitTotalixLambdasFromOdds,
   formatZagrebDate,
+  parseTotalixRecordStrength,
   roundTo,
   ymdToCompact,
 } from "../model/totalixEngine";
@@ -466,7 +468,7 @@ async function fetchHistBoxCached(eventId: string): Promise<TeamBoxSample[] | nu
   const sum = await fetchSummaryCached(eventId, false);
   const comps = sum?.header?.competitions?.[0]?.competitors;
   const parsed = parseBoxscoreTeams(sum, comps);
-  setCached(HIST_BOX_CACHE, eventId, parsed, 45 * 60_000);
+  setCached(HIST_BOX_CACHE, eventId, parsed, 6 * 60 * 60_000);
   return parsed;
 }
 
@@ -535,10 +537,36 @@ function buildTeamMetrics(params: {
     return roundTo((sum + priorWeight * priorVal) / (vals.length + priorWeight), 2);
   };
 
-  const baseGFor = isHomeTeam ? baseline.avgGoalsHome : baseline.avgGoalsAway;
-  const baseGAgainst = isHomeTeam ? baseline.avgGoalsAway : baseline.avgGoalsHome;
-  const baseCFor = isHomeTeam ? baseline.avgCornersHome : baseline.avgCornersAway;
-  const baseCAgainst = isHomeTeam ? baseline.avgCornersAway : baseline.avgCornersHome;
+  const rec = parseTotalixRecordStrength(recordSummary);
+  const formChars = form.toUpperCase().slice(0, 5);
+  let formBias = 0;
+  for (let i = 0; i < formChars.length; i += 1) {
+    const ch = formChars[i];
+    if (ch === "W") formBias += 0.035;
+    else if (ch === "L") formBias -= 0.035;
+  }
+  const edge = (rec.winPct - 0.5) * rec.reliability + clamp(formBias, -0.14, 0.14);
+
+  const baseGFor = clamp(
+    (isHomeTeam ? baseline.avgGoalsHome : baseline.avgGoalsAway) * (1 + edge * 0.55),
+    0.55,
+    2.65,
+  );
+  const baseGAgainst = clamp(
+    (isHomeTeam ? baseline.avgGoalsAway : baseline.avgGoalsHome) * (1 - edge * 0.45),
+    0.5,
+    2.45,
+  );
+  const baseCFor = clamp(
+    (isHomeTeam ? baseline.avgCornersHome : baseline.avgCornersAway) * (1 + edge * 0.22),
+    3.2,
+    7.8,
+  );
+  const baseCAgainst = clamp(
+    (isHomeTeam ? baseline.avgCornersAway : baseline.avgCornersHome) * (1 - edge * 0.2),
+    3.0,
+    7.2,
+  );
 
   const goalsForAvg = avgField((s) => s.goalsFor, baseGFor, 3.0);
   const goalsAgainstAvg = avgField((s) => s.goalsAgainst, baseGAgainst, 3.0);
@@ -586,9 +614,18 @@ function buildTeamMetrics(params: {
   };
 }
 
-function extractBookOdds(ev: EspnEvent, summary: EspnSummary | null) {
+function extractBookOddsWithTotals(
+  ev: EspnEvent,
+  summary: EspnSummary | null,
+): {
+  bookOdds: TotalixMatchItem["bookOdds"];
+  overLine: number | null;
+  overOdd: number | null;
+  underOdd: number | null;
+} {
   const candidates = [...(summary?.pickcenter ?? []), ...(ev.competitions?.[0]?.odds ?? [])];
   for (const o of candidates) {
+    if (!o) continue;
     const h =
       americanToDecimal(o.homeTeamOdds?.moneyLine) ??
       americanToDecimal(o.moneyline?.home?.close?.odds);
@@ -597,26 +634,37 @@ function extractBookOdds(ev: EspnEvent, summary: EspnSummary | null) {
     const a =
       americanToDecimal(o.awayTeamOdds?.moneyLine) ??
       americanToDecimal(o.moneyline?.away?.close?.odds);
+    const overLine = parseNum(o.overUnder) ?? parseNum(o.total?.over?.close?.line);
     const ov = americanToDecimal(o.overOdds) ?? americanToDecimal(o.total?.over?.close?.odds);
     const un = americanToDecimal(o.underOdds) ?? americanToDecimal(o.total?.under?.close?.odds);
-    if (h || d || a) {
+    if (h || d || a || (overLine !== null && ov && un)) {
       return {
-        home: h,
-        draw: d,
-        away: a,
-        over25: o.overUnder === 2.5 ? ov : null,
-        under25: o.overUnder === 2.5 ? un : null,
-        providerName: o.provider?.name ?? "ESPN Odds",
+        bookOdds: {
+          home: h,
+          draw: d,
+          away: a,
+          over25: overLine === 2.5 ? ov : null,
+          under25: overLine === 2.5 ? un : null,
+          providerName: o.provider?.name ?? "ESPN Odds",
+        },
+        overLine,
+        overOdd: ov,
+        underOdd: un,
       };
     }
   }
   return {
-    home: null,
-    draw: null,
-    away: null,
-    over25: null,
-    under25: null,
-    providerName: null,
+    bookOdds: {
+      home: null,
+      draw: null,
+      away: null,
+      over25: null,
+      under25: null,
+      providerName: null,
+    },
+    overLine: null,
+    overOdd: null,
+    underOdd: null,
   };
 }
 
@@ -691,18 +739,18 @@ export async function getTotalixDailySlate(params: {
     fetchSummaryCached(item.ev.id!, item.phase === "live"),
   );
 
-  // Collect up to 64 unique historical event IDs from lastFiveGames across selected matches
+  // Collect up to 140 unique historical event IDs from lastFiveGames across selected matches
   const histIds = new Set<string>();
   for (const sum of summaries) {
     for (const grp of sum?.lastFiveGames ?? []) {
       for (const e of grp.events ?? []) {
-        if (e.id && histIds.size < 64) histIds.add(e.id);
+        if (e.id && histIds.size < 140) histIds.add(e.id);
       }
     }
   }
 
   const histMap = new Map<string, TeamBoxSample[]>();
-  const histEntries = await mapLimit(Array.from(histIds), 10, async (eid) => {
+  const histEntries = await mapLimit(Array.from(histIds), 12, async (eid) => {
     const parsed = await fetchHistBoxCached(eid);
     return [eid, parsed ?? []] as const;
   });
@@ -790,9 +838,10 @@ export async function getTotalixDailySlate(params: {
       liveBox: item.phase !== "prematch" ? liveAwayBox : undefined,
     });
 
-    const bookOdds = extractBookOdds(ev, sum);
+    const extractedOdds = extractBookOddsWithTotals(ev, sum);
+    const bookOdds = extractedOdds.bookOdds;
 
-    // Opponent-adjusted goal lambdas
+    // Opponent-adjusted goal lambdas from ESPN boxscore + record/form priors
     let lambdaHomeGoals =
       ((homeMetrics.goalsForAvg * awayMetrics.goalsAgainstAvg) /
         Math.max(0.7, baseline.avgGoalsAway)) *
@@ -804,14 +853,46 @@ export async function getTotalixDailySlate(params: {
         0.55 +
       awayMetrics.goalsForAvg * 0.45;
 
-    // Gentle market prior nudge if real 1X2 odds exist (25% prior)
+    // When real 1X2 market odds exist, fit coherent market lambdas (including 1.5/2.5/3.5 O/U lines)
+    // and anchor strongly while retaining real boxscore goal-rate signal
     if (bookOdds.home && bookOdds.draw && bookOdds.away) {
       const invSum = 1 / bookOdds.home + 1 / bookOdds.draw + 1 / bookOdds.away;
       const pH = 1 / bookOdds.home / invSum;
+      const pD = 1 / bookOdds.draw / invSum;
       const pA = 1 / bookOdds.away / invSum;
-      const marketTilt = clamp((pH - pA) * 0.55, -0.35, 0.35);
-      lambdaHomeGoals = clamp(lambdaHomeGoals * (1 + marketTilt * 0.35), 0.35, 3.8);
-      lambdaAwayGoals = clamp(lambdaAwayGoals * (1 - marketTilt * 0.35), 0.35, 3.6);
+      let overProb: number | null = null;
+      if (
+        extractedOdds.overLine !== null &&
+        extractedOdds.overOdd &&
+        extractedOdds.underOdd &&
+        extractedOdds.overOdd > 1.01 &&
+        extractedOdds.underOdd > 1.01
+      ) {
+        const pO = 1 / extractedOdds.overOdd;
+        const pU = 1 / extractedOdds.underOdd;
+        overProb = pO / (pO + pU);
+      }
+      const marketFit = fitTotalixLambdasFromOdds({
+        homeProb: pH,
+        drawProb: pD,
+        awayProb: pA,
+        overLine: extractedOdds.overLine,
+        overProb,
+        baselineTotal: lambdaHomeGoals + lambdaAwayGoals,
+        dcRho: baseline.dcRho,
+      });
+      const hasRichSamples = homeMetrics.sampleCount >= 2 && awayMetrics.sampleCount >= 2;
+      const formWeight = hasRichSamples ? 0.25 : 0.14;
+      lambdaHomeGoals = clamp(
+        marketFit.lambdaHome * (1 - formWeight) + lambdaHomeGoals * formWeight,
+        0.3,
+        4.0,
+      );
+      lambdaAwayGoals = clamp(
+        marketFit.lambdaAway * (1 - formWeight) + lambdaAwayGoals * formWeight,
+        0.25,
+        3.7,
+      );
     }
 
     const lambdaHomeCorners = clamp(

@@ -426,27 +426,27 @@ function summarizeTeamCornerSamples(
   const rawCfSeason = cfSum / Math.max(1, wSum);
   const rawCaSeason = caSum / Math.max(1, wSum);
 
-  // Empirical-Bayes shrinkage toward league baseline (prior weight = 4 games)
-  const priorW = 4;
+  // Empirical-Bayes shrinkage toward league baseline (priorW = 10.5 prevents small-sample multiplicative inflation)
+  const priorW = 10.5;
   const n = ordered.length;
   const cfSeason = Number(
-    clamp((rawCfSeason * n + fallbackFor * priorW) / (n + priorW), 2.5, 9.5).toFixed(2),
+    clamp((rawCfSeason * n + fallbackFor * priorW) / (n + priorW), 3.2, 7.2).toFixed(2),
   );
   const caSeason = Number(
-    clamp((rawCaSeason * n + fallbackAgainst * priorW) / (n + priorW), 2.5, 9.5).toFixed(2),
+    clamp((rawCaSeason * n + fallbackAgainst * priorW) / (n + priorW), 3.2, 7.2).toFixed(2),
   );
 
-  // Recent 6-8 (or available recent matches) with gentle prior (k=2)
-  const recentPool = venueMatched.length >= 2 ? venueMatched.slice(0, 5) : ordered.slice(0, 4);
+  // Recent matches (up to 5 venue-matched or latest 5) stabilized toward season mean (k=4.5)
+  const recentPool = venueMatched.length >= 2 ? venueMatched.slice(0, 5) : ordered.slice(0, 5);
   const rLen = recentPool.length;
   const rawCfRecent = recentPool.reduce((acc, s) => acc + s.cornersFor, 0) / rLen;
   const rawCaRecent = recentPool.reduce((acc, s) => acc + s.cornersAgainst, 0) / rLen;
 
   const cfRecent = Number(
-    clamp((rawCfRecent * rLen + cfSeason * 2) / (rLen + 2), 2.5, 9.5).toFixed(2),
+    clamp((rawCfRecent * rLen + cfSeason * 4.5) / (rLen + 4.5), 3.2, 7.4).toFixed(2),
   );
   const caRecent = Number(
-    clamp((rawCaRecent * rLen + caSeason * 2) / (rLen + 2), 2.5, 9.5).toFixed(2),
+    clamp((rawCaRecent * rLen + caSeason * 4.5) / (rLen + 4.5), 3.2, 7.4).toFixed(2),
   );
 
   return {
@@ -466,9 +466,9 @@ function detectContextFromMetrics(params: {
 }): { gameState: GameStateContext; style: PlayStyleContext } {
   let gameState: GameStateContext = "neutral";
   if (params.homeWinProbEst !== null) {
-    if (params.homeWinProbEst >= 0.56) gameState = "home_fav_low_block";
-    else if (params.homeWinProbEst <= 0.24) gameState = "away_fav_low_block";
-    else if (params.homeWinProbEst >= 0.34 && params.homeWinProbEst <= 0.44) {
+    if (params.homeWinProbEst >= 0.66) gameState = "home_fav_low_block";
+    else if (params.homeWinProbEst <= 0.2) gameState = "away_fav_low_block";
+    else if (params.homeWinProbEst >= 0.34 && params.homeWinProbEst <= 0.45) {
       gameState = "tight_battle";
     }
   }
@@ -476,8 +476,8 @@ function detectContextFromMetrics(params: {
   let style: PlayStyleContext = "balanced";
   if (params.homeCrossesAvg !== null && params.awayCrossesAvg !== null) {
     const avgCrosses = (params.homeCrossesAvg + params.awayCrossesAvg) / 2;
-    if (avgCrosses >= 18.0) style = "wing_cross_heavy";
-    else if (avgCrosses <= 12.5) style = "central_slow";
+    if (avgCrosses >= 22.0) style = "wing_cross_heavy";
+    else if (avgCrosses <= 15.5) style = "central_slow";
   }
 
   return { gameState, style };
@@ -648,13 +648,13 @@ export async function getDailyCornersSlate(
     summaryMap.set(ev.eventId, sum);
   });
 
-  // Collect up to 60 unique recent historical event IDs from lastFiveGames
+  // Collect up to 180 unique recent historical event IDs from lastFiveGames (5 per team)
   const histIdsNeeded = new Set<string>();
   for (const ev of prioritized) {
     const sum = summaryMap.get(ev.eventId);
     for (const block of sum?.lastFiveGames ?? []) {
-      for (const recentEv of (block.events ?? []).slice(0, 4)) {
-        if (recentEv.id && histIdsNeeded.size < 64) {
+      for (const recentEv of (block.events ?? []).slice(0, 5)) {
+        if (recentEv.id && histIdsNeeded.size < 180) {
           histIdsNeeded.add(recentEv.id);
         }
       }
@@ -672,7 +672,7 @@ export async function getDailyCornersSlate(
       }>;
     } | null
   >();
-  await mapLimit(Array.from(histIdsNeeded), 10, async (hid) => {
+  await mapLimit(Array.from(histIdsNeeded), 12, async (hid) => {
     const bx = await fetchHistBoxscore(hid);
     histBoxMap.set(hid, bx);
   });
@@ -748,7 +748,9 @@ export async function getDailyCornersSlate(
       profile.avgHome,
     );
 
-    const pick0 = sum?.pickcenter?.[0];
+    const pick0 = sum?.pickcenter?.find((p) =>
+      Boolean(p && (p.homeTeamOdds?.moneyLine || p.awayTeamOdds?.moneyLine)),
+    );
     const pHomeML = americanToImpliedProb(pick0?.homeTeamOdds?.moneyLine);
     const pAwayML = americanToImpliedProb(pick0?.awayTeamOdds?.moneyLine);
     const homeWinProbEst =

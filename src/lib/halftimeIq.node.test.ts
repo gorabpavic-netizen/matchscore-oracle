@@ -227,4 +227,3 @@ test("Fragile favorite against leaky defenses flags high 2/X equalizer risk and 
   assert.equal(evalFragile.decision, "SKIP");
   assert.match(evalFragile.skipReasonEn, /2\/X equalizer risk/i);
 });
-

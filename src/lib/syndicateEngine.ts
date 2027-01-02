@@ -3,16 +3,7 @@ import { shinProbabilities } from "./marketSharpness";
 
 export type Outcome1X2 = "1" | "X" | "2";
 
-export type HtFtCode =
-  | "1/1"
-  | "1/X"
-  | "1/2"
-  | "X/1"
-  | "X/X"
-  | "X/2"
-  | "2/1"
-  | "2/X"
-  | "2/2";
+export type HtFtCode = "1/1" | "1/X" | "1/2" | "X/1" | "X/X" | "X/2" | "2/1" | "2/X" | "2/2";
 
 export const HTFT_CODES: readonly HtFtCode[] = [
   "1/1",
@@ -152,7 +143,10 @@ export function extractTimeDecayedFormStats(input: {
   recentGames?: number | undefined;
 }): TimeDecayedProfile {
   const decay = 0.8;
-  const clean = (input.form ?? "").toUpperCase().replace(/[^WDL]/g, "").slice(0, 6);
+  const clean = (input.form ?? "")
+    .toUpperCase()
+    .replace(/[^WDL]/g, "")
+    .slice(0, 6);
 
   let recordPpg = 0.5;
   let seasonPlayed = 0;
@@ -235,10 +229,8 @@ export function computeTabularMetaEnsemble(input: TabularEnsembleInput): Tabular
   const formGap = clamp(input.homeDecayedForm - input.awayDecayedForm, -0.7, 0.7);
   const eloGap = clamp((input.homeElo - input.awayElo) / 400, -1, 1);
 
-  const homeRestPenalty =
-    input.homeRestDays !== undefined && input.homeRestDays <= 3 ? -0.055 : 0;
-  const awayRestPenalty =
-    input.awayRestDays !== undefined && input.awayRestDays <= 3 ? -0.055 : 0;
+  const homeRestPenalty = input.homeRestDays !== undefined && input.homeRestDays <= 3 ? -0.055 : 0;
+  const awayRestPenalty = input.awayRestDays !== undefined && input.awayRestDays <= 3 ? -0.055 : 0;
   const homeInjuryPenalty = clamp((input.homeInjuries ?? 0) * -0.025, -0.1, 0);
   const awayInjuryPenalty = clamp((input.awayInjuries ?? 0) * -0.025, -0.1, 0);
 
@@ -276,7 +268,10 @@ export function computeTabularMetaEnsemble(input: TabularEnsembleInput): Tabular
       (homeRestPenalty - awayRestPenalty) * 0.25 -
       (homeInjuryPenalty - awayInjuryPenalty) * 0.25,
   );
-  const rawD = Math.max(0.08, marketWeight * baseD + eloWeight * eloProbs.draw + goalWeight * baseD);
+  const rawD = Math.max(
+    0.08,
+    marketWeight * baseD + eloWeight * eloProbs.draw + goalWeight * baseD,
+  );
 
   const sum = rawH + rawD + rawA;
   const homeProb = round4(rawH / sum);

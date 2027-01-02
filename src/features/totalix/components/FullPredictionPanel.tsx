@@ -103,7 +103,10 @@ export function FullPredictionPanel({
               step={0.05}
               value={whatIf.lambdaHomeGoals}
               onChange={(e) =>
-                onChangeWhatIf({ ...whatIf, lambdaHomeGoals: Number(e.target.value) })
+                onChangeWhatIf({
+                  ...whatIf,
+                  lambdaHomeGoals: Number(e.target.value),
+                })
               }
               className="accent-emerald-500"
             />
@@ -123,7 +126,10 @@ export function FullPredictionPanel({
               step={0.05}
               value={whatIf.lambdaAwayGoals}
               onChange={(e) =>
-                onChangeWhatIf({ ...whatIf, lambdaAwayGoals: Number(e.target.value) })
+                onChangeWhatIf({
+                  ...whatIf,
+                  lambdaAwayGoals: Number(e.target.value),
+                })
               }
               className="accent-emerald-500"
             />
@@ -143,7 +149,10 @@ export function FullPredictionPanel({
               step={0.02}
               value={whatIf.tempoMultiplier}
               onChange={(e) =>
-                onChangeWhatIf({ ...whatIf, tempoMultiplier: Number(e.target.value) })
+                onChangeWhatIf({
+                  ...whatIf,
+                  tempoMultiplier: Number(e.target.value),
+                })
               }
               className="accent-emerald-500"
             />
@@ -163,7 +172,10 @@ export function FullPredictionPanel({
               step={0.2}
               value={whatIf.lambdaHomeCorners}
               onChange={(e) =>
-                onChangeWhatIf({ ...whatIf, lambdaHomeCorners: Number(e.target.value) })
+                onChangeWhatIf({
+                  ...whatIf,
+                  lambdaHomeCorners: Number(e.target.value),
+                })
               }
               className="accent-emerald-500"
             />

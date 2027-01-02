@@ -74,7 +74,7 @@ export type ModelOptions = {
  */
 export function shotsToXgProxy(shotsOnTarget: number, leagueAvg = 1.35): number {
   const clamped = Math.max(0, Math.min(20, shotsOnTarget));
-  const raw = clamped * 0.30;
+  const raw = clamped * 0.3;
   // Shrink gently toward league average so extreme single-stat inputs never explode.
   return Math.max(0.25, Math.min(3.8, raw * 0.78 + leagueAvg * 0.22));
 }
@@ -607,7 +607,12 @@ export function resolveMarketLambdas(
     { test: (x, y) => x === y, target: d, weight: 1.4 },
     { test: (x, y) => x < y, target: a, weight: 1.4 },
   ];
-  const pushPair = (yes: number | undefined, no: number | undefined, test: Constraint["test"], w: number) => {
+  const pushPair = (
+    yes: number | undefined,
+    no: number | undefined,
+    test: Constraint["test"],
+    w: number,
+  ) => {
     if (yes !== undefined && no !== undefined && plausibleMargin([yes, no])) {
       cs.push({ test, target: removeMargin([yes, no])[0] ?? 0.5, weight: w, optional: true });
     }
@@ -648,10 +653,10 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
       throw new Error("Odds must be between 1.01 and 100.");
   });
   const profile = options.league ? resolveLeagueProfile(options.league) : null;
-  const priorTotal = profile
-    ? profile.avgHomeGoals + profile.avgAwayGoals
-    : PRIOR_TOTAL_GOALS;
-  const calibrationActive = Boolean(options.calibration?.active && options.calibration.sampleSize >= 15);
+  const priorTotal = profile ? profile.avgHomeGoals + profile.avgAwayGoals : PRIOR_TOTAL_GOALS;
+  const calibrationActive = Boolean(
+    options.calibration?.active && options.calibration.sampleSize >= 15,
+  );
   const rhoAdjust = calibrationActive
     ? Math.max(-0.04, Math.min(0.04, options.calibration?.rhoAdjust ?? 0))
     : 0;
@@ -742,8 +747,7 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   );
   const hasXg = options.stats?.homeXg !== undefined || options.stats?.awayXg !== undefined;
   const hasShotsOnly =
-    !hasXg &&
-    (options.stats?.homeShots !== undefined || options.stats?.awayShots !== undefined);
+    !hasXg && (options.stats?.homeShots !== undefined || options.stats?.awayShots !== undefined);
   const hasFullXg =
     options.stats?.homeXg !== undefined &&
     options.stats?.awayXg !== undefined &&
@@ -752,7 +756,12 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   const xgLambda = adjustedLambdas(marketLambdaHome, marketLambdaAway, options);
   // Keep xG/proxy model coherent with real bookmaker odds by anchoring mildly toward market fit.
   const xgBase = distribution(xgLambda.home, xgLambda.away, true, leagueRho);
-  const xgCoherent = options.estimated ? xgBase : matchMarkets(xgBase, cs.slice(0, 3).map((c) => ({ ...c, weight: 0.35 })));
+  const xgCoherent = options.estimated
+    ? xgBase
+    : matchMarkets(
+        xgBase,
+        cs.slice(0, 3).map((c) => ({ ...c, weight: 0.35 })),
+      );
   const specifications = [
     { name: "Market implied", weight: hasFullXg ? 0.22 : 0.28, ps: calibrated },
     { name: "Poisson", weight: hasFullXg ? 0.14 : 0.2, ps: plain },
@@ -813,8 +822,7 @@ export function calculatePrediction(odds: Odds, options: ModelOptions = {}): Pre
   const pureBestScore = [...matrix]
     .filter((s) => s.home + s.away >= floor)
     .reduce((best, s) => (s.probability > best.probability ? s : best));
-  const predictedScore =
-    options.scoreMode === "pure" ? pureBestScore : pickScore(matrix, floor);
+  const predictedScore = options.scoreMode === "pure" ? pureBestScore : pickScore(matrix, floor);
   const expected = (side: "home" | "away") =>
     cells.reduce((sum, c, i) => sum + c[side] * (final[i] ?? 0), 0);
   const confidenceDetails = confidenceMetrics(
@@ -946,7 +954,10 @@ function parsePpgRatio(record?: string, form?: string): number | null {
     }
   }
   if (form) {
-    const clean = form.toUpperCase().replace(/[^WDL]/g, "").slice(0, 5);
+    const clean = form
+      .toUpperCase()
+      .replace(/[^WDL]/g, "")
+      .slice(0, 5);
     if (clean.length > 0) {
       let pts = 0;
       for (const ch of clean) pts += ch === "W" ? 3 : ch === "D" ? 1 : 0;

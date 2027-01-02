@@ -85,8 +85,8 @@ test("formatDayTabLabel handles Croatian and English labels across month/year ro
   assert.equal(formatDayTabLabel("2026-12-30", "2026-12-30", "en"), "Today");
   assert.equal(formatDayTabLabel("2026-12-31", "2026-12-30", "en"), "Tomorrow");
   assert.match(formatDayTabLabel("2027-01-01", "2026-12-30", "hr"), /01\.01\.$/);
-  assert.deepEqual(
-    getUniqueLeagues([makeFixture(1, 0, "Serie A"), makeFixture(2, 1, "La Liga")]),
-    ["La Liga", "Serie A"],
-  );
+  assert.deepEqual(getUniqueLeagues([makeFixture(1, 0, "Serie A"), makeFixture(2, 1, "La Liga")]), [
+    "La Liga",
+    "Serie A",
+  ]);
 });

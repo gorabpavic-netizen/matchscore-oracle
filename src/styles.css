@@ -2323,7 +2323,9 @@ footer {
   margin-top: 12px;
   background: var(--input-background);
   animation: slide-in 0.25s ease-out;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
 }
 .fixture-card:hover {
   border-color: color-mix(in oklch, var(--primary) 40%, var(--border));

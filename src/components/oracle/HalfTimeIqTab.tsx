@@ -322,7 +322,10 @@ export function HalfTimeIqTab({
       return;
     }
     const rec: HtFtIqRecord = {
-      id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `iq-${Date.now()}`,
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `iq-${Date.now()}`,
       fixtureId: ev.fixtureId,
       home: ev.home,
       away: ev.away,
@@ -353,7 +356,10 @@ export function HalfTimeIqTab({
     );
     if (!actionLegs.length) return;
     const newCombo: HtFtComboRecord = {
-      id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `cb-${Date.now()}`,
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `cb-${Date.now()}`,
       createdAt: new Date().toISOString(),
       legs: actionLegs.map((l) => ({
         fixtureId: l.fixtureId,
@@ -410,9 +416,7 @@ export function HalfTimeIqTab({
       );
       return;
     }
-    setRecords((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, actualFT: ft, actualHT: ht } : r)),
-    );
+    setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, actualFT: ft, actualHT: ht } : r)));
     toast.success(t("HT/FT result graded permanently.", "HT/FT rezultat trajno ocijenjen."));
   };
 
@@ -438,11 +442,7 @@ export function HalfTimeIqTab({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="subtle-button"
-            onClick={onOpenSettings}
-          >
+          <button type="button" className="subtle-button" onClick={onOpenSettings}>
             <Cpu size={14} />
             {hasFreeKey
               ? t("Free AI Active", "Besplatni AI aktivan")
@@ -685,7 +685,9 @@ export function HalfTimeIqTab({
                   </div>
                   {day.leagues.map((lg) => (
                     <div key={`${day.dateKey}-${lg.league}`} className="space-y-2.5">
-                      <div className="text-[11px] font-semibold text-foreground/85">{lg.league}</div>
+                      <div className="text-[11px] font-semibold text-foreground/85">
+                        {lg.league}
+                      </div>
                       <div className="grid gap-3">
                         {lg.items.map((ev) => {
                           const f = fixtureById.get(ev.fixtureId);
@@ -693,7 +695,9 @@ export function HalfTimeIqTab({
                           const isRunning = runningId === ev.fixtureId;
                           const rawOdd = evInputs[ev.fixtureId] ?? "";
                           const oddNum = Number(rawOdd);
-                          const validOdd = Boolean(rawOdd && Number.isFinite(oddNum) && oddNum > 1.01);
+                          const validOdd = Boolean(
+                            rawOdd && Number.isFinite(oddNum) && oddNum > 1.01,
+                          );
                           const evVal = validOdd ? computeEvPct(ev.decisionProb, oddNum) : null;
                           const kelly = validOdd
                             ? computeQuarterKelly(ev.decisionProb, oddNum, { isLongshot9Way: true })
@@ -725,11 +729,14 @@ export function HalfTimeIqTab({
                                   </div>
                                   <div className="min-w-0">
                                     <h3 className="truncate text-sm font-bold text-foreground">
-                                      {ev.home} <span className="text-muted-foreground font-normal">vs</span>{" "}
+                                      {ev.home}{" "}
+                                      <span className="text-muted-foreground font-normal">vs</span>{" "}
                                       {ev.away}
                                     </h3>
                                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                                      <span className="tabular-nums">{formatKickoff(ev.kickoff, lang)} CET</span>
+                                      <span className="tabular-nums">
+                                        {formatKickoff(ev.kickoff, lang)} CET
+                                      </span>
                                       {ev.homeForm && <span>{ev.homeForm}</span>}
                                       {ev.h2h && <span className="truncate">H2H: {ev.h2h}</span>}
                                       {ev.councilMode !== "statistical" && (
@@ -744,7 +751,9 @@ export function HalfTimeIqTab({
                                       )}
                                       {ev.stoppageMinutes2H !== undefined && (
                                         <span className="rounded border border-border bg-background/60 px-1.5 py-0.2 font-mono text-[9px] text-muted-foreground">
-                                          2H +{ev.stoppageMinutes2H.toFixed(1)}&apos; · {t("Card shock", "Šok kart.")} {pct(ev.redCardShockProb ?? 0.12)}
+                                          2H +{ev.stoppageMinutes2H.toFixed(1)}&apos; ·{" "}
+                                          {t("Card shock", "Šok kart.")}{" "}
+                                          {pct(ev.redCardShockProb ?? 0.12)}
                                         </span>
                                       )}
                                     </div>
@@ -828,7 +837,9 @@ export function HalfTimeIqTab({
                                     {ev.top3Matrix.map((cell, idx) => (
                                       <span
                                         key={cell.code}
-                                        className={idx === 0 ? "text-foreground" : "text-muted-foreground"}
+                                        className={
+                                          idx === 0 ? "text-foreground" : "text-muted-foreground"
+                                        }
                                       >
                                         {cell.code} {pct(cell.probability)}
                                         {idx < ev.top3Matrix.length - 1 ? " ·" : ""}
@@ -918,10 +929,14 @@ export function HalfTimeIqTab({
                                         >
                                           EV {evVal >= 0 ? "+" : ""}
                                           {evVal.toFixed(1)}%
-                                          {kelly?.worthPlaying ? ` · ¼K ${kelly.quarterKellyPct.toFixed(1)}%` : ""}
+                                          {kelly?.worthPlaying
+                                            ? ` · ¼K ${kelly.quarterKellyPct.toFixed(1)}%`
+                                            : ""}
                                         </span>
                                       ) : (
-                                        <span className="text-[10px] text-muted-foreground">EV</span>
+                                        <span className="text-[10px] text-muted-foreground">
+                                          EV
+                                        </span>
                                       )}
                                     </div>
                                   )}
@@ -936,7 +951,9 @@ export function HalfTimeIqTab({
                                       className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-400 disabled:opacity-60"
                                     >
                                       {isTracked ? <Check size={12} /> : <Lock size={12} />}
-                                      {isTracked ? t("Logged", "Zabilježeno") : t("Track", "Zabilježi")}
+                                      {isTracked
+                                        ? t("Logged", "Zabilježeno")
+                                        : t("Track", "Zabilježi")}
                                     </button>
                                   )}
                                   {f && (
@@ -1036,8 +1053,8 @@ export function HalfTimeIqTab({
                         </div>
                       </div>
                       <div className="text-[11px] text-muted-foreground tabular-nums">
-                        {t("Council", "Vijeće")}: {leg.councilAgreement}/{leg.councilTotal} · 1H O0.5:{" "}
-                        {pct(leg.htOver05Prob)}
+                        {t("Council", "Vijeće")}: {leg.councilAgreement}/{leg.councilTotal} · 1H
+                        O0.5: {pct(leg.htOver05Prob)}
                       </div>
                     </div>
                   ))}
@@ -1051,7 +1068,11 @@ export function HalfTimeIqTab({
                     )}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className="subtle-button" onClick={() => void copyCombo()}>
+                    <button
+                      type="button"
+                      className="subtle-button"
+                      onClick={() => void copyCombo()}
+                    >
                       <Copy size={13} />
                       {t("Copy combo", "Kopiraj kombo")}
                     </button>
@@ -1073,7 +1094,10 @@ export function HalfTimeIqTab({
               </h4>
               {!topEarly.length ? (
                 <p className="text-xs text-muted-foreground">
-                  {t("No early-goal HT/FT candidates on this slate.", "Nema 1/1 ili 2/2 kandidata na ovom popisu.")}
+                  {t(
+                    "No early-goal HT/FT candidates on this slate.",
+                    "Nema 1/1 ili 2/2 kandidata na ovom popisu.",
+                  )}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1103,11 +1127,15 @@ export function HalfTimeIqTab({
 
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
               <h4 className="text-sm font-bold text-amber-300">
-                X/1 & X/2 — {t("Strong Favorite + Cagey 1st Half", "Jasan favorit + zatvoreno 1. pol.")}
+                X/1 & X/2 —{" "}
+                {t("Strong Favorite + Cagey 1st Half", "Jasan favorit + zatvoreno 1. pol.")}
               </h4>
               {!topCagey.length ? (
                 <p className="text-xs text-muted-foreground">
-                  {t("No cagey-1H HT/FT candidates on this slate.", "Nema X/1 ili X/2 kandidata na ovom popisu.")}
+                  {t(
+                    "No cagey-1H HT/FT candidates on this slate.",
+                    "Nema X/1 ili X/2 kandidata na ovom popisu.",
+                  )}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1199,34 +1227,61 @@ export function HalfTimeIqTab({
               <thead className="bg-background/70 text-[10px] uppercase tracking-wider text-muted-foreground">
                 <tr>
                   <th className="px-3.5 py-2.5">{t("HT/FT Signal", "HT/FT Odluka")}</th>
-                  <th className="px-3.5 py-2.5">{t("Step 1 · AI Council", "Korak 1 · AI Vijeće")}</th>
-                  <th className="px-3.5 py-2.5">{t("Step 2 · GoalPulse 1H", "Korak 2 · GoalPulse 1H")}</th>
+                  <th className="px-3.5 py-2.5">
+                    {t("Step 1 · AI Council", "Korak 1 · AI Vijeće")}
+                  </th>
+                  <th className="px-3.5 py-2.5">
+                    {t("Step 2 · GoalPulse 1H", "Korak 2 · GoalPulse 1H")}
+                  </th>
                   <th className="px-3.5 py-2.5">{t("Interpretation", "Značenje")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
                 <tr>
-                  <td className="px-3.5 py-3 font-bold text-emerald-400">1/1 {t("or", "ili")} 2/2</td>
-                  <td className="px-3.5 py-3">{t("4–5/5 agree on winner", "4–5/5 modela za istog pobjednika")}</td>
-                  <td className="px-3.5 py-3">{t("High 1H O0.5 (≥ threshold)", "Visok 1H O0.5 (≥ praga)")}</td>
+                  <td className="px-3.5 py-3 font-bold text-emerald-400">
+                    1/1 {t("or", "ili")} 2/2
+                  </td>
+                  <td className="px-3.5 py-3">
+                    {t("4–5/5 agree on winner", "4–5/5 modela za istog pobjednika")}
+                  </td>
+                  <td className="px-3.5 py-3">
+                    {t("High 1H O0.5 (≥ threshold)", "Visok 1H O0.5 (≥ praga)")}
+                  </td>
                   <td className="px-3.5 py-3 text-muted-foreground">
-                    {t("Strong favorite expected to strike before half-time.", "Favorit s visokom šansom za rani gol u prvih 45 min.")}
+                    {t(
+                      "Strong favorite expected to strike before half-time.",
+                      "Favorit s visokom šansom za rani gol u prvih 45 min.",
+                    )}
                   </td>
                 </tr>
                 <tr>
                   <td className="px-3.5 py-3 font-bold text-amber-300">X/1 {t("or", "ili")} X/2</td>
-                  <td className="px-3.5 py-3">{t("4–5/5 agree on winner", "4–5/5 modela za istog pobjednika")}</td>
-                  <td className="px-3.5 py-3">{t("Lower 1H O0.5 (< threshold)", "Niži 1H O0.5 (< praga)")}</td>
+                  <td className="px-3.5 py-3">
+                    {t("4–5/5 agree on winner", "4–5/5 modela za istog pobjednika")}
+                  </td>
+                  <td className="px-3.5 py-3">
+                    {t("Lower 1H O0.5 (< threshold)", "Niži 1H O0.5 (< praga)")}
+                  </td>
                   <td className="px-3.5 py-3 text-muted-foreground">
-                    {t("Clear winner, but cagey opening half likely ends level.", "Jasan favorit, ali zatvorena igra do odmora.")}
+                    {t(
+                      "Clear winner, but cagey opening half likely ends level.",
+                      "Jasan favorit, ali zatvorena igra do odmora.",
+                    )}
                   </td>
                 </tr>
                 <tr>
                   <td className="px-3.5 py-3 font-bold text-muted-foreground">SKIP</td>
-                  <td className="px-3.5 py-3">{t("Split (< threshold) or Draw lean", "Podijeljeni modeli ili remi")}</td>
-                  <td className="px-3.5 py-3">{t("Any tempo / high-tension derby", "Bilo koji tempo / derbi visokog naboja")}</td>
+                  <td className="px-3.5 py-3">
+                    {t("Split (< threshold) or Draw lean", "Podijeljeni modeli ili remi")}
+                  </td>
+                  <td className="px-3.5 py-3">
+                    {t("Any tempo / high-tension derby", "Bilo koji tempo / derbi visokog naboja")}
+                  </td>
                   <td className="px-3.5 py-3 text-muted-foreground">
-                    {t("Early goal or red card breaks the script — protect bankroll.", "Rani gol ili karton ruše plan — preskočiti.")}
+                    {t(
+                      "Early goal or red card breaks the script — protect bankroll.",
+                      "Rani gol ili karton ruše plan — preskočiti.",
+                    )}
                   </td>
                 </tr>
               </tbody>
@@ -1240,7 +1295,10 @@ export function HalfTimeIqTab({
         <div className="space-y-5">
           <div>
             <h3 className="text-sm font-bold">
-              {t("Public HT/FT Results Log (Open Free · No Deletes)", "Javni zapis HT/FT rezultata (bez brisanja)")}
+              {t(
+                "Public HT/FT Results Log (Open Free · No Deletes)",
+                "Javni zapis HT/FT rezultata (bez brisanja)",
+              )}
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
               {t(
@@ -1311,8 +1369,8 @@ export function HalfTimeIqTab({
                       </div>
                       <div className="text-[11px] text-muted-foreground tabular-nums">
                         {r.league} · {t("Prob", "Vjer.")} {pct(r.prob)} · {t("Fair", "Fer")}{" "}
-                        {r.fairOdd.toFixed(2)} · {t("Council", "Vijeće")} {r.councilAgreement}/5 · 1H O0.5{" "}
-                        {pct(r.htOver05Prob)}
+                        {r.fairOdd.toFixed(2)} · {t("Council", "Vijeće")} {r.councilAgreement}/5 ·
+                        1H O0.5 {pct(r.htOver05Prob)}
                       </div>
                     </div>
 

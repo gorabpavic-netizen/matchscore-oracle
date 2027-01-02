@@ -32,16 +32,8 @@ import {
   type GgLangCode,
   type GgTrackedTip,
 } from "@/lib/ggPredictEngine";
-import {
-  getGgBasketballLive,
-  runGgConsensus,
-  scanGgBetSlip,
-} from "@/lib/ggPredict.functions";
-import type {
-  GgAiModelReport,
-  GgBasketballGame,
-  GgSlipScanResponse,
-} from "@/lib/ggPredict.server";
+import { getGgBasketballLive, runGgConsensus, scanGgBetSlip } from "@/lib/ggPredict.functions";
+import type { GgAiModelReport, GgBasketballGame, GgSlipScanResponse } from "@/lib/ggPredict.server";
 import { getGoalPulseDetail, getGoalPulseLive } from "@/lib/goalpulse.functions";
 import type { LiveMatchDetail, LiveMatchSummary } from "@/lib/goalpulse";
 import { formatShortKickoff } from "@/lib/exactScoreSchedule";
@@ -233,7 +225,11 @@ export function GgPredictTab({
         toast.error(t("AI models returned an error.", "AI modeli su vratili grešku."));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("Consensus request failed.", "Greška pri pozivu AI modela."));
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("Consensus request failed.", "Greška pri pozivu AI modela."),
+      );
     } finally {
       setConsensusLoading(false);
     }
@@ -285,7 +281,9 @@ export function GgPredictTab({
         toast.error(res.error || t("Could not analyze image.", "Nije moguće analizirati sliku."));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("Image scan failed.", "Skeniranje nije uspjelo."));
+      toast.error(
+        err instanceof Error ? err.message : t("Image scan failed.", "Skeniranje nije uspjelo."),
+      );
     } finally {
       setSlipLoading(false);
     }
@@ -370,9 +368,7 @@ export function GgPredictTab({
     };
     const finalTip = ev.actual ? gradeGgTip(tip, ev.actual) : tip;
     setTracked((prev) => [finalTip, ...prev]);
-    toast.success(
-      t(`Tracked ${ev.home} vs ${ev.away}`, `Spremljeno: ${ev.home} – ${ev.away}`),
-    );
+    toast.success(t(`Tracked ${ev.home} vs ${ev.away}`, `Spremljeno: ${ev.home} – ${ev.away}`));
   };
 
   const handleManualGrade = (id: string) => {
@@ -422,9 +418,21 @@ export function GgPredictTab({
   }, [consensusReports, activeCore, consensusFixtureId]);
 
   const dailyCards: { badge: string; accent: string; item: GgCorePrediction | null }[] = [
-    { badge: t("Match of the Day", "Utakmica dana"), accent: "border-primary/40 bg-primary/10 text-primary", item: daily.matchOfTheDay },
-    { badge: t("Pick of the Day", "Najsigurniji par"), accent: "border-gold/40 bg-gold/10 text-gold", item: daily.pickOfTheDay },
-    { badge: t("High-Odd Value", "Veći koeficijent"), accent: "border-border bg-secondary/70 text-foreground", item: daily.highOddPick },
+    {
+      badge: t("Match of the Day", "Utakmica dana"),
+      accent: "border-primary/40 bg-primary/10 text-primary",
+      item: daily.matchOfTheDay,
+    },
+    {
+      badge: t("Pick of the Day", "Najsigurniji par"),
+      accent: "border-gold/40 bg-gold/10 text-gold",
+      item: daily.pickOfTheDay,
+    },
+    {
+      badge: t("High-Odd Value", "Veći koeficijent"),
+      accent: "border-border bg-secondary/70 text-foreground",
+      item: daily.highOddPick,
+    },
   ];
 
   return (
@@ -489,7 +497,11 @@ export function GgPredictTab({
           { id: "studio" as const, icon: Camera, label: "AI Bet Studio" },
           { id: "live" as const, icon: Radio, label: t("Live Intel", "Uživo (Nogomet + NBA)") },
           { id: "pro" as const, icon: Calculator, label: t("Pro Calculators", "Pro kalkulatori") },
-          { id: "tracker" as const, icon: Award, label: t(`Tracker (${tracked.length})`, `Uspješnost (${tracked.length})`) },
+          {
+            id: "tracker" as const,
+            icon: Award,
+            label: t(`Tracker (${tracked.length})`, `Uspješnost (${tracked.length})`),
+          },
         ].map((item) => {
           const Icon = item.icon;
           const active = subTab === item.id;
@@ -526,10 +538,15 @@ export function GgPredictTab({
           {/* Top 3 Daily Cards */}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {dailyCards.map(({ badge, accent, item }) => (
-              <div key={badge} className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4">
+              <div
+                key={badge}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4"
+              >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${accent}`}>
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${accent}`}
+                    >
                       {badge}
                     </span>
                     {item && (
@@ -555,7 +572,9 @@ export function GgPredictTab({
                         </span>
                         <span className="text-muted-foreground">
                           {t("Fair", "Fer")} {item.bestPick.fairOdd.toFixed(2)}
-                          {item.bestPick.bookOdd !== null ? ` · ${item.bestPick.bookOdd.toFixed(2)}` : ""}
+                          {item.bestPick.bookOdd !== null
+                            ? ` · ${item.bestPick.bookOdd.toFixed(2)}`
+                            : ""}
                         </span>
                       </div>
                     </>
@@ -598,23 +617,36 @@ export function GgPredictTab({
           {(daily.bestDouble || daily.bestTreble) && (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {[
-                { title: t("Best Double Combo", "Najbolja dvostruka kombinacija"), combo: daily.bestDouble },
-                { title: t("Best Treble Combo", "Najbolja trostruka kombinacija"), combo: daily.bestTreble },
+                {
+                  title: t("Best Double Combo", "Najbolja dvostruka kombinacija"),
+                  combo: daily.bestDouble,
+                },
+                {
+                  title: t("Best Treble Combo", "Najbolja trostruka kombinacija"),
+                  combo: daily.bestTreble,
+                },
               ].map(({ title, combo }) =>
                 combo ? (
-                  <div key={title} className="space-y-2.5 rounded-xl border border-border bg-secondary/25 p-4">
+                  <div
+                    key={title}
+                    className="space-y-2.5 rounded-xl border border-border bg-secondary/25 p-4"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
                         <Trophy size={15} className="text-gold" />
                         {title}
                       </h3>
                       <div className="text-xs font-bold tabular-nums text-primary">
-                        {t("Combined", "Ukupno")}: {combo.combinedOdd.toFixed(2)} ({fmtPct(combo.combinedProbability)})
+                        {t("Combined", "Ukupno")}: {combo.combinedOdd.toFixed(2)} (
+                        {fmtPct(combo.combinedProbability)})
                       </div>
                     </div>
                     <div className="space-y-1.5">
                       {combo.legs.map((leg) => (
-                        <div key={leg.fixtureId} className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 text-xs">
+                        <div
+                          key={leg.fixtureId}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 text-xs"
+                        >
                           <div className="min-w-0">
                             <div className="truncate font-bold text-foreground">
                               {leg.home} – {leg.away}
@@ -626,7 +658,8 @@ export function GgPredictTab({
                           <div className="shrink-0 text-right tabular-nums">
                             <div className="font-bold text-primary">{leg.oddUsed.toFixed(2)}</div>
                             <div className="text-[10px] text-muted-foreground">
-                              {leg.isRealOdd ? t("book", "kvota") : t("fair", "fer")} · {fmtPct(leg.probability)}
+                              {leg.isRealOdd ? t("book", "kvota") : t("fair", "fer")} ·{" "}
+                              {fmtPct(leg.probability)}
                             </div>
                           </div>
                         </div>
@@ -685,46 +718,71 @@ export function GgPredictTab({
 
               <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3 lg:grid-cols-5">
                 <div className="rounded-lg border border-border bg-secondary/35 p-3 tabular-nums">
-                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">1X2</div>
+                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                    1X2
+                  </div>
                   <div className="mt-1 font-extrabold text-primary">
-                    {activeCore.winnerPick} · {fmtPct(Math.max(activeCore.probHome, activeCore.probDraw, activeCore.probAway))}
+                    {activeCore.winnerPick} ·{" "}
+                    {fmtPct(
+                      Math.max(activeCore.probHome, activeCore.probDraw, activeCore.probAway),
+                    )}
                   </div>
                   <div className="mt-0.5 text-[10px] text-muted-foreground">
-                    1:{fmtPct(activeCore.probHome)} X:{fmtPct(activeCore.probDraw)} 2:{fmtPct(activeCore.probAway)}
+                    1:{fmtPct(activeCore.probHome)} X:{fmtPct(activeCore.probDraw)} 2:
+                    {fmtPct(activeCore.probAway)}
                   </div>
                 </div>
                 <div className="rounded-lg border border-border bg-secondary/35 p-3 tabular-nums">
-                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">{t("Double Chance", "Dvostruka šansa")}</div>
+                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                    {t("Double Chance", "Dvostruka šansa")}
+                  </div>
                   <div className="mt-1 font-extrabold text-foreground">{activeCore.dcPick}</div>
                   <div className="mt-0.5 text-[10px] text-muted-foreground">
                     1X:{fmtPct(activeCore.dc1x)} X2:{fmtPct(activeCore.dcx2)}
                   </div>
                 </div>
                 <div className="rounded-lg border border-border bg-secondary/35 p-3 tabular-nums">
-                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">O/U 2.5 · BTTS</div>
+                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                    O/U 2.5 · BTTS
+                  </div>
                   <div className="mt-1 font-extrabold text-foreground">
-                    {activeCore.goalMatrix.over25 >= 0.5 ? `Over ${fmtPct(activeCore.goalMatrix.over25)}` : `Under ${fmtPct(activeCore.goalMatrix.under25)}`}
+                    {activeCore.goalMatrix.over25 >= 0.5
+                      ? `Over ${fmtPct(activeCore.goalMatrix.over25)}`
+                      : `Under ${fmtPct(activeCore.goalMatrix.under25)}`}
                   </div>
                   <div className="mt-0.5 text-[10px] text-muted-foreground">
                     BTTS {t("Yes", "DA")}: {fmtPct(activeCore.goalMatrix.bttsYes)}
                   </div>
                 </div>
                 <div className="rounded-lg border border-border bg-secondary/35 p-3 tabular-nums">
-                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">{t("Exact / 1st Goal", "Točan / 1. gol")}</div>
+                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                    {t("Exact / 1st Goal", "Točan / 1. gol")}
+                  </div>
                   <div className="mt-1 font-extrabold text-foreground">
-                    {activeCore.goalMatrix.topExactScore.home}:{activeCore.goalMatrix.topExactScore.away} ({fmtPct(activeCore.goalMatrix.topExactScore.probability)})
+                    {activeCore.goalMatrix.topExactScore.home}:
+                    {activeCore.goalMatrix.topExactScore.away} (
+                    {fmtPct(activeCore.goalMatrix.topExactScore.probability)})
                   </div>
                   <div className="mt-0.5 text-[10px] text-muted-foreground">
-                    {t("1st", "1. gol")}: {activeCore.firstGoalPick === "home" ? `${activeCore.home.split(" ")[0]} (${fmtPct(activeCore.firstGoalHomeProb)})` : activeCore.firstGoalPick === "away" ? `${activeCore.away.split(" ")[0]} (${fmtPct(activeCore.firstGoalAwayProb)})` : `0:0 (${fmtPct(activeCore.noGoalProb)})`}
+                    {t("1st", "1. gol")}:{" "}
+                    {activeCore.firstGoalPick === "home"
+                      ? `${activeCore.home.split(" ")[0]} (${fmtPct(activeCore.firstGoalHomeProb)})`
+                      : activeCore.firstGoalPick === "away"
+                        ? `${activeCore.away.split(" ")[0]} (${fmtPct(activeCore.firstGoalAwayProb)})`
+                        : `0:0 (${fmtPct(activeCore.noGoalProb)})`}
                   </div>
                 </div>
                 <div className="rounded-lg border border-border bg-secondary/35 p-3 tabular-nums">
-                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">{t("Corners & Cards (est.)", "Korneri i kartoni (proc.)")}</div>
+                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                    {t("Corners & Cards (est.)", "Korneri i kartoni (proc.)")}
+                  </div>
                   <div className="mt-1 font-extrabold text-foreground">
-                    {activeCore.expectedCorners} {t("crn", "kor")} · {activeCore.expectedCards} {t("yc", "žk")}
+                    {activeCore.expectedCorners} {t("crn", "kor")} · {activeCore.expectedCards}{" "}
+                    {t("yc", "žk")}
                   </div>
                   <div className="mt-0.5 text-[10px] text-muted-foreground">
-                    O8.5: {fmtPct(activeCore.over85CornersProb)} · O3.5ŽK: {fmtPct(activeCore.over35CardsProb)}
+                    O8.5: {fmtPct(activeCore.over85CornersProb)} · O3.5ŽK:{" "}
+                    {fmtPct(activeCore.over35CardsProb)}
                   </div>
                 </div>
               </div>
@@ -732,7 +790,10 @@ export function GgPredictTab({
               {/* Asian Handicaps */}
               <div className="overflow-x-auto rounded-lg border border-border bg-secondary/20 p-3">
                 <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  {t("Asian Handicap (derived from 11×11 matrix)", "Azijski hendikep (iz 11×11 matrice)")}
+                  {t(
+                    "Asian Handicap (derived from 11×11 matrix)",
+                    "Azijski hendikep (iz 11×11 matrice)",
+                  )}
                 </div>
                 <table className="w-full min-w-[420px] text-left text-xs tabular-nums">
                   <thead>
@@ -748,7 +809,9 @@ export function GgPredictTab({
                     {activeCore.handicaps.map((h) => (
                       <tr key={h.label} className="border-b border-border/40 last:border-0">
                         <td className="py-1.5 pr-2 font-bold text-foreground">{h.label}</td>
-                        <td className="py-1.5 pr-2 font-semibold text-primary">{fmtPct(h.homeProb)}</td>
+                        <td className="py-1.5 pr-2 font-semibold text-primary">
+                          {fmtPct(h.homeProb)}
+                        </td>
                         <td className="py-1.5 pr-2 text-muted-foreground">{fmtPct(h.pushProb)}</td>
                         <td className="py-1.5 pr-2 text-foreground">{fmtPct(h.awayProb)}</td>
                         <td className="py-1.5 text-muted-foreground">
@@ -789,7 +852,11 @@ export function GgPredictTab({
               onClick={() => activeCore && void handleRunConsensus(activeCore)}
               className="flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-primary-foreground disabled:opacity-60"
             >
-              {consensusLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              {consensusLoading ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Sparkles size={14} />
+              )}
               {consensusLoading
                 ? t("Querying 3 free Gemini models…", "Analiziraju 3 besplatna Gemini modela…")
                 : t("Run 4-Model Consensus", "Pokreni konsenzus 4 modela")}
@@ -822,9 +889,12 @@ export function GgPredictTab({
           {consensusVote && (
             <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-primary/35 bg-primary/10 p-3.5 text-center tabular-nums">
               <div>
-                <div className="text-[10px] font-bold uppercase text-primary">1X2 {t("Consensus", "Konsenzus")}</div>
+                <div className="text-[10px] font-bold uppercase text-primary">
+                  1X2 {t("Consensus", "Konsenzus")}
+                </div>
                 <div className="text-lg font-extrabold text-foreground">
-                  {consensusVote.winner.pick} ({consensusVote.winner.count}/{consensusVote.winner.total})
+                  {consensusVote.winner.pick} ({consensusVote.winner.count}/
+                  {consensusVote.winner.total})
                 </div>
               </div>
               <div>
@@ -871,11 +941,13 @@ export function GgPredictTab({
                     O/U 2.5: {activeCore.goalMatrix.ou25Consensus}
                   </span>
                   <span className="rounded border border-border bg-secondary/50 px-2 py-0.5 font-bold">
-                    {activeCore.goalMatrix.topExactScore.home}:{activeCore.goalMatrix.topExactScore.away}
+                    {activeCore.goalMatrix.topExactScore.home}:
+                    {activeCore.goalMatrix.topExactScore.away}
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  λ {activeCore.goalMatrix.lambdaHome.toFixed(2)} : {activeCore.goalMatrix.lambdaAway.toFixed(2)} ·{" "}
+                  λ {activeCore.goalMatrix.lambdaHome.toFixed(2)} :{" "}
+                  {activeCore.goalMatrix.lambdaAway.toFixed(2)} ·{" "}
                   {t("Corners est.", "Proc. kornera")} {activeCore.expectedCorners} ·{" "}
                   {t("Cards est.", "Proc. žutih kartona")} {activeCore.expectedCards}
                 </p>
@@ -885,21 +957,45 @@ export function GgPredictTab({
               {(consensusReports.length
                 ? consensusReports
                 : ([
-                    { id: "gemini-helium", label: "Gemini Helium", roleHr: "Statistika, forma i kontekst", roleEn: "Stats, form & context", status: "error" },
-                    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", roleHr: "Duboka taktička i rizik analiza", roleEn: "Tactical & risk critique", status: "error" },
-                    { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite", roleHr: "Brzi tržišni konsenzus", roleEn: "Fast market consensus", status: "error" },
+                    {
+                      id: "gemini-helium",
+                      label: "Gemini Helium",
+                      roleHr: "Statistika, forma i kontekst",
+                      roleEn: "Stats, form & context",
+                      status: "error",
+                    },
+                    {
+                      id: "gemini-4-hydrogen",
+                      label: "Gemini 4 Hydrogen",
+                      roleHr: "Duboka taktička i rizik analiza",
+                      roleEn: "Tactical & risk critique",
+                      status: "error",
+                    },
+                    {
+                      id: "gemini-3.5-flash-lite",
+                      label: "Gemini 3.5 Flash Lite",
+                      roleHr: "Brzi tržišni konsenzus",
+                      roleEn: "Fast market consensus",
+                      status: "error",
+                    },
                   ] as GgAiModelReport[])
               ).map((m) => {
-                const pending = !consensusReports.length || consensusFixtureId !== activeCore.fixtureId;
+                const pending =
+                  !consensusReports.length || consensusFixtureId !== activeCore.fixtureId;
                 return (
-                  <div key={m.id} className="space-y-2.5 rounded-xl border border-border bg-card p-4">
+                  <div
+                    key={m.id}
+                    className="space-y-2.5 rounded-xl border border-border bg-card p-4"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-1.5 font-bold text-foreground">
                           <Bot size={15} className="text-gold" />
                           {m.label}
                         </div>
-                        <div className="text-[11px] text-muted-foreground">{hr ? m.roleHr : m.roleEn}</div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {hr ? m.roleHr : m.roleEn}
+                        </div>
                       </div>
                       {!pending && m.status === "ok" && m.confidence !== undefined && (
                         <span className="rounded bg-gold/15 px-2 py-0.5 text-xs font-extrabold tabular-nums text-gold">
@@ -915,7 +1011,10 @@ export function GgPredictTab({
                       </div>
                     ) : pending ? (
                       <p className="text-xs text-muted-foreground">
-                        {t("Click 'Run 4-Model Consensus' to query this free Gemini model.", "Kliknite 'Pokreni konsenzus 4 modela' za neovisnu AI procjenu.")}
+                        {t(
+                          "Click 'Run 4-Model Consensus' to query this free Gemini model.",
+                          "Kliknite 'Pokreni konsenzus 4 modela' za neovisnu AI procjenu.",
+                        )}
                       </p>
                     ) : m.status === "error" ? (
                       <p className="text-xs text-destructive">{m.error}</p>
@@ -958,7 +1057,10 @@ export function GgPredictTab({
             <div>
               <h3 className="flex items-center gap-2 text-base font-bold text-foreground">
                 <Camera size={18} className="text-primary" />
-                {t("AI Bet Studio — Screenshot Slip Scanner", "AI Bet Studio — Skeniranje listića sa slike")}
+                {t(
+                  "AI Bet Studio — Screenshot Slip Scanner",
+                  "AI Bet Studio — Skeniranje listića sa slike",
+                )}
               </h3>
               <p className="mt-1 text-xs text-muted-foreground">
                 {t(
@@ -984,9 +1086,13 @@ export function GgPredictTab({
             >
               <Upload size={26} className="text-primary" />
               <span className="text-sm font-semibold text-foreground">
-                {slipPreview ? t("Change screenshot", "Zamijeni sliku") : t("Choose screenshot image", "Odaberi sliku listića")}
+                {slipPreview
+                  ? t("Change screenshot", "Zamijeni sliku")
+                  : t("Choose screenshot image", "Odaberi sliku listića")}
               </span>
-              <span className="text-[11px] text-muted-foreground">PNG · JPEG · WEBP (max 4 MB)</span>
+              <span className="text-[11px] text-muted-foreground">
+                PNG · JPEG · WEBP (max 4 MB)
+              </span>
             </button>
 
             {slipPreview && (
@@ -1002,9 +1108,16 @@ export function GgPredictTab({
                   onClick={() => void handleScanSlip()}
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-60"
                 >
-                  {slipLoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                  {slipLoading ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Sparkles size={15} />
+                  )}
                   {slipLoading
-                    ? t("Analyzing screenshot with Gemini Helium…", "Analiziram sliku pomoću Gemini Helium…")
+                    ? t(
+                        "Analyzing screenshot with Gemini Helium…",
+                        "Analiziram sliku pomoću Gemini Helium…",
+                      )
                     : t("Analyze Slip with AI", "Analiziraj listić s AI")}
                 </button>
               </div>
@@ -1083,7 +1196,10 @@ export function GgPredictTab({
                 )}
                 <div className="space-y-2">
                   {slipResult.matches.map((m, i) => (
-                    <div key={`${m.home}-${m.away}-${i}`} className="rounded-lg border border-border bg-secondary/20 p-3 text-xs">
+                    <div
+                      key={`${m.home}-${m.away}-${i}`}
+                      className="rounded-lg border border-border bg-secondary/20 p-3 text-xs"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-foreground">
                           {m.home} – {m.away}
@@ -1093,7 +1209,8 @@ export function GgPredictTab({
                         </span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted-foreground">
-                        {m.league} · {m.market}: <strong className="text-foreground">{m.selection}</strong>
+                        {m.league} · {m.market}:{" "}
+                        <strong className="text-foreground">{m.selection}</strong>
                       </div>
                       <div className="mt-1 text-[11px] text-muted-foreground">{m.modelNote}</div>
                     </div>
@@ -1114,7 +1231,9 @@ export function GgPredictTab({
                 type="button"
                 onClick={() => setLiveSport("football")}
                 className={`rounded-md px-3 py-1.5 font-semibold ${
-                  liveSport === "football" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  liveSport === "football"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground"
                 }`}
               >
                 {t("Football Live", "Nogomet uživo")}
@@ -1123,7 +1242,9 @@ export function GgPredictTab({
                 type="button"
                 onClick={() => setLiveSport("nba")}
                 className={`rounded-md px-3 py-1.5 font-semibold ${
-                  liveSport === "nba" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  liveSport === "nba"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground"
                 }`}
               >
                 {t("Basketball (NBA)", "Košarka (NBA)")}
@@ -1134,7 +1255,10 @@ export function GgPredictTab({
               onClick={() => (liveSport === "football" ? void loadLiveFootball() : void loadNba())}
               className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 py-1.5 text-xs font-semibold text-foreground"
             >
-              <RefreshCw size={13} className={liveFootballLoading || nbaLoading ? "animate-spin" : ""} />
+              <RefreshCw
+                size={13}
+                className={liveFootballLoading || nbaLoading ? "animate-spin" : ""}
+              />
               {t("Refresh live", "Osvježi uživo")}
             </button>
           </div>
@@ -1149,7 +1273,10 @@ export function GgPredictTab({
                   </div>
                 ) : liveFootball.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border bg-secondary/20 p-6 text-center text-xs text-muted-foreground">
-                    {t("No football matches returned for today's live board.", "Trenutno nema aktivnih utakmica na ESPN live listi.")}
+                    {t(
+                      "No football matches returned for today's live board.",
+                      "Trenutno nema aktivnih utakmica na ESPN live listi.",
+                    )}
                   </div>
                 ) : (
                   liveFootball.slice(0, 16).map((m) => (
@@ -1161,7 +1288,10 @@ export function GgPredictTab({
                     >
                       <div className="min-w-0">
                         <div className="text-[11px] text-muted-foreground">
-                          {m.league} · <span className="font-bold text-primary">{m.statusText || m.clock || m.status}</span>
+                          {m.league} ·{" "}
+                          <span className="font-bold text-primary">
+                            {m.statusText || m.clock || m.status}
+                          </span>
                         </div>
                         <div className="truncate text-sm font-bold text-foreground">
                           {m.home} – {m.away}
@@ -1183,7 +1313,10 @@ export function GgPredictTab({
                   </div>
                 ) : !liveDetail ? (
                   <div className="py-8 text-center text-xs text-muted-foreground">
-                    {t("Select a match to view live possession, shots, corners, cards, and key events.", "Odaberite utakmicu za pregled posjeda lopte, udaraca, kornera, kartona i ključnih događaja.")}
+                    {t(
+                      "Select a match to view live possession, shots, corners, cards, and key events.",
+                      "Odaberite utakmicu za pregled posjeda lopte, udaraca, kornera, kartona i ključnih događaja.",
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -1203,13 +1336,36 @@ export function GgPredictTab({
                     {(liveDetail.homeStats || liveDetail.awayStats) && (
                       <div className="space-y-1.5 text-xs tabular-nums">
                         {[
-                          [t("Possession %", "Posjed %"), liveDetail.homeStats?.possessionPct, liveDetail.awayStats?.possessionPct],
-                          [t("Shots (Total)", "Udarci"), liveDetail.homeStats?.totalShots, liveDetail.awayStats?.totalShots],
-                          [t("Shots on target", "U okvir"), liveDetail.homeStats?.shotsOnTarget, liveDetail.awayStats?.shotsOnTarget],
-                          [t("Corners", "Korneri"), liveDetail.homeStats?.wonCorners, liveDetail.awayStats?.wonCorners],
-                          [t("Yellow cards", "Žuti kartoni"), liveDetail.homeStats?.yellowCards, liveDetail.awayStats?.yellowCards],
+                          [
+                            t("Possession %", "Posjed %"),
+                            liveDetail.homeStats?.possessionPct,
+                            liveDetail.awayStats?.possessionPct,
+                          ],
+                          [
+                            t("Shots (Total)", "Udarci"),
+                            liveDetail.homeStats?.totalShots,
+                            liveDetail.awayStats?.totalShots,
+                          ],
+                          [
+                            t("Shots on target", "U okvir"),
+                            liveDetail.homeStats?.shotsOnTarget,
+                            liveDetail.awayStats?.shotsOnTarget,
+                          ],
+                          [
+                            t("Corners", "Korneri"),
+                            liveDetail.homeStats?.wonCorners,
+                            liveDetail.awayStats?.wonCorners,
+                          ],
+                          [
+                            t("Yellow cards", "Žuti kartoni"),
+                            liveDetail.homeStats?.yellowCards,
+                            liveDetail.awayStats?.yellowCards,
+                          ],
                         ].map(([lbl, h, a]) => (
-                          <div key={String(lbl)} className="grid grid-cols-3 items-center rounded bg-secondary/40 px-2.5 py-1.5 text-center">
+                          <div
+                            key={String(lbl)}
+                            className="grid grid-cols-3 items-center rounded bg-secondary/40 px-2.5 py-1.5 text-center"
+                          >
                             <span className="text-left font-bold text-foreground">{h ?? "—"}</span>
                             <span className="text-[11px] text-muted-foreground">{lbl}</span>
                             <span className="text-right font-bold text-foreground">{a ?? "—"}</span>
@@ -1219,12 +1375,20 @@ export function GgPredictTab({
                     )}
                     {liveDetail.events.length > 0 && (
                       <div className="max-h-56 space-y-1 overflow-y-auto pt-1 text-[11px]">
-                        {liveDetail.events.slice(-8).reverse().map((ev, i) => (
-                          <div key={`${ev.minute}-${i}`} className="flex items-center gap-2 rounded bg-secondary/25 px-2 py-1">
-                            <span className="font-bold tabular-nums text-primary">{ev.minute}</span>
-                            <span className="text-foreground">{ev.text}</span>
-                          </div>
-                        ))}
+                        {liveDetail.events
+                          .slice(-8)
+                          .reverse()
+                          .map((ev, i) => (
+                            <div
+                              key={`${ev.minute}-${i}`}
+                              className="flex items-center gap-2 rounded bg-secondary/25 px-2 py-1"
+                            >
+                              <span className="font-bold tabular-nums text-primary">
+                                {ev.minute}
+                              </span>
+                              <span className="text-foreground">{ev.text}</span>
+                            </div>
+                          ))}
                       </div>
                     )}
                   </div>
@@ -1265,15 +1429,29 @@ export function GgPredictTab({
                   <div className="space-y-1 text-sm font-bold tabular-nums">
                     <div className="flex items-center justify-between">
                       <span className="truncate text-foreground">
-                        {g.away} {g.awayRecord && <small className="font-normal text-muted-foreground">({g.awayRecord})</small>}
+                        {g.away}{" "}
+                        {g.awayRecord && (
+                          <small className="font-normal text-muted-foreground">
+                            ({g.awayRecord})
+                          </small>
+                        )}
                       </span>
-                      <span className="text-foreground">{g.status === "scheduled" ? "—" : g.awayScore}</span>
+                      <span className="text-foreground">
+                        {g.status === "scheduled" ? "—" : g.awayScore}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="truncate text-foreground">
-                        {g.home} {g.homeRecord && <small className="font-normal text-muted-foreground">({g.homeRecord})</small>}
+                        {g.home}{" "}
+                        {g.homeRecord && (
+                          <small className="font-normal text-muted-foreground">
+                            ({g.homeRecord})
+                          </small>
+                        )}
                       </span>
-                      <span className="text-foreground">{g.status === "scheduled" ? "—" : g.homeScore}</span>
+                      <span className="text-foreground">
+                        {g.status === "scheduled" ? "—" : g.homeScore}
+                      </span>
                     </div>
                   </div>
                   {(g.spread || g.totalLine) && (
@@ -1312,8 +1490,12 @@ export function GgPredictTab({
               </div>
             </div>
             <div className="rounded-xl border border-border bg-secondary/40 p-3">
-              <div className="text-[11px] text-muted-foreground">{t("Saved tips", "Spremljeno tipova")}</div>
-              <div className="mt-1 text-xl font-bold tabular-nums text-foreground">{stats.total}</div>
+              <div className="text-[11px] text-muted-foreground">
+                {t("Saved tips", "Spremljeno tipova")}
+              </div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                {stats.total}
+              </div>
             </div>
             <div className="flex items-center justify-center rounded-xl border border-border bg-secondary/40 p-3">
               {confirmClear ? (
@@ -1360,7 +1542,10 @@ export function GgPredictTab({
           ) : (
             <div className="space-y-2">
               {tracked.map((tip) => (
-                <div key={tip.id} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div
+                  key={tip.id}
+                  className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                >
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-foreground">
@@ -1387,8 +1572,11 @@ export function GgPredictTab({
                       )}
                     </div>
                     <div className="text-xs tabular-nums text-muted-foreground">
-                      <strong className="text-foreground">{tip.selectionLabel}</strong> · {fmtPct(tip.probability)} · {t("Fair", "Fer")} {tip.fairOdd.toFixed(2)}
-                      {tip.bookOdd !== null ? ` · ${t("Book", "Kvota")} ${tip.bookOdd.toFixed(2)}` : ""}
+                      <strong className="text-foreground">{tip.selectionLabel}</strong> ·{" "}
+                      {fmtPct(tip.probability)} · {t("Fair", "Fer")} {tip.fairOdd.toFixed(2)}
+                      {tip.bookOdd !== null
+                        ? ` · ${t("Book", "Kvota")} ${tip.bookOdd.toFixed(2)}`
+                        : ""}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1453,8 +1641,12 @@ export function GgPredictTab({
                     {stats.byLeague.map((l) => (
                       <tr key={l.league} className="border-b border-border/40 last:border-0">
                         <td className="py-1.5 pr-3 font-medium text-foreground">{l.league}</td>
-                        <td className="py-1.5 pr-3 text-muted-foreground">{l.won}/{l.settled}</td>
-                        <td className="py-1.5 font-bold text-primary">{l.hitRatePct.toFixed(1)}%</td>
+                        <td className="py-1.5 pr-3 text-muted-foreground">
+                          {l.won}/{l.settled}
+                        </td>
+                        <td className="py-1.5 font-bold text-primary">
+                          {l.hitRatePct.toFixed(1)}%
+                        </td>
                       </tr>
                     ))}
                   </tbody>

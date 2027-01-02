@@ -6,12 +6,7 @@ import {
   type CouncilConsensus,
 } from "./council";
 import { evaluateGoalPulse } from "./goalpulse";
-import {
-  computeEvPct,
-  computeHtFtMatrix,
-  parseScorePair,
-  type HtFtCode,
-} from "./marketDesk";
+import { computeEvPct, computeHtFtMatrix, parseScorePair, type HtFtCode } from "./marketDesk";
 import { buildUnifiedScoreMatrix } from "./unifiedEngine";
 import { resolveLeagueProfile } from "./leagueProfiles";
 
@@ -48,8 +43,10 @@ export const FREE_AI_MODELS: readonly FreeAiModelInfo[] = [
     provider: "OpenRouter",
     name: "OpenRouter Free Auto-Router + Latest :free Models",
     cost: "$0 · Free tier",
-    roleEn: "Dynamically pulls newest :free models (DeepSeek, Qwen, Llama, Gemma, GLM, Kimi) across 5 blind seats.",
-    roleHr: "Automatski bira najnovije :free modele (DeepSeek, Qwen, Llama, Gemma, GLM, Kimi) za 5 neovisnih sjedala.",
+    roleEn:
+      "Dynamically pulls newest :free models (DeepSeek, Qwen, Llama, Gemma, GLM, Kimi) across 5 blind seats.",
+    roleHr:
+      "Automatski bira najnovije :free modele (DeepSeek, Qwen, Llama, Gemma, GLM, Kimi) za 5 neovisnih sjedala.",
     noteEn: "Best option for multi-family AI diversity with a single free OpenRouter key.",
     noteHr: "Najbolji izbor za raznolikost više AI obitelji uz jedan besplatni OpenRouter ključ.",
   },
@@ -58,8 +55,10 @@ export const FREE_AI_MODELS: readonly FreeAiModelInfo[] = [
     provider: "Groq",
     name: "GPT-OSS 120B / Qwen3 32B / Llama 3.3 70B",
     cost: "$0 · Fast free tier",
-    roleEn: "Ultra-fast open-weight inference used as primary council pool or fallback when OpenRouter is busy.",
-    roleHr: "Iznimno brza besplatna analiza otvorenih modela kao glavni pool ili rezerva kad je OpenRouter zauzet.",
+    roleEn:
+      "Ultra-fast open-weight inference used as primary council pool or fallback when OpenRouter is busy.",
+    roleHr:
+      "Iznimno brza besplatna analiza otvorenih modela kao glavni pool ili rezerva kad je OpenRouter zauzet.",
     noteEn: "Free key from console.groq.com (no card required).",
     noteHr: "Besplatni ključ na console.groq.com (bez kartice).",
   },
@@ -78,8 +77,10 @@ export const FREE_AI_MODELS: readonly FreeAiModelInfo[] = [
     provider: "Built-in Engine",
     name: "5-Model Statistical Fusion (Shin + DC + Poisson + Bivariate + Risk Audit)",
     cost: "$0 · Offline / No key",
-    roleEn: "Always-on baseline combining 5 independent math models + GoalPulse 1H fixed-weight Poisson.",
-    roleHr: "Uvijek dostupna baza koja spaja 5 neovisnih matematičkih modela + GoalPulse 1H Poisson.",
+    roleEn:
+      "Always-on baseline combining 5 independent math models + GoalPulse 1H fixed-weight Poisson.",
+    roleHr:
+      "Uvijek dostupna baza koja spaja 5 neovisnih matematičkih modela + GoalPulse 1H Poisson.",
     noteEn: "Zero latency, zero quotas, zero API key needed.",
     noteHr: "Trenutan izračun bez ograničenja, bez kvota i bez API ključa.",
   },
@@ -283,9 +284,9 @@ export function evaluateHalfTimeIq(
   // 9-combo Markov matrix (6 time segments + 2H game-state chase + Bayesian shrinkage)
   const leakyDefenses = Boolean(
     fixture.homeAvgAgainst !== undefined &&
-      fixture.awayAvgAgainst !== undefined &&
-      fixture.homeAvgAgainst >= 1.35 &&
-      fixture.awayAvgAgainst >= 1.35,
+    fixture.awayAvgAgainst !== undefined &&
+    fixture.homeAvgAgainst >= 1.35 &&
+    fixture.awayAvgAgainst >= 1.35,
   );
   const homeFatigue = fixture.homeRestDays !== undefined && fixture.homeRestDays <= 3;
   const awayFatigue = fixture.awayRestDays !== undefined && fixture.awayRestDays <= 3;
@@ -298,7 +299,9 @@ export function evaluateHalfTimeIq(
   const byCode = new Map(matrix.map((c) => [c.code, c]));
   const sortedMatrix = [...matrix].sort((a, b) => b.probability - a.probability);
   const topMatrixCell = sortedMatrix[0]!;
-  const top3Matrix = sortedMatrix.slice(0, 3).map((c) => ({ code: c.code, probability: c.probability }));
+  const top3Matrix = sortedMatrix
+    .slice(0, 3)
+    .map((c) => ({ code: c.code, probability: c.probability }));
   const top3Coverage = round4(top3Matrix.reduce((s, c) => s + c.probability, 0));
   const equalizerCode: "1/X" | "2/X" = consensus.outcome === "2" ? "2/X" : "1/X";
   const equalizerProb = round4(byCode.get(equalizerCode)?.probability ?? 0);
@@ -402,7 +405,9 @@ export function evaluateHalfTimeIq(
   const rawScore =
     decision === "SKIP"
       ? Math.round((agreementFactor * 0.4 + confFactor * 0.35 + matrixLift * 0.25) * 58)
-      : Math.round((agreementFactor * 0.32 + confFactor * 0.28 + tempoGap * 0.18 + matrixLift * 0.22) * 100);
+      : Math.round(
+          (agreementFactor * 0.32 + confFactor * 0.28 + tempoGap * 0.18 + matrixLift * 0.22) * 100,
+        );
   const edgeScore = clamp(rawScore, 5, 99);
 
   return {
@@ -479,11 +484,8 @@ export function buildDailyHtFtCombo(
     if (picked.length >= maxLegs) break;
   }
 
-  const combinedProbability = round4(
-    picked.reduce((prod, leg) => prod * leg.decisionProb, 1),
-  );
-  const combinedFairOdd =
-    combinedProbability > 0.0001 ? round2(1 / combinedProbability) : 9999;
+  const combinedProbability = round4(picked.reduce((prod, leg) => prod * leg.decisionProb, 1));
+  const combinedFairOdd = combinedProbability > 0.0001 ? round2(1 / combinedProbability) : 9999;
 
   return {
     legs: picked,
@@ -537,13 +539,7 @@ export function gradeHtFtIqRecord(rec: {
 }
 
 export function computeHtFtIqHub(records: HtFtIqRecord[]): HtFtHubRow[] {
-  const keys: Array<Exclude<HtFtDecision, "SKIP"> | "ALL"> = [
-    "ALL",
-    "1/1",
-    "2/2",
-    "X/1",
-    "X/2",
-  ];
+  const keys: Array<Exclude<HtFtDecision, "SKIP"> | "ALL"> = ["ALL", "1/1", "2/2", "X/1", "X/2"];
   const labels: Record<Exclude<HtFtDecision, "SKIP"> | "ALL", { en: string; hr: string }> = {
     ALL: { en: "All Graded HT/FT", hr: "Svi ocijenjeni HT/FT" },
     "1/1": { en: "1/1 (Early Home)", hr: "1/1 (Rani domaćin)" },

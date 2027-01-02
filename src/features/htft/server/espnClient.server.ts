@@ -440,10 +440,18 @@ export async function fetchMatchSummary(match: HtFtMatchRecord): Promise<HtFtMat
         );
         return parseSummaryHalftimeAndLeague(fallbackRaw, match);
       } catch {
-        return { ...match, summaryFetched: true, updatedAtIso: new Date().toISOString() };
+        return {
+          ...match,
+          summaryFetched: true,
+          updatedAtIso: new Date().toISOString(),
+        };
       }
     }
-    return { ...match, summaryFetched: true, updatedAtIso: new Date().toISOString() };
+    return {
+      ...match,
+      summaryFetched: true,
+      updatedAtIso: new Date().toISOString(),
+    };
   }
 }
 

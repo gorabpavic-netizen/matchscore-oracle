@@ -52,9 +52,7 @@ export function ResultsExtras({
     lambdaHome: result.expectedHome,
     lambdaAway: result.expectedAway,
   });
-  const top4Cluster = result.topScores
-    .slice(0, 4)
-    .reduce((sum, item) => sum + item.probability, 0);
+  const top4Cluster = result.topScores.slice(0, 4).reduce((sum, item) => sum + item.probability, 0);
 
   const rows = [
     { name: t("Home win", "Domaćin"), p: result.homeWin, market: implied[0] },
@@ -123,7 +121,10 @@ export function ResultsExtras({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/5 px-3 py-1.5 text-[11px]">
           <span className="font-medium text-emerald-400">
             {unified.noArbitrageOk
-              ? t("✓ Unified 11×11 Matrix · No-Arbitrage Coherent", "✓ Jedinstvena 11×11 matrica · Konzistentna bez kontradikcija")
+              ? t(
+                  "✓ Unified 11×11 Matrix · No-Arbitrage Coherent",
+                  "✓ Jedinstvena 11×11 matrica · Konzistentna bez kontradikcija",
+                )
               : t("Unified 11×11 Matrix check", "Provjera 11×11 matrice")}
           </span>
           <span className="font-mono text-[10px] text-muted-foreground">
@@ -137,7 +138,9 @@ export function ResultsExtras({
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate font-medium text-foreground">
                   {homeTeam || t("Home", "Domaćin")}
-                  {homeRecord ? <small className="ml-1 font-normal text-muted-foreground">{homeRecord}</small> : null}
+                  {homeRecord ? (
+                    <small className="ml-1 font-normal text-muted-foreground">{homeRecord}</small>
+                  ) : null}
                 </span>
                 <FormBadges form={homeForm} />
               </div>
@@ -146,7 +149,9 @@ export function ResultsExtras({
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate font-medium text-foreground">
                   {awayTeam || t("Away", "Gost")}
-                  {awayRecord ? <small className="ml-1 font-normal text-muted-foreground">{awayRecord}</small> : null}
+                  {awayRecord ? (
+                    <small className="ml-1 font-normal text-muted-foreground">{awayRecord}</small>
+                  ) : null}
                 </span>
                 <FormBadges form={awayForm} />
               </div>
@@ -192,7 +197,9 @@ export function ResultsExtras({
                     </div>
                     <div className="text-[11px] text-muted-foreground">
                       {t("Fair", "Fer")} {pk.fairOdd.toFixed(2)}
-                      {pk.bookOdd !== undefined ? ` · ${t("Odd", "Kvota")} ${pk.bookOdd.toFixed(2)}` : ""}
+                      {pk.bookOdd !== undefined
+                        ? ` · ${t("Odd", "Kvota")} ${pk.bookOdd.toFixed(2)}`
+                        : ""}
                       {pk.ev !== undefined
                         ? ` · EV ${pk.ev >= 0 ? "+" : ""}${(pk.ev * 100).toFixed(1)}%`
                         : ""}

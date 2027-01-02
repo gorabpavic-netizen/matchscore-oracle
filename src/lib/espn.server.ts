@@ -42,7 +42,11 @@ const MAX_SUMMARY_ENRICH = 84;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function blendAvg(existing: number | undefined, recent: number | undefined, existingGames = 0): number | undefined {
+function blendAvg(
+  existing: number | undefined,
+  recent: number | undefined,
+  existingGames = 0,
+): number | undefined {
   if (recent === undefined) return existing;
   if (existing === undefined || existingGames < 6) return recent;
   return round2(existing * 0.6 + recent * 0.4);
@@ -54,8 +58,7 @@ function applySummaryContext(target: Fixture, ctx: EspnSummaryContext): void {
   if (ctx.homeRecord) target.homeRecord = ctx.homeRecord;
   if (ctx.awayRecord) target.awayRecord = ctx.awayRecord;
   if (ctx.h2h) target.h2h = ctx.h2h;
-  const hadStandingsAvg =
-    target.homeAvgFor !== undefined || target.awayAvgFor !== undefined;
+  const hadStandingsAvg = target.homeAvgFor !== undefined || target.awayAvgFor !== undefined;
   const hAvgFor = blendAvg(target.homeAvgFor, ctx.homeAvgFor, target.homeRecentGames);
   const hAvgAg = blendAvg(target.homeAvgAgainst, ctx.homeAvgAgainst, target.homeRecentGames);
   const aAvgFor = blendAvg(target.awayAvgFor, ctx.awayAvgFor, target.awayRecentGames);
@@ -211,7 +214,9 @@ export async function findEspnMatches(input: {
     );
     const [standings, ...boards] = await Promise.all([
       standingsPromise,
-      ...boardPromises.map((p) => p.then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const }))),
+      ...boardPromises.map((p) =>
+        p.then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
+      ),
     ]);
     for (const board of boards) {
       if (!board.ok) {

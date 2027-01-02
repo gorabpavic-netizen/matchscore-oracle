@@ -161,7 +161,10 @@ test("gradeGgTip and computeGgStats accurately grade markets and aggregate leagu
   assert.equal(gradeGgTip(baseTip, "1-1").status, "won");
   assert.equal(gradeGgTip({ ...baseTip, market: "home" }, "1-1").status, "lost");
   assert.equal(gradeGgTip({ ...baseTip, market: "away" }, "1-2").status, "won");
-  assert.equal(gradeGgTip({ ...baseTip, market: "exact", selectionLabel: "2:1" }, "2-1").status, "won");
+  assert.equal(
+    gradeGgTip({ ...baseTip, market: "exact", selectionLabel: "2:1" }, "2-1").status,
+    "won",
+  );
 
   const stats = computeGgStats([
     gradeGgTip(baseTip, "2-0"),
@@ -177,7 +180,13 @@ test("gradeGgTip and computeGgStats accurately grade markets and aggregate leagu
   assert.equal(stats.byLeague.length, 2);
 });
 
-import { exportCsv, hydrateEntry, importCsv, importCsvBundle, type ExportedKeysConfig } from "./appData";
+import {
+  exportCsv,
+  hydrateEntry,
+  importCsv,
+  importCsvBundle,
+  type ExportedKeysConfig,
+} from "./appData";
 
 test("exportCsv and importCsvBundle preserve predictions and API keys while importCsv stays compatible", () => {
   const sampleEntry = hydrateEntry({

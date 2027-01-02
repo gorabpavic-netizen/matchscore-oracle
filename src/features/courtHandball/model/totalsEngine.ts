@@ -229,7 +229,7 @@ export function predictBasketballTotalInclOt(game: RawTotalGame): TotalsPredicti
     game.kickoffIso,
     28,
     prior.avgPtsPerTeam,
-    4.5,
+    6.5,
     game.homeAvgPts,
   );
   const awayProf = computeTeamProfile(
@@ -237,7 +237,7 @@ export function predictBasketballTotalInclOt(game: RawTotalGame): TotalsPredicti
     game.kickoffIso,
     28,
     prior.avgPtsPerTeam,
-    4.5,
+    6.5,
     game.awayAvgPts,
   );
 
@@ -263,16 +263,20 @@ export function predictBasketballTotalInclOt(game: RawTotalGame): TotalsPredicti
       otProb * (1 - otProb) * prior.otAvgPts * prior.otAvgPts,
   );
 
-  // If market line exists, blend sharp market expectation with model to avoid overfitting
+  // If market line exists, blend sharp market expectation with model to avoid overfitting.
+  // When no market line exists, compare projection against a balanced league-parity benchmark line.
   const lineIsMarket = game.line !== null && Number.isFinite(game.line) && game.line > 80;
-  const lineUsed = lineIsMarket ? (game.line as number) : roundToHalf(projectedTotal);
+  const leagueParTotal = prior.avgPtsPerTeam * 2 + 0.055 * (prior.otAvgPts * 1.15);
+  const lineUsed = lineIsMarket
+    ? (game.line as number)
+    : roundToHalf(leagueParTotal * 0.5 + projectedTotal * 0.5);
   const lineMove =
     lineIsMarket && game.openLine !== null && Number.isFinite(game.openLine)
       ? Number(((game.line as number) - game.openLine).toFixed(1))
       : null;
 
-  // Blended expectation (when market line exists, respect sharp market anchor at 62% weight)
-  const blendedTotal = lineIsMarket ? projectedTotal * 0.42 + lineUsed * 0.58 : projectedTotal;
+  // Blended expectation (when market line exists, respect sharp market anchor at 66% weight)
+  const blendedTotal = lineIsMarket ? projectedTotal * 0.34 + lineUsed * 0.66 : projectedTotal;
 
   // Two-component OT-mixture CDF for P(Total > line) with 0.5 continuity correction
   const pRegOver =
@@ -319,9 +323,14 @@ export function predictBasketballTotalInclOt(game: RawTotalGame): TotalsPredicti
         ? 4
         : -2
       : 0;
-  const edgeBonus = edgePct !== null ? clamp(edgePct * 2.5, -6, 12) : 0;
+  const edgeBonus = edgePct !== null ? clamp(edgePct * 2.5, -6, 10) : 0;
   const diffPts = Math.abs(projectedTotal - lineUsed);
-  const diffBonus = lineIsMarket ? clamp(diffPts * 1.35, 0, 10) : 0;
+  // Reward moderate 2..7pt edges, but penalize extreme >13pt model disagreements (often unmodeled injury/lineup shifts)
+  const diffBonus = lineIsMarket
+    ? diffPts <= 8
+      ? clamp(diffPts * 0.9, 0, 6)
+      : clamp(6 - (diffPts - 8) * 1.1, -6, 6)
+    : 0;
   const leagueQuality =
     game.leagueSlug === "nba"
       ? 6
@@ -433,7 +442,10 @@ export function predictHandballTotalGoals(game: RawTotalGame): TotalsPrediction 
   const stdDev = HANDBALL_PRIOR.baseTotalStd;
 
   const lineIsMarket = game.line !== null && Number.isFinite(game.line) && game.line > 35;
-  const lineUsed = lineIsMarket ? (game.line as number) : roundToHalf(projectedTotal);
+  const leagueParHandball = leagueMean * 2;
+  const lineUsed = lineIsMarket
+    ? (game.line as number)
+    : roundToHalf(leagueParHandball * 0.5 + projectedTotal * 0.5);
   const lineMove =
     lineIsMarket && game.openLine !== null && Number.isFinite(game.openLine)
       ? Number(((game.line as number) - game.openLine).toFixed(1))

@@ -53,7 +53,10 @@ test("evaluateGoalMatrix maintains exact BTTS and Over/Under complementary sums"
   assert.ok(Math.abs(res.over25 + res.under25 - 1) < 0.002, "O/U 2.5 should equal 1");
   assert.ok(Math.abs(res.over35 + res.under35 - 1) < 0.002, "O/U 3.5 should equal 1");
   assert.ok(res.over15 >= res.over25 && res.over25 >= res.over35, "Over lines must be monotonic");
-  assert.ok(res.under15 <= res.under25 && res.under25 <= res.under35, "Under lines must be monotonic");
+  assert.ok(
+    res.under15 <= res.under25 && res.under25 <= res.under35,
+    "Under lines must be monotonic",
+  );
 });
 
 test("under25Breakdown sums match fused under25 probability", () => {
@@ -185,9 +188,7 @@ test("buildGoalMatrixTopPicks excludes non-NS matches and ranks verified lower-v
       odds: null,
     }),
   );
-  const finished = evaluateGoalMatrix(
-    baseFixture({ id: "ft", status: "FT", actual: "2-1" }),
-  );
+  const finished = evaluateGoalMatrix(baseFixture({ id: "ft", status: "FT", actual: "2-1" }));
 
   const top = buildGoalMatrixTopPicks([weakEst, finished, strong], 5);
   assert.equal(top.length, 2);

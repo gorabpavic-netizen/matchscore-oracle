@@ -73,4 +73,3 @@ export function expectedGoalsFromForm(
     away: Math.max(0.15, Math.min(6, Math.round(rawAway * 100) / 100)),
   };
 }
-

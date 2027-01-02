@@ -325,6 +325,16 @@ function mergeOdds(a: XgCoreRawOdds, b: XgCoreRawOdds): XgCoreRawOdds {
   };
 }
 
+function pickBestOdds(list: Array<EspnOddsStruct | null | undefined> | undefined): XgCoreRawOdds {
+  if (!Array.isArray(list) || list.length === 0) return parseOdds(undefined);
+  let acc = parseOdds(undefined);
+  for (const item of list) {
+    if (!item) continue;
+    acc = mergeOdds(acc, parseOdds(item));
+  }
+  return acc;
+}
+
 function extractBoxscoreProxyXg(summary: EspnSummary | null, teamId: string): number | null {
   const block = summary?.boxscore?.teams?.find((t) => t.team?.id === teamId);
   if (!block?.statistics) return null;
@@ -470,7 +480,7 @@ async function getHistoricalPoolForStreaks(
     const as = parseNum(away.score);
     if (hs === null || as === null) continue;
     const sum = sumMap.get(id) ?? null;
-    const odds = mergeOdds(parseOdds(comp?.odds?.[0]), parseOdds(sum?.pickcenter?.[0]));
+    const odds = mergeOdds(pickBestOdds(comp?.odds), pickBestOdds(sum?.pickcenter));
     const leagueSlug =
       comp?.odds?.[0]?.moneyline?.home?.close?.link?.tracking?.tags?.league ?? ev.season?.slug;
 
@@ -538,17 +548,17 @@ export async function getXgCoreDaily(params: XgCoreParams = {}): Promise<XgCoreD
   }
   dayEvents.sort((a, b) => new Date(a.date ?? 0).getTime() - new Date(b.date ?? 0).getTime());
 
-  // Hydrate summaries for up to 22 matches to populate 4 buckets, H2H, injuries & proxy xG
+  // Hydrate summaries for up to 56 matches to populate 4 buckets, H2H, injuries & proxy xG
   const toHydrate = [...dayEvents]
     .sort((a, b) => {
-      const ao = a.competitions?.[0]?.odds?.[0] ? 1 : 0;
-      const bo = b.competitions?.[0]?.odds?.[0] ? 1 : 0;
+      const ao = a.competitions?.[0]?.odds?.some(Boolean) ? 1 : 0;
+      const bo = b.competitions?.[0]?.odds?.some(Boolean) ? 1 : 0;
       return bo - ao;
     })
-    .slice(0, 22);
+    .slice(0, 56);
 
   const sumMap = new Map<string, EspnSummary | null>();
-  await mapLimit(toHydrate, 6, async (ev) => {
+  await mapLimit(toHydrate, 8, async (ev) => {
     const id = ev.id ?? "";
     const ttl =
       ev.competitions?.[0]?.status?.type?.state === "post" ? 60 * 60 * 1000 : 12 * 60 * 1000;
@@ -574,7 +584,7 @@ export async function getXgCoreDaily(params: XgCoreParams = {}): Promise<XgCoreD
       ev.season?.slug ??
       "soccer";
     const leagueName = prettyLeagueName(leagueSlug, ev.season?.slug);
-    const odds = mergeOdds(parseOdds(comp?.odds?.[0]), parseOdds(sum?.pickcenter?.[0]));
+    const odds = mergeOdds(pickBestOdds(comp?.odds), pickBestOdds(sum?.pickcenter));
 
     const homeId = home.team.id ?? "";
     const awayId = away.team.id ?? "";

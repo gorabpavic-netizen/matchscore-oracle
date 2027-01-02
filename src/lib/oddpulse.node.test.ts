@@ -34,11 +34,27 @@ const SAMPLE_FIXTURE: Fixture = {
   books: [
     {
       name: "Pinnacle",
-      odds: { home: 2.05, draw: 3.55, away: 3.55, bttsYes: 1.72, bttsNo: 2.16, over25: 1.8, under25: 2.08 },
+      odds: {
+        home: 2.05,
+        draw: 3.55,
+        away: 3.55,
+        bttsYes: 1.72,
+        bttsNo: 2.16,
+        over25: 1.8,
+        under25: 2.08,
+      },
     },
     {
       name: "SoftBook",
-      odds: { home: 2.24, draw: 3.3, away: 3.2, bttsYes: 1.9, bttsNo: 1.92, over25: 1.72, under25: 2.0 },
+      odds: {
+        home: 2.24,
+        draw: 3.3,
+        away: 3.2,
+        bttsYes: 1.9,
+        bttsNo: 1.92,
+        over25: 1.72,
+        under25: 2.0,
+      },
     },
   ],
 };
@@ -275,9 +291,11 @@ test("Leaky defenses + high-BTTS H2H lift BTTS/Over3.5 tail mass and emit chaos 
   const o35Tight = simTight.markets.find((m) => m.key === "over35")!.probability;
 
   assert.ok(bttsLeaky > bttsTight, `Expected leaky BTTS (${bttsLeaky}) > tight (${bttsTight})`);
-  assert.ok(vLeaky.over35Prob > o35Tight, `Expected leaky O3.5 (${vLeaky.over35Prob}) > tight (${o35Tight})`);
+  assert.ok(
+    vLeaky.over35Prob > o35Tight,
+    `Expected leaky O3.5 (${vLeaky.over35Prob}) > tight (${o35Tight})`,
+  );
   assert.equal(vLeaky.leakyDefense, true);
   assert.equal(vLeaky.h2hBttsPct, 80);
   assert.ok(vLeaky.chaosAlertEn && vLeaky.chaosAlertHr);
 });
-

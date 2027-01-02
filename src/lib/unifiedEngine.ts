@@ -9,11 +9,7 @@ import {
   type Score,
 } from "./calculationEngine";
 import { shinProbabilities } from "./marketSharpness";
-import {
-  computeMarkovHtFtMatrix,
-  type HtFtCode,
-  type MarkovHtFtCell,
-} from "./syndicateEngine";
+import { computeMarkovHtFtMatrix, type HtFtCode, type MarkovHtFtCell } from "./syndicateEngine";
 
 export type UnifiedMatrixInput = {
   lambdaHome: number;
@@ -190,7 +186,10 @@ export function buildUnifiedScoreMatrix(input: UnifiedMatrixInput): UnifiedMatri
     }
   }
 
-  const totalMass = Math.max(matrix.reduce((s, v) => s + v, 0), EPS);
+  const totalMass = Math.max(
+    matrix.reduce((s, v) => s + v, 0),
+    EPS,
+  );
   for (let i = 0; i < matrix.length; i++) {
     matrix[i] = (matrix[i] ?? 0) / totalMass;
   }
@@ -219,9 +218,7 @@ export function buildUnifiedScoreMatrix(input: UnifiedMatrixInput): UnifiedMatri
   scores.sort((a, b) => b.probability - a.probability);
   const topScores = scores.slice(0, 10);
   const predictedScore = scores[0]!;
-  const top4ClusterProb = round4(
-    scores.slice(0, 4).reduce((s, c) => s + c.probability, 0),
-  );
+  const top4ClusterProb = round4(scores.slice(0, 4).reduce((s, c) => s + c.probability, 0));
 
   const homeWin = round4(sumWhere((h, a) => h > a));
   const draw = round4(sumWhere((h, a) => h === a));
@@ -316,9 +313,7 @@ export type BoundedNewsAdjustment = {
  * Converts unstructured news/weather/press-conference findings into strictly bounded
  * quantitative modifiers so an LLM can NEVER invent arbitrary probabilities.
  */
-export function clampNewsAdjustment(
-  raw: Partial<BoundedNewsAdjustment>,
-): BoundedNewsAdjustment {
+export function clampNewsAdjustment(raw: Partial<BoundedNewsAdjustment>): BoundedNewsAdjustment {
   return {
     homeAttackMult: round4(clamp(raw.homeAttackMult ?? 1, 0.88, 1.08)),
     awayAttackMult: round4(clamp(raw.awayAttackMult ?? 1, 0.88, 1.08)),
@@ -361,9 +356,9 @@ export function evaluateFixtureUnified(
   const adj = clampNewsAdjustment(newsOverride ?? {});
   const leaky = Boolean(
     fixture.homeAvgAgainst !== undefined &&
-      fixture.awayAvgAgainst !== undefined &&
-      fixture.homeAvgAgainst >= 1.35 &&
-      fixture.awayAvgAgainst >= 1.35,
+    fixture.awayAvgAgainst !== undefined &&
+    fixture.homeAvgAgainst >= 1.35 &&
+    fixture.awayAvgAgainst >= 1.35,
   );
   const sigma = clamp(0.15 + (leaky ? 0.08 : 0) + adj.cardPenaltyRisk * 0.04, 0.12, 0.3);
 
@@ -426,8 +421,14 @@ export function inferBoundedNewsFromSnippets(
     reasons.push("Najavljena rotacija sastava pred europski/kup raspored (-4% tempo)");
   }
 
-  const hKey = homeName.toLowerCase().split(" ").find((w) => w.length >= 4);
-  const aKey = awayName.toLowerCase().split(" ").find((w) => w.length >= 4);
+  const hKey = homeName
+    .toLowerCase()
+    .split(" ")
+    .find((w) => w.length >= 4);
+  const aKey = awayName
+    .toLowerCase()
+    .split(" ")
+    .find((w) => w.length >= 4);
   const injPattern = /(injured|ruled out|suspended|virus|doubtful|ozlijeđen|ne igra|suspendiran)/i;
   if (injPattern.test(text)) {
     if (hKey && text.includes(hKey)) {

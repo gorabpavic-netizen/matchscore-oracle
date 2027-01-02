@@ -169,4 +169,3 @@ test("evaluateMarketDesk populates top3HtFt, equalizerProb, and equalizer risk w
   assert.ok(htft.consEn.some((c) => /Equalizer risk/i.test(c)));
   assert.ok(htft.consHr.some((c) => /Rizik izjednačenja/i.test(c)));
 });
-

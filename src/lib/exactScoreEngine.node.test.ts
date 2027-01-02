@@ -36,7 +36,7 @@ const ATTACKING_FIXTURE: Fixture = {
   status: "NS",
   odds: null,
   homeAvgFor: 1.95,
-  awayAvgFor: 1.90,
+  awayAvgFor: 1.9,
   homeForm: "WWWDW",
   awayForm: "WWLWW",
   h2h: "2-2, 3-0, 1-2",
@@ -51,8 +51,8 @@ const DOMINANT_FIXTURE: Fixture = {
   kickoff: "2026-04-20T20:00:00Z",
   status: "NS",
   odds: null,
-  homeAvgFor: 2.30,
-  awayAvgFor: 0.80,
+  homeAvgFor: 2.3,
+  awayAvgFor: 0.8,
   homeForm: "WWWWW",
   awayForm: "LLDLL",
   h2h: "3-0, 2-0, 0-0",
@@ -108,7 +108,7 @@ test("EaglePredict 5-pillar analysis computes form, H2H, goal splits, xG, and in
 
   // Short explanation & Main Tip
   assert.ok(res.shortExplanationHr.includes(res.mainTip.titleHr));
-  assert.ok(res.mainTip.probability > 0.50);
+  assert.ok(res.mainTip.probability > 0.5);
 });
 
 test("Attacking and Dominant matches yield appropriate main tips and over/under markers", () => {
@@ -123,9 +123,7 @@ test("Attacking and Dominant matches yield appropriate main tips and over/under 
   );
 
   // Dominant fixture favors Home Win (1) or 1X
-  assert.ok(
-    domRes.mainTip.type === "HOME_WIN" || domRes.mainTip.type === "DOUBLE_CHANCE_1X",
-  );
+  assert.ok(domRes.mainTip.type === "HOME_WIN" || domRes.mainTip.type === "DOUBLE_CHANCE_1X");
   assert.ok(domRes.selectedScore.home > domRes.selectedScore.away);
 });
 
@@ -140,7 +138,7 @@ test("gradeExactScorePrediction accurately grades exact hit, alt hit, and main t
     publishedAt: new Date().toISOString(),
     primaryScore: { home: 2, away: 0, probability: 0.14, fairOdd: 7.14 },
     altScore1: { home: 3, away: 0, probability: 0.11, fairOdd: 9.09 },
-    altScore2: { home: 2, away: 1, probability: 0.10, fairOdd: 10.0 },
+    altScore2: { home: 2, away: 1, probability: 0.1, fairOdd: 10.0 },
     mainTip: {
       type: "HOME_WIN",
       titleHr: "Pobjeda domaćina (1)",

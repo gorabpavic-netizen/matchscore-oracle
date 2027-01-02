@@ -141,11 +141,7 @@ export type SharpAnomalyRow = {
   quarterKellyPct: number;
 };
 
-export type MoneywayVerdict =
-  | "smart-money"
-  | "fake-drop"
-  | "public-crowd"
-  | "neutral";
+export type MoneywayVerdict = "smart-money" | "fake-drop" | "public-crowd" | "neutral";
 
 export type MoneywayAssessment = {
   verdict: MoneywayVerdict;
@@ -244,24 +240,95 @@ const MARKET_META: {
   group: SimMarketResult["group"];
   oddsField?: keyof Odds;
 }[] = [
-  { key: "home", labelEn: "Home win (1)", labelHr: "Pobjeda domaćina (1)", group: "1X2", oddsField: "home" },
+  {
+    key: "home",
+    labelEn: "Home win (1)",
+    labelHr: "Pobjeda domaćina (1)",
+    group: "1X2",
+    oddsField: "home",
+  },
   { key: "draw", labelEn: "Draw (X)", labelHr: "Remi (X)", group: "1X2", oddsField: "draw" },
-  { key: "away", labelEn: "Away win (2)", labelHr: "Pobjeda gosta (2)", group: "1X2", oddsField: "away" },
+  {
+    key: "away",
+    labelEn: "Away win (2)",
+    labelHr: "Pobjeda gosta (2)",
+    group: "1X2",
+    oddsField: "away",
+  },
   { key: "dc1x", labelEn: "Double Chance 1X", labelHr: "Dupla šansa 1X", group: "Double" },
   { key: "dcx2", labelEn: "Double Chance X2", labelHr: "Dupla šansa X2", group: "Double" },
   { key: "dc12", labelEn: "Double Chance 12", labelHr: "Dupla šansa 12", group: "Double" },
-  { key: "bttsYes", labelEn: "BTTS · Yes", labelHr: "Oba daju gol · Da", group: "BTTS", oddsField: "bttsYes" },
-  { key: "bttsNo", labelEn: "BTTS · No", labelHr: "Oba daju gol · Ne", group: "BTTS", oddsField: "bttsNo" },
+  {
+    key: "bttsYes",
+    labelEn: "BTTS · Yes",
+    labelHr: "Oba daju gol · Da",
+    group: "BTTS",
+    oddsField: "bttsYes",
+  },
+  {
+    key: "bttsNo",
+    labelEn: "BTTS · No",
+    labelHr: "Oba daju gol · Ne",
+    group: "BTTS",
+    oddsField: "bttsNo",
+  },
   { key: "over05", labelEn: "Over 0.5 Goals", labelHr: "Više od 0.5 gola", group: "Goals" },
   { key: "under05", labelEn: "Under 0.5 Goals", labelHr: "Manje od 0.5 gola", group: "Goals" },
-  { key: "over15", labelEn: "Over 1.5 Goals", labelHr: "Više od 1.5 gola", group: "Goals", oddsField: "over15" },
-  { key: "under15", labelEn: "Under 1.5 Goals", labelHr: "Manje od 1.5 gola", group: "Goals", oddsField: "under15" },
-  { key: "over25", labelEn: "Over 2.5 Goals", labelHr: "Više od 2.5 gola", group: "Goals", oddsField: "over25" },
-  { key: "under25", labelEn: "Under 2.5 Goals", labelHr: "Manje od 2.5 gola", group: "Goals", oddsField: "under25" },
-  { key: "over35", labelEn: "Over 3.5 Goals", labelHr: "Više od 3.5 gola", group: "Goals", oddsField: "over35" },
-  { key: "under35", labelEn: "Under 3.5 Goals", labelHr: "Manje od 3.5 gola", group: "Goals", oddsField: "under35" },
-  { key: "htOver05", labelEn: "1st Half Over 0.5", labelHr: "1. pol. više od 0.5", group: "Special" },
-  { key: "homeToScore", labelEn: "Home to Score", labelHr: "Domaćin daje gol", group: "Special", oddsField: "homeScores" },
+  {
+    key: "over15",
+    labelEn: "Over 1.5 Goals",
+    labelHr: "Više od 1.5 gola",
+    group: "Goals",
+    oddsField: "over15",
+  },
+  {
+    key: "under15",
+    labelEn: "Under 1.5 Goals",
+    labelHr: "Manje od 1.5 gola",
+    group: "Goals",
+    oddsField: "under15",
+  },
+  {
+    key: "over25",
+    labelEn: "Over 2.5 Goals",
+    labelHr: "Više od 2.5 gola",
+    group: "Goals",
+    oddsField: "over25",
+  },
+  {
+    key: "under25",
+    labelEn: "Under 2.5 Goals",
+    labelHr: "Manje od 2.5 gola",
+    group: "Goals",
+    oddsField: "under25",
+  },
+  {
+    key: "over35",
+    labelEn: "Over 3.5 Goals",
+    labelHr: "Više od 3.5 gola",
+    group: "Goals",
+    oddsField: "over35",
+  },
+  {
+    key: "under35",
+    labelEn: "Under 3.5 Goals",
+    labelHr: "Manje od 3.5 gola",
+    group: "Goals",
+    oddsField: "under35",
+  },
+  {
+    key: "htOver05",
+    labelEn: "1st Half Over 0.5",
+    labelHr: "1. pol. više od 0.5",
+    group: "Special",
+  },
+  {
+    key: "homeToScore",
+    labelEn: "Home to Score",
+    labelHr: "Domaćin daje gol",
+    group: "Special",
+    oddsField: "homeScores",
+  },
 ];
 
 const MARKET_ODDS_LABELS: Partial<Record<keyof Odds, string>> = {
@@ -310,7 +377,9 @@ function samplePoisson(expNegLambda: number, rng: () => number): number {
   return k - 1;
 }
 
-function parseH2hGoalMeta(raw?: string): { avgGoals: number; bttsRate: number; count: number } | null {
+function parseH2hGoalMeta(
+  raw?: string,
+): { avgGoals: number; bttsRate: number; count: number } | null {
   if (!raw) return null;
   const tokens = raw.split(",");
   const pairs: Array<[number, number]> = [];
@@ -336,18 +405,25 @@ export function deriveExpectedGoals(fixture: Fixture): {
   const h2hMeta = parseH2hGoalMeta(fixture.h2h);
   const leakyDefense = Boolean(
     fixture.homeAvgAgainst !== undefined &&
-      fixture.awayAvgAgainst !== undefined &&
-      fixture.homeAvgAgainst >= 1.35 &&
-      fixture.awayAvgAgainst >= 1.35,
+    fixture.awayAvgAgainst !== undefined &&
+    fixture.homeAvgAgainst >= 1.35 &&
+    fixture.awayAvgAgainst >= 1.35,
   );
-  const h2hOpen = Boolean(h2hMeta && h2hMeta.count >= 3 && h2hMeta.bttsRate >= 0.6 && h2hMeta.avgGoals >= 2.5);
+  const h2hOpen = Boolean(
+    h2hMeta && h2hMeta.count >= 3 && h2hMeta.bttsRate >= 0.6 && h2hMeta.avgGoals >= 2.5,
+  );
   const overdispersionSigma = Math.min(
     0.28,
     0.15 + (leakyDefense ? 0.07 : 0) + (h2hOpen ? 0.05 : 0),
   );
   const h2hBttsPct = h2hMeta ? Math.round(h2hMeta.bttsRate * 100) : null;
 
-  if (fixture.odds && fixture.odds.home > 1.01 && fixture.odds.draw > 1.01 && fixture.odds.away > 1.01) {
+  if (
+    fixture.odds &&
+    fixture.odds.home > 1.01 &&
+    fixture.odds.draw > 1.01 &&
+    fixture.odds.away > 1.01
+  ) {
     try {
       const pred = calculatePrediction(fixture.odds, fixtureModelOptions(fixture));
       if (
@@ -388,7 +464,10 @@ export function fairOddFromProb(probability: number): number {
   return Math.round((1 / probability) * 100) / 100;
 }
 
-export function computeEdgeAndEv10(probability: number, bookOdd: number): {
+export function computeEdgeAndEv10(
+  probability: number,
+  bookOdd: number,
+): {
   edgePct: number;
   evPer10: number;
 } {
@@ -412,7 +491,8 @@ export function runMonteCarloMatch(
 ): MonteCarloSummary {
   const started = typeof performance !== "undefined" ? performance.now() : Date.now();
   const safeIter = Math.max(1_000, Math.min(200_000, Math.floor(iterations)));
-  const { lambdaHome, lambdaAway, overdispersionSigma, leakyDefense } = deriveExpectedGoals(fixture);
+  const { lambdaHome, lambdaAway, overdispersionSigma, leakyDefense } =
+    deriveExpectedGoals(fixture);
   const rng = mulberry32(seedOverride ?? hashSeed(`${fixture.id}:${fixture.home}:${fixture.away}`));
 
   const baseLH = INTERVAL_WEIGHTS.map((w) => lambdaHome * w);
@@ -488,7 +568,7 @@ export function runMonteCarloMatch(
           chaseA = b === 5 ? 0.88 : 0.92;
         } else if (h > a) {
           chaseH = b === 5 ? 0.89 : 0.93;
-          chaseA = b === 5 ? 1.16 : 1.10;
+          chaseA = b === 5 ? 1.16 : 1.1;
         } else if (b === 5) {
           chaseH = 0.97;
           chaseA = 0.97;
@@ -732,7 +812,8 @@ export function evaluateFilterMatch(
   const totalXg = summary.expectedTotal;
   const minTeam = Math.min(summary.expectedHome, summary.expectedAway);
 
-  const xgOk = totalXg >= preset.minTotalXg && totalXg <= preset.maxTotalXg && minTeam >= preset.minTeamXg;
+  const xgOk =
+    totalXg >= preset.minTotalXg && totalXg <= preset.maxTotalXg && minTeam >= preset.minTeamXg;
   const probOk = probPct >= preset.minProbPct;
   const oddForCheck = m.bookOdd ?? m.fairOdd;
   const oddOk = oddForCheck >= preset.minOdd && oddForCheck <= preset.maxOdd;
@@ -769,7 +850,15 @@ export function computeOddsDropRows(
 
   for (const e of entriesWithMoves) {
     if (!e.openingOdds) continue;
-    for (const key of ["home", "draw", "away", "bttsYes", "bttsNo", "over25", "under25"] as (keyof Odds)[]) {
+    for (const key of [
+      "home",
+      "draw",
+      "away",
+      "bttsYes",
+      "bttsNo",
+      "over25",
+      "under25",
+    ] as (keyof Odds)[]) {
       const open = e.openingOdds[key];
       const curr = e.odds[key];
       if (!open || !curr || open <= 1.01 || curr <= 1.01) continue;
@@ -858,13 +947,16 @@ function isSharpName(name: string): boolean {
   return SHARP_NAMES.some((s) => n.includes(s));
 }
 
-function devigTwoWay(oddA: number, oddB: number): { pA: number; pB: number; marginPct: number } | null {
+function devigTwoWay(
+  oddA: number,
+  oddB: number,
+): { pA: number; pB: number; marginPct: number } | null {
   if (oddA <= 1.01 || oddB <= 1.01) return null;
   const sum = 1 / oddA + 1 / oddB;
   if (!Number.isFinite(sum) || sum <= 0) return null;
   return {
-    pA: (1 / oddA) / sum,
-    pB: (1 / oddB) / sum,
+    pA: 1 / oddA / sum,
+    pB: 1 / oddB / sum,
     marginPct: Math.round((sum - 1) * 1000) / 10,
   };
 }
@@ -930,10 +1022,7 @@ export function evaluateManualSharpVsSoft(input: {
  * Scans all fixtures that have multi-bookmaker odds (e.g. API-Football `books[]`).
  * Prefers sharp books as the reference; otherwise uses lowest-margin bookmaker.
  */
-export function scanBookmakerAnomalies(
-  fixtures: Fixture[],
-  minEdgePct = 1.5,
-): SharpAnomalyRow[] {
+export function scanBookmakerAnomalies(fixtures: Fixture[], minEdgePct = 1.5): SharpAnomalyRow[] {
   const rows: SharpAnomalyRow[] = [];
 
   for (const f of fixtures) {
@@ -1049,7 +1138,10 @@ export function assessMoneywaySignal(input: {
   currentOdd: number;
 }): MoneywayAssessment {
   const volume = Math.max(0, Number.isFinite(input.marketVolumeEur) ? input.marketVolumeEur : 0);
-  const share = Math.min(100, Math.max(0, Number.isFinite(input.sideSharePct) ? input.sideSharePct : 0));
+  const share = Math.min(
+    100,
+    Math.max(0, Number.isFinite(input.sideSharePct) ? input.sideSharePct : 0),
+  );
   const open = Math.max(1.01, input.openingOdd);
   const curr = Math.max(1.01, input.currentOdd);
 
@@ -1085,7 +1177,10 @@ export function assessMoneywaySignal(input: {
       dropPct,
       impliedShiftPct,
       estimatedStakeOnSide,
-      confidenceScore: Math.min(92, Math.round(58 + Math.min(20, volume / 10_000) + Math.min(14, dropPct))),
+      confidenceScore: Math.min(
+        92,
+        Math.round(58 + Math.min(20, volume / 10_000) + Math.min(14, dropPct)),
+      ),
     };
   }
 
@@ -1211,7 +1306,8 @@ export function computeOddPulseStats(records: OddPulseLogRecord[]): {
 
   const flatPnlEur =
     Math.round(
-      settledRows.reduce((sum, r) => sum + (r.status === "hit" ? (r.takenOdd - 1) * 10 : -10), 0) * 100,
+      settledRows.reduce((sum, r) => sum + (r.status === "hit" ? (r.takenOdd - 1) * 10 : -10), 0) *
+        100,
     ) / 100;
 
   const brierScore =
@@ -1230,7 +1326,7 @@ export function computeOddPulseStats(records: OddPulseLogRecord[]): {
   const avgClvPct =
     clvRows.length > 0
       ? Math.round(
-          (clvRows.reduce((sum, r) => sum + ((r.takenOdd / r.closingOdd!) - 1) * 100, 0) /
+          (clvRows.reduce((sum, r) => sum + (r.takenOdd / r.closingOdd! - 1) * 100, 0) /
             clvRows.length) *
             10,
         ) / 10
@@ -1303,9 +1399,9 @@ export function summarizeGoalsVerdict(
   const h2hMeta = parseH2hGoalMeta(fixture.h2h);
   const leakyDefense = Boolean(
     fixture.homeAvgAgainst !== undefined &&
-      fixture.awayAvgAgainst !== undefined &&
-      fixture.homeAvgAgainst >= 1.35 &&
-      fixture.awayAvgAgainst >= 1.35,
+    fixture.awayAvgAgainst !== undefined &&
+    fixture.homeAvgAgainst >= 1.35 &&
+    fixture.awayAvgAgainst >= 1.35,
   );
   const h2hBttsPct = h2hMeta ? Math.round(h2hMeta.bttsRate * 100) : null;
 
@@ -1549,4 +1645,3 @@ export function buildGoalsDailyBoard(
     return rank(b) - rank(a);
   });
 }
-

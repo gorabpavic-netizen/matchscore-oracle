@@ -119,14 +119,79 @@ function PitchFormation({
       </div>
       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-emerald-500/35 bg-gradient-to-b from-emerald-950/80 via-emerald-900/55 to-emerald-950/80">
         {/* Crisp football pitch SVG markings */}
-        <svg viewBox="0 0 100 62" className="absolute inset-0 h-full w-full opacity-40" preserveAspectRatio="none">
-          <rect x="2" y="2" width="96" height="58" fill="none" stroke="currentColor" strokeWidth="0.4" className="text-emerald-300" />
-          <line x1="50" y1="2" x2="50" y2="60" stroke="currentColor" strokeWidth="0.4" className="text-emerald-300" />
-          <circle cx="50" cy="31" r="8" fill="none" stroke="currentColor" strokeWidth="0.4" className="text-emerald-300" />
-          <rect x="2" y="16" width="14" height="30" fill="none" stroke="currentColor" strokeWidth="0.4" className="text-emerald-300" />
-          <rect x="84" y="16" width="14" height="30" fill="none" stroke="currentColor" strokeWidth="0.4" className="text-emerald-300" />
-          <rect x="2" y="23" width="5" height="16" fill="none" stroke="currentColor" strokeWidth="0.4" className="text-emerald-300" />
-          <rect x="93" y="23" width="5" height="16" fill="none" stroke="currentColor" strokeWidth="0.4" className="text-emerald-300" />
+        <svg
+          viewBox="0 0 100 62"
+          className="absolute inset-0 h-full w-full opacity-40"
+          preserveAspectRatio="none"
+        >
+          <rect
+            x="2"
+            y="2"
+            width="96"
+            height="58"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="0.4"
+            className="text-emerald-300"
+          />
+          <line
+            x1="50"
+            y1="2"
+            x2="50"
+            y2="60"
+            stroke="currentColor"
+            strokeWidth="0.4"
+            className="text-emerald-300"
+          />
+          <circle
+            cx="50"
+            cy="31"
+            r="8"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="0.4"
+            className="text-emerald-300"
+          />
+          <rect
+            x="2"
+            y="16"
+            width="14"
+            height="30"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="0.4"
+            className="text-emerald-300"
+          />
+          <rect
+            x="84"
+            y="16"
+            width="14"
+            height="30"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="0.4"
+            className="text-emerald-300"
+          />
+          <rect
+            x="2"
+            y="23"
+            width="5"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="0.4"
+            className="text-emerald-300"
+          />
+          <rect
+            x="93"
+            y="23"
+            width="5"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="0.4"
+            className="text-emerald-300"
+          />
         </svg>
 
         {homeNodes.map((n, i) => (
@@ -365,7 +430,9 @@ export function GoalPulseTab({
       return;
     }
     if (ht && !/^\d+\s*[-–:]\s*\d+$/.test(ht)) {
-      toast.error(t("Enter HT score like 1-0 (or leave blank).", "Unesite rezultat poluvremena npr. 1-0."));
+      toast.error(
+        t("Enter HT score like 1-0 (or leave blank).", "Unesite rezultat poluvremena npr. 1-0."),
+      );
       return;
     }
     const normFT = ft.replace(/\s*[-:]\s*/, "–");
@@ -381,9 +448,7 @@ export function GoalPulseTab({
     });
     setManualFT((m) => ({ ...m, [fixtureId]: "" }));
     setManualHT((m) => ({ ...m, [fixtureId]: "" }));
-    toast.success(
-      t("Graded permanently in AI Hub.", "Trajno ocijenjeno u AI Hubu."),
-    );
+    toast.success(t("Graded permanently in AI Hub.", "Trajno ocijenjeno u AI Hubu."));
   };
 
   const loadLive = useCallback(
@@ -656,7 +721,10 @@ export function GoalPulseTab({
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/12 via-background to-background p-3.5 text-xs">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-                    {t("Highest-Confidence Daily Pick (O1.5)", "Najpouzdaniji dnevni tip (Više 1,5)")}
+                    {t(
+                      "Highest-Confidence Daily Pick (O1.5)",
+                      "Najpouzdaniji dnevni tip (Više 1,5)",
+                    )}
                   </span>
                   <div className="mt-0.5 text-sm font-bold text-foreground">
                     {topPickToday.home} – {topPickToday.away}{" "}
@@ -771,10 +839,13 @@ export function GoalPulseTab({
                           <span>·</span>
                           <span>{fmtKickoff(activeEval.kickoff)}</span>
                           <span className="rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
-                            xG λ {activeEval.lambdaHome.toFixed(2)} – {activeEval.lambdaAway.toFixed(2)}
+                            xG λ {activeEval.lambdaHome.toFixed(2)} –{" "}
+                            {activeEval.lambdaAway.toFixed(2)}
                           </span>
                           <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
-                            {activeEval.noArbitrageOk ? "✓ " : ""}O3.5 {pct(activeEval.over35TailProb)} · Top-4 {pct(activeEval.top4ClusterProb)}
+                            {activeEval.noArbitrageOk ? "✓ " : ""}O3.5{" "}
+                            {pct(activeEval.over35TailProb)} · Top-4{" "}
+                            {pct(activeEval.top4ClusterProb)}
                           </span>
                         </div>
                         <h3 className="mt-1 text-lg font-bold tracking-tight">
@@ -865,7 +936,13 @@ export function GoalPulseTab({
                               <div key={f.id} className="space-y-1">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                   <div className="flex items-center gap-1.5">
-                                    <span className={f.available ? "font-medium text-foreground" : "text-muted-foreground line-through"}>
+                                    <span
+                                      className={
+                                        f.available
+                                          ? "font-medium text-foreground"
+                                          : "text-muted-foreground line-through"
+                                      }
+                                    >
                                       {hr ? lbl.hr : lbl.en}
                                     </span>
                                     <span className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
@@ -879,11 +956,17 @@ export function GoalPulseTab({
                                         ? `→${Math.round(f.effectiveWeight * 100)}%`
                                         : ""}
                                     </span>
-                                    <span className={f.available ? "text-foreground" : "text-muted-foreground"}>
+                                    <span
+                                      className={
+                                        f.available ? "text-foreground" : "text-muted-foreground"
+                                      }
+                                    >
                                       {f.available ? pct(f.factorProb) : "—"}
                                     </span>
                                     <span className="w-11 text-right font-semibold text-primary">
-                                      {f.available ? `+${(f.contribution * 100).toFixed(1)}%` : "0%"}
+                                      {f.available
+                                        ? `+${(f.contribution * 100).toFixed(1)}%`
+                                        : "0%"}
                                     </span>
                                   </div>
                                 </div>
@@ -916,7 +999,10 @@ export function GoalPulseTab({
                           onClick={() => openInLive(activeEval)}
                           className="text-[11px] font-medium text-primary hover:underline"
                         >
-                          {t("Check live lineups & stats →", "Provjeri postave i live statistiku →")}
+                          {t(
+                            "Check live lineups & stats →",
+                            "Provjeri postave i live statistiku →",
+                          )}
                         </button>
                       </div>
                       <p className="mt-1 text-[11px] text-muted-foreground">
@@ -939,8 +1025,11 @@ export function GoalPulseTab({
                           </span>
                         )}
                         <span className="rounded border border-border bg-background/60 px-2 py-0.5 font-mono">
-                          {t("Unified O3.5 Heavy-Tail", "Jedinstveni O3.5 rep")}: {pct(activeEval.over35TailProb)}
-                          {activeEval.heavyTailAlert ? ` (${t("High shootout tail", "Pojačan rep 3.5+")})` : ""}
+                          {t("Unified O3.5 Heavy-Tail", "Jedinstveni O3.5 rep")}:{" "}
+                          {pct(activeEval.over35TailProb)}
+                          {activeEval.heavyTailAlert
+                            ? ` (${t("High shootout tail", "Pojačan rep 3.5+")})`
+                            : ""}
                         </span>
                       </div>
                     </div>
@@ -986,7 +1075,9 @@ export function GoalPulseTab({
                 }`}
               >
                 {alertsOn ? <Bell size={13} /> : <BellOff size={13} />}
-                {alertsOn ? t("Goal alerts ON", "Obavijesti UKLJ.") : t("Alerts OFF", "Obavijesti ISKLJ.")}
+                {alertsOn
+                  ? t("Goal alerts ON", "Obavijesti UKLJ.")
+                  : t("Alerts OFF", "Obavijesti ISKLJ.")}
               </button>
               <button
                 onClick={() => setAutoLive((v) => !v)}
@@ -1059,11 +1150,15 @@ export function GoalPulseTab({
                       <div className="mt-1.5 space-y-0.5 text-xs font-semibold">
                         <div className="flex justify-between">
                           <span className="truncate pr-2">{m.home}</span>
-                          <span className="font-mono">{m.status === "pre" ? "—" : m.homeScore}</span>
+                          <span className="font-mono">
+                            {m.status === "pre" ? "—" : m.homeScore}
+                          </span>
                         </div>
                         <div className="flex justify-between">
                           <span className="truncate pr-2">{m.away}</span>
-                          <span className="font-mono">{m.status === "pre" ? "—" : m.awayScore}</span>
+                          <span className="font-mono">
+                            {m.status === "pre" ? "—" : m.awayScore}
+                          </span>
                         </div>
                       </div>
                     </button>
@@ -1117,7 +1212,10 @@ export function GoalPulseTab({
                       {/* Graphical pitch formation */}
                       <div className="rounded-xl border border-border bg-background/50 p-4">
                         <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          {t("Pitch Lineups & Formations (Context Only)", "Grafički prikaz postava (samo kontekst)")}
+                          {t(
+                            "Pitch Lineups & Formations (Context Only)",
+                            "Grafički prikaz postava (samo kontekst)",
+                          )}
                         </h4>
                         <PitchFormation
                           home={liveDetail?.homeLineup ?? null}
@@ -1135,16 +1233,30 @@ export function GoalPulseTab({
                           <div className="space-y-2.5">
                             {(
                               [
-                                { label: t("Possession", "Posjed"), key: "possessionPct", suffix: "%" },
+                                {
+                                  label: t("Possession", "Posjed"),
+                                  key: "possessionPct",
+                                  suffix: "%",
+                                },
                                 { label: t("Total shots", "Ukupno udaraca"), key: "totalShots" },
-                                { label: t("Shots on target", "Udarci u okvir"), key: "shotsOnTarget" },
+                                {
+                                  label: t("Shots on target", "Udarci u okvir"),
+                                  key: "shotsOnTarget",
+                                },
                                 { label: t("Corners", "Korneri"), key: "wonCorners" },
                                 { label: t("Fouls", "Prekršaji"), key: "foulsCommitted" },
                                 { label: t("Yellow cards", "Žuti kartoni"), key: "yellowCards" },
                                 { label: t("Red cards", "Crveni kartoni"), key: "redCards" },
                                 { label: t("Saves", "Obrane"), key: "saves" },
-                                { label: t("Accurate passes", "Točna dodavanja"), key: "accuratePasses" },
-                              ] as Array<{ label: string; key: keyof LiveTeamStats; suffix?: string }>
+                                {
+                                  label: t("Accurate passes", "Točna dodavanja"),
+                                  key: "accuratePasses",
+                                },
+                              ] as Array<{
+                                label: string;
+                                key: keyof LiveTeamStats;
+                                suffix?: string;
+                              }>
                             ).map((row) => (
                               <StatCompareRow
                                 key={row.key}
@@ -1174,67 +1286,71 @@ export function GoalPulseTab({
                       </div>
 
                       {/* Goal Timing Distribution + Key Events */}
-                      {liveDetail && (liveDetail.events.length > 0 || liveDetail.goalBuckets.some((b) => b.count > 0)) && (
-                        <div className="grid gap-4 md:grid-cols-2">
-                          <div className="rounded-xl border border-border bg-background/50 p-4">
-                            <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                              {t("Goal Timing Distribution", "Kada padaju golovi")}
-                            </h4>
-                            <div className="grid grid-cols-6 gap-2 items-end h-24">
-                              {liveDetail.goalBuckets.map((b) => {
-                                const maxC = Math.max(
-                                  1,
-                                  ...liveDetail.goalBuckets.map((x) => x.count),
-                                );
-                                return (
-                                  <div key={b.label} className="flex flex-col items-center gap-1">
-                                    <span className="font-mono text-[10px] font-bold text-primary">
-                                      {b.count}
-                                    </span>
-                                    <div className="w-full h-14 rounded bg-muted/40 flex items-end overflow-hidden">
-                                      <div
-                                        className="w-full bg-emerald-400 transition-all"
-                                        style={{ height: `${(b.count / maxC) * 100}%` }}
-                                      />
+                      {liveDetail &&
+                        (liveDetail.events.length > 0 ||
+                          liveDetail.goalBuckets.some((b) => b.count > 0)) && (
+                          <div className="grid gap-4 md:grid-cols-2">
+                            <div className="rounded-xl border border-border bg-background/50 p-4">
+                              <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                {t("Goal Timing Distribution", "Kada padaju golovi")}
+                              </h4>
+                              <div className="grid grid-cols-6 gap-2 items-end h-24">
+                                {liveDetail.goalBuckets.map((b) => {
+                                  const maxC = Math.max(
+                                    1,
+                                    ...liveDetail.goalBuckets.map((x) => x.count),
+                                  );
+                                  return (
+                                    <div key={b.label} className="flex flex-col items-center gap-1">
+                                      <span className="font-mono text-[10px] font-bold text-primary">
+                                        {b.count}
+                                      </span>
+                                      <div className="w-full h-14 rounded bg-muted/40 flex items-end overflow-hidden">
+                                        <div
+                                          className="w-full bg-emerald-400 transition-all"
+                                          style={{ height: `${(b.count / maxC) * 100}%` }}
+                                        />
+                                      </div>
+                                      <span className="text-[9px] text-muted-foreground whitespace-nowrap">
+                                        {b.label}
+                                      </span>
                                     </div>
-                                    <span className="text-[9px] text-muted-foreground whitespace-nowrap">
-                                      {b.label}
-                                    </span>
-                                  </div>
-                                );
-                              })}
+                                  );
+                                })}
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="rounded-xl border border-border bg-background/50 p-4">
-                            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                              {t("Key Events", "Ključni događaji")}
-                            </h4>
-                            <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
-                              {liveDetail.events
-                                .filter(
-                                  (e) =>
-                                    e.scoringPlay ||
-                                    /card|half|kickoff|end|penalty/i.test(e.type),
-                                )
-                                .slice(0, 15)
-                                .map((e, i) => (
-                                  <div
-                                    key={`${e.minute}-${i}`}
-                                    className={`rounded-md border px-2 py-1 ${
-                                      e.scoringPlay
-                                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                                        : "border-border/60 bg-background/60 text-muted-foreground"
-                                    }`}
-                                  >
-                                    <span className="mr-1.5 font-mono font-bold">{e.minute || "—"}</span>
-                                    <span>{e.text || e.type}</span>
-                                  </div>
-                                ))}
+                            <div className="rounded-xl border border-border bg-background/50 p-4">
+                              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                {t("Key Events", "Ključni događaji")}
+                              </h4>
+                              <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
+                                {liveDetail.events
+                                  .filter(
+                                    (e) =>
+                                      e.scoringPlay ||
+                                      /card|half|kickoff|end|penalty/i.test(e.type),
+                                  )
+                                  .slice(0, 15)
+                                  .map((e, i) => (
+                                    <div
+                                      key={`${e.minute}-${i}`}
+                                      className={`rounded-md border px-2 py-1 ${
+                                        e.scoringPlay
+                                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                          : "border-border/60 bg-background/60 text-muted-foreground"
+                                      }`}
+                                    >
+                                      <span className="mr-1.5 font-mono font-bold">
+                                        {e.minute || "—"}
+                                      </span>
+                                      <span>{e.text || e.type}</span>
+                                    </div>
+                                  ))}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      )}
+                        )}
                     </>
                   )}
                 </div>
@@ -1260,7 +1376,10 @@ export function GoalPulseTab({
           </div>
           {!leagueAnalytics.length ? (
             <div className="rounded-xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
-              {t("Load fixtures in Schedule to populate league analytics.", "Učitaj utakmice u Rasporedu za statistiku po ligama.")}
+              {t(
+                "Load fixtures in Schedule to populate league analytics.",
+                "Učitaj utakmice u Rasporedu za statistiku po ligama.",
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-border">
@@ -1290,7 +1409,9 @@ export function GoalPulseTab({
                       <td className="px-3 py-2.5 text-right tabular-nums">{row.avgBtts}%</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{row.avgHtOver05}%</td>
                       <td className="px-3.5 py-2.5 text-right tabular-nums">
-                        {row.gradedCount ? `${row.hitRate}% (${row.gradedHits}/${row.gradedCount})` : "—"}
+                        {row.gradedCount
+                          ? `${row.hitRate}% (${row.gradedHits}/${row.gradedCount})`
+                          : "—"}
                       </td>
                     </tr>
                   ))}
@@ -1306,7 +1427,10 @@ export function GoalPulseTab({
         <div className="space-y-4">
           <div>
             <h3 className="text-sm font-semibold">
-              {t("AI Hub — Immutable Public Accuracy Log", "AI Hub — nepromjenjiva evidencija pogodaka")}
+              {t(
+                "AI Hub — Immutable Public Accuracy Log",
+                "AI Hub — nepromjenjiva evidencija pogodaka",
+              )}
             </h3>
             <p className="text-xs text-muted-foreground">
               {t(
@@ -1415,7 +1539,10 @@ export function GoalPulseTab({
         <div className="space-y-4 text-xs">
           <div className="rounded-xl border border-border bg-background/55 p-4 space-y-2">
             <h3 className="text-sm font-bold">
-              {t("Public Fixed-Weight Poisson Formula (No Black Box)", "Javna Poissonova formula s fiksnim težinama")}
+              {t(
+                "Public Fixed-Weight Poisson Formula (No Black Box)",
+                "Javna Poissonova formula s fiksnim težinama",
+              )}
             </h3>
             <p className="leading-relaxed text-muted-foreground">
               {t(
@@ -1443,16 +1570,20 @@ export function GoalPulseTab({
                 {(Object.keys(FACTOR_LABELS) as GoalPulseFactorId[]).map((fid) => (
                   <tr key={fid}>
                     <td className="px-3.5 py-2.5">
-                      <div className="font-medium">{hr ? FACTOR_LABELS[fid].hr : FACTOR_LABELS[fid].en}</div>
+                      <div className="font-medium">
+                        {hr ? FACTOR_LABELS[fid].hr : FACTOR_LABELS[fid].en}
+                      </div>
                       <div className="text-[10px] text-muted-foreground">
                         {hr ? FACTOR_LABELS[fid].descHr : FACTOR_LABELS[fid].descEn}
                       </div>
                     </td>
-                    {(["over15", "over25", "btts", "htOver05"] as GoalPulseMarketId[]).map((mid) => (
-                      <td key={mid} className="px-3 py-2.5 text-right font-mono tabular-nums">
-                        {Math.round(GOALPULSE_WEIGHTS[mid][fid] * 100)}%
-                      </td>
-                    ))}
+                    {(["over15", "over25", "btts", "htOver05"] as GoalPulseMarketId[]).map(
+                      (mid) => (
+                        <td key={mid} className="px-3 py-2.5 text-right font-mono tabular-nums">
+                          {Math.round(GOALPULSE_WEIGHTS[mid][fid] * 100)}%
+                        </td>
+                      ),
+                    )}
                   </tr>
                 ))}
                 <tr className="bg-primary/8 font-bold">

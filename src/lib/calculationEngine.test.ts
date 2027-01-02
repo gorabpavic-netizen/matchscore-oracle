@@ -197,5 +197,3 @@ describe("high-scoring matches and contradictory odds", () => {
     expect(even.expectedHome + even.expectedAway).toBeGreaterThan(2.2);
   });
 });
-
-

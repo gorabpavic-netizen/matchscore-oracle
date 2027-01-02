@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  eloLambdaFactors,
-  eloMatchProbabilities,
-  expectedEloScore,
-  updateElo,
-} from "./eloRating";
-import {
-  DEFAULT_LEAGUE_PROFILE,
-  resolveLeagueProfile,
-  totalGoalsPrior,
-} from "./leagueProfiles";
+import { eloLambdaFactors, eloMatchProbabilities, expectedEloScore, updateElo } from "./eloRating";
+import { DEFAULT_LEAGUE_PROFILE, resolveLeagueProfile, totalGoalsPrior } from "./leagueProfiles";
 import {
   closingLineValue,
   detectOddsMove,
@@ -107,4 +98,3 @@ describe("eloRating", () => {
     expect(factors.awayFactor).toBeGreaterThanOrEqual(0.7);
   });
 });
-

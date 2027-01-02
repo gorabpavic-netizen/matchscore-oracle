@@ -96,7 +96,9 @@ export function MarketDeskTab({
 
   const [view, setView] = useState<SubView>("match");
   const [search, setSearch] = useState("");
-  const [marketFilter, setMarketFilter] = useState<"all" | DeskMarketId | "over25" | "under25">("all");
+  const [marketFilter, setMarketFilter] = useState<"all" | DeskMarketId | "over25" | "under25">(
+    "all",
+  );
   const [minProb, setMinProb] = useState(0);
   const [selectedId, setSelectedId] = useState("");
   const [evOddInputs, setEvOddInputs] = useState<Partial<Record<HtFtCode, string>>>({});
@@ -106,7 +108,9 @@ export function MarketDeskTab({
     typeof window === "undefined" ? [] : loadJson<DeskRecord[]>(RECORDS_KEY, []),
   );
   const [contextMap, setContextMap] = useState<Record<string, AnalystContextFlags>>(() =>
-    typeof window === "undefined" ? {} : loadJson<Record<string, AnalystContextFlags>>(CONTEXT_KEY, {}),
+    typeof window === "undefined"
+      ? {}
+      : loadJson<Record<string, AnalystContextFlags>>(CONTEXT_KEY, {}),
   );
 
   // Sync verified final scores automatically from History entries.
@@ -190,7 +194,10 @@ export function MarketDeskTab({
   const trackCurrent = () => {
     if (!activeEval) return;
     const picks = Object.fromEntries(
-      activeEval.markets.map((m) => [m.id, { pick: m.pick, prob: m.probability, fairOdd: m.fairOdd }]),
+      activeEval.markets.map((m) => [
+        m.id,
+        { pick: m.pick, prob: m.probability, fairOdd: m.fairOdd },
+      ]),
     ) as DeskRecord["picks"];
     const rec: DeskRecord = {
       id: `${activeEval.fixtureId}-${Date.now()}`,
@@ -260,14 +267,32 @@ export function MarketDeskTab({
 
   const riskBadge = (risk: DeskRiskLevel) => {
     const map: Record<DeskRiskLevel, { cls: string; en: string; hr: string }> = {
-      low: { cls: "border-emerald-500/45 bg-emerald-500/15 text-emerald-400", en: "Low risk", hr: "Niži rizik" },
-      medium: { cls: "border-sky-400/45 bg-sky-400/15 text-sky-300", en: "Medium risk", hr: "Srednji rizik" },
-      "medium-high": { cls: "border-amber-400/45 bg-amber-400/15 text-amber-300", en: "Med–High risk", hr: "Srednje–viši rizik" },
-      high: { cls: "border-rose-500/45 bg-rose-500/15 text-rose-400", en: "High risk (9 combos)", hr: "Visoki rizik (9 komb.)" },
+      low: {
+        cls: "border-emerald-500/45 bg-emerald-500/15 text-emerald-400",
+        en: "Low risk",
+        hr: "Niži rizik",
+      },
+      medium: {
+        cls: "border-sky-400/45 bg-sky-400/15 text-sky-300",
+        en: "Medium risk",
+        hr: "Srednji rizik",
+      },
+      "medium-high": {
+        cls: "border-amber-400/45 bg-amber-400/15 text-amber-300",
+        en: "Med–High risk",
+        hr: "Srednje–viši rizik",
+      },
+      high: {
+        cls: "border-rose-500/45 bg-rose-500/15 text-rose-400",
+        en: "High risk (9 combos)",
+        hr: "Visoki rizik (9 komb.)",
+      },
     };
     const info = map[risk];
     return (
-      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${info.cls}`}>
+      <span
+        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${info.cls}`}
+      >
         {hr ? info.hr : info.en}
       </span>
     );
@@ -310,7 +335,10 @@ export function MarketDeskTab({
               MarketDesk
             </h2>
             <span className="rounded-md border border-emerald-500/40 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-400">
-              {t("Full VIP Unlocked · No Ads · 100% Free", "Puni VIP otključan · Bez reklama · 100% besplatno")}
+              {t(
+                "Full VIP Unlocked · No Ads · 100% Free",
+                "Puni VIP otključan · Bez reklama · 100% besplatno",
+              )}
             </span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
@@ -325,11 +353,7 @@ export function MarketDeskTab({
             <Download size={14} />
             CSV
           </button>
-          <button
-            className="subtle-button"
-            onClick={onRefreshFixtures}
-            disabled={loadingFixtures}
-          >
+          <button className="subtle-button" onClick={onRefreshFixtures} disabled={loadingFixtures}>
             <RefreshCw size={14} className={loadingFixtures ? "animate-spin" : ""} />
             {loadingFixtures ? t("Loading…", "Učitavam…") : t("Refresh slate", "Osvježi utakmice")}
           </button>
@@ -354,7 +378,10 @@ export function MarketDeskTab({
             {
               id: "match",
               icon: FileText,
-              label: t(`One Match, One Page (${filtered.length})`, `Jedna utakmica (${filtered.length})`),
+              label: t(
+                `One Match, One Page (${filtered.length})`,
+                `Jedna utakmica (${filtered.length})`,
+              ),
             },
             {
               id: "htft",
@@ -364,7 +391,10 @@ export function MarketDeskTab({
             {
               id: "results",
               icon: Trophy,
-              label: t(`Public Results Log (${records.length})`, `Javni rezultati (${records.length})`),
+              label: t(
+                `Public Results Log (${records.length})`,
+                `Javni rezultati (${records.length})`,
+              ),
             },
             {
               id: "guide",
@@ -409,7 +439,11 @@ export function MarketDeskTab({
                 "Klikni Osvježi utakmice za generiranje analiza tržište po tržište.",
               )}
             </p>
-            <button className="primary-button mt-4" onClick={onRefreshFixtures} disabled={loadingFixtures}>
+            <button
+              className="primary-button mt-4"
+              onClick={onRefreshFixtures}
+              disabled={loadingFixtures}
+            >
               <RefreshCw size={14} className={loadingFixtures ? "animate-spin" : ""} />
               {t("Load free matches", "Učitaj besplatne utakmice")}
             </button>
@@ -524,11 +558,14 @@ export function MarketDeskTab({
                           <span>·</span>
                           <span>{fmtKickoff(activeEval.kickoff)}</span>
                           <span className="rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
-                            xG {activeEval.lambdaHome.toFixed(2)} – {activeEval.lambdaAway.toFixed(2)}
+                            xG {activeEval.lambdaHome.toFixed(2)} –{" "}
+                            {activeEval.lambdaAway.toFixed(2)}
                           </span>
                           {activeEval.over35Prob !== undefined && (
                             <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
-                              {activeEval.noArbitrageOk !== false ? "✓ " : ""}O3.5 {pct(activeEval.over35Prob)} · Top-4 {pct(activeEval.top4ClusterProb ?? 0)}
+                              {activeEval.noArbitrageOk !== false ? "✓ " : ""}O3.5{" "}
+                              {pct(activeEval.over35Prob)} · Top-4{" "}
+                              {pct(activeEval.top4ClusterProb ?? 0)}
                             </span>
                           )}
                         </div>
@@ -586,20 +623,41 @@ export function MarketDeskTab({
                       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
                         {(
                           [
-                            { key: "congestion", en: "Fixture congestion / fatigue", hr: "Zgusnut raspored / umor" },
-                            { key: "highStakes", en: "High stakes / derby", hr: "Visoki ulog / derbi" },
-                            { key: "keyInjury", en: "Key injury / absence", hr: "Ključna ozljeda / izostanak" },
-                            { key: "rotationRisk", en: "Rotation / cup priority", hr: "Rotacija / prioritet kupa" },
+                            {
+                              key: "congestion",
+                              en: "Fixture congestion / fatigue",
+                              hr: "Zgusnut raspored / umor",
+                            },
+                            {
+                              key: "highStakes",
+                              en: "High stakes / derby",
+                              hr: "Visoki ulog / derbi",
+                            },
+                            {
+                              key: "keyInjury",
+                              en: "Key injury / absence",
+                              hr: "Ključna ozljeda / izostanak",
+                            },
+                            {
+                              key: "rotationRisk",
+                              en: "Rotation / cup priority",
+                              hr: "Rotacija / prioritet kupa",
+                            },
                           ] as const
                         ).map((flag) => (
-                          <label key={flag.key} className="inline-flex cursor-pointer items-center gap-1.5">
+                          <label
+                            key={flag.key}
+                            className="inline-flex cursor-pointer items-center gap-1.5"
+                          >
                             <input
                               type="checkbox"
                               checked={activeCtx[flag.key]}
                               onChange={(e) => updateCtx({ [flag.key]: e.target.checked })}
                               className="accent-emerald-500"
                             />
-                            <span className={activeCtx[flag.key] ? "font-medium text-amber-300" : ""}>
+                            <span
+                              className={activeCtx[flag.key] ? "font-medium text-amber-300" : ""}
+                            >
                               {hr ? flag.hr : flag.en}
                             </span>
                           </label>
@@ -642,7 +700,9 @@ export function MarketDeskTab({
                               <div className="text-[9px] uppercase text-muted-foreground">
                                 {t("Fair odd", "Fer kvota")}
                               </div>
-                              <div className="font-bold text-foreground">{m.fairOdd.toFixed(2)}</div>
+                              <div className="font-bold text-foreground">
+                                {m.fairOdd.toFixed(2)}
+                              </div>
                             </div>
                             {m.bookOdd !== null && (
                               <div className="rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1">
@@ -724,7 +784,10 @@ export function MarketDeskTab({
                               onClick={() => setView("htft")}
                               className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary hover:underline"
                             >
-                              {t("Inspect all 9 HT/FT combinations & EV Checker →", "Otvori svih 9 HT/FT kombinacija i EV kalkulator →")}
+                              {t(
+                                "Inspect all 9 HT/FT combinations & EV Checker →",
+                                "Otvori svih 9 HT/FT kombinacija i EV kalkulator →",
+                              )}
                             </button>
                           </div>
                         )}
@@ -741,7 +804,10 @@ export function MarketDeskTab({
       {view === "htft" &&
         (!activeEval ? (
           <div className="rounded-xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
-            {t("Load matches first with Refresh slate.", "Prvo učitaj utakmice gumbom Osvježi utakmice.")}
+            {t(
+              "Load matches first with Refresh slate.",
+              "Prvo učitaj utakmice gumbom Osvježi utakmice.",
+            )}
           </div>
         ) : (
           <div className="space-y-4">
@@ -776,9 +842,7 @@ export function MarketDeskTab({
                   <div
                     key={cell.code}
                     className={`rounded-xl border p-3.5 space-y-2 ${
-                      isTop
-                        ? "border-primary/55 bg-primary/10"
-                        : "border-border bg-background/50"
+                      isTop ? "border-primary/55 bg-primary/10" : "border-border bg-background/50"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -796,7 +860,9 @@ export function MarketDeskTab({
                         </div>
                       </div>
                       <div className="text-right font-mono tabular-nums">
-                        <div className="text-sm font-bold text-primary">{pct(cell.probability)}</div>
+                        <div className="text-sm font-bold text-primary">
+                          {pct(cell.probability)}
+                        </div>
                         <div className="text-[10px] text-muted-foreground">
                           {t("Fair", "Fer")} {cell.fairOdd.toFixed(2)}
                         </div>
@@ -847,7 +913,10 @@ export function MarketDeskTab({
         <div className="space-y-4">
           <div>
             <h3 className="text-sm font-semibold">
-              {t("Public Results Log (Open Free · No Deletes)", "Javna evidencija rezultata (otvoreno svima · bez brisanja)")}
+              {t(
+                "Public Results Log (Open Free · No Deletes)",
+                "Javna evidencija rezultata (otvoreno svima · bez brisanja)",
+              )}
             </h3>
             <p className="text-xs text-muted-foreground">
               {t(
@@ -968,7 +1037,9 @@ export function MarketDeskTab({
               <tbody className="divide-y divide-border/60">
                 <tr className="bg-primary/8 font-semibold">
                   <td className="px-3.5 py-2.5 text-primary">MarketDesk (this tab)</td>
-                  <td className="px-3 py-2.5 text-emerald-400">{t("100% Free", "100% besplatno")}</td>
+                  <td className="px-3 py-2.5 text-emerald-400">
+                    {t("100% Free", "100% besplatno")}
+                  </td>
                   <td className="px-3 py-2.5 text-emerald-400">{t("None", "Nema")}</td>
                   <td className="px-3.5 py-2.5 font-normal text-muted-foreground">
                     {t(
@@ -982,7 +1053,10 @@ export function MarketDeskTab({
                   <td className="px-3 py-2.5">£19.99–£26.99/mo</td>
                   <td className="px-3 py-2.5">{t("Paid ad-free", "Plaćeno")}</td>
                   <td className="px-3.5 py-2.5 text-muted-foreground">
-                    {t("1,500+ leagues, huge historical DB, custom filters & CSV export", "1.500+ natjecanja, ogromna baza, filtriranje i CSV izvoz")}
+                    {t(
+                      "1,500+ leagues, huge historical DB, custom filters & CSV export",
+                      "1.500+ natjecanja, ogromna baza, filtriranje i CSV izvoz",
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -990,7 +1064,10 @@ export function MarketDeskTab({
                   <td className="px-3 py-2.5">{t("Free", "Besplatno")}</td>
                   <td className="px-3 py-2.5">{t("Yes (ads)", "Da (reklame)")}</td>
                   <td className="px-3.5 py-2.5 text-muted-foreground">
-                    {t("1,200+ leagues with classic Poisson probabilities", "1.200+ liga s klasičnim Poisson vjerojatnostima")}
+                    {t(
+                      "1,200+ leagues with classic Poisson probabilities",
+                      "1.200+ liga s klasičnim Poisson vjerojatnostima",
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -998,7 +1075,10 @@ export function MarketDeskTab({
                   <td className="px-3 py-2.5">{t("Credits + VIP", "Krediti + VIP")}</td>
                   <td className="px-3 py-2.5">{t("Yes (ads)", "Da (reklame)")}</td>
                   <td className="px-3.5 py-2.5 text-muted-foreground">
-                    {t("2-step AI + human analyst commentary per market", "Dva koraka: AI + ljudski kontekst po tržištu")}
+                    {t(
+                      "2-step AI + human analyst commentary per market",
+                      "Dva koraka: AI + ljudski kontekst po tržištu",
+                    )}
                   </td>
                 </tr>
               </tbody>
@@ -1007,7 +1087,10 @@ export function MarketDeskTab({
 
           <div className="rounded-xl border border-border bg-background/50 p-4 space-y-2 text-[11px] leading-relaxed text-muted-foreground">
             <h4 className="text-xs font-bold text-foreground">
-              {t("Why HT/FT Is Much Harder Than BTTS / Over 2.5", "Zašto je HT/FT znatno teži od BTTS-a i Over 2,5")}
+              {t(
+                "Why HT/FT Is Much Harder Than BTTS / Over 2.5",
+                "Zašto je HT/FT znatno teži od BTTS-a i Over 2,5",
+              )}
             </h4>
             <p>
               {t(

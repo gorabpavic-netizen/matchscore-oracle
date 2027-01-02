@@ -64,9 +64,7 @@ export function CalibrationPanel({ entries, lang }: { entries: Entry[]; lang: "e
       <div className="notice" role="status">
         {fitted.active ? (
           <>
-            <strong>
-              {t("Closed-loop calibration active", "Automatska kalibracija aktivna")}
-            </strong>{" "}
+            <strong>{t("Closed-loop calibration active", "Automatska kalibracija aktivna")}</strong>{" "}
             ({fitted.sampleSize} {t("settled", "ocijenjenih")}): T ={" "}
             <strong>{fitted.temperature.toFixed(2)}</strong> · Δrho ={" "}
             <strong>

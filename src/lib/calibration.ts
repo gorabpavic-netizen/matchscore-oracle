@@ -99,10 +99,10 @@ export function evaluateCalibration(entries: Entry[]): CalibrationReport {
     if (dcHit) dcHits++;
 
     const actualBtts = home > 0 && away > 0;
-    if ((r.btts >= 0.5) === actualBtts) bttsHits++;
+    if (r.btts >= 0.5 === actualBtts) bttsHits++;
 
     const actualOver25 = home + away > 2;
-    if ((r.over25 >= 0.5) === actualOver25) over25Hits++;
+    if (r.over25 >= 0.5 === actualOver25) over25Hits++;
 
     const probs: [number, number, number] = [r.homeWin, r.draw, r.awayWin];
     const target: [number, number, number] = [
@@ -111,15 +111,16 @@ export function evaluateCalibration(entries: Entry[]): CalibrationReport {
       actualIdx === 2 ? 1 : 0,
     ];
     brierSum +=
-      (probs[0] - target[0]) ** 2 +
-      (probs[1] - target[1]) ** 2 +
-      (probs[2] - target[2]) ** 2;
+      (probs[0] - target[0]) ** 2 + (probs[1] - target[1]) ** 2 + (probs[2] - target[2]) ** 2;
 
     const pActual = Math.max(probs[actualIdx], EPS);
     logLossSum += -Math.log(pActual);
 
     const actualCode = actualIdx === 0 ? "1" : actualIdx === 1 ? "X" : "2";
-    rpsSum += rankedProbabilityScore({ home: r.homeWin, draw: r.draw, away: r.awayWin }, actualCode);
+    rpsSum += rankedProbabilityScore(
+      { home: r.homeWin, draw: r.draw, away: r.awayWin },
+      actualCode,
+    );
   }
 
   const n = settled.length;
@@ -185,22 +186,20 @@ function scaleTriplet(
  * and a bounded low-score rho residual from observed vs predicted draw rates.
  * Activates safely only once >= 15 real matches are settled.
  */
-export function fitCalibrationProfile(
-  entries: Entry[],
-  minSettled = 15,
-): FittedCalibrationDetails {
+export function fitCalibrationProfile(entries: Entry[], minSettled = 15): FittedCalibrationDetails {
   const settled = entries.flatMap((entry) => {
     const actual = parseActual(entry.actual);
     if (!actual) return [];
     const r = entry.result;
-    if (
-      !Number.isFinite(r.homeWin) ||
-      !Number.isFinite(r.draw) ||
-      !Number.isFinite(r.awayWin)
-    ) {
+    if (!Number.isFinite(r.homeWin) || !Number.isFinite(r.draw) || !Number.isFinite(r.awayWin)) {
       return [];
     }
-    return [{ probs: [r.homeWin, r.draw, r.awayWin] as [number, number, number], idx: outcomeIndex(actual[0], actual[1]) }];
+    return [
+      {
+        probs: [r.homeWin, r.draw, r.awayWin] as [number, number, number],
+        idx: outcomeIndex(actual[0], actual[1]),
+      },
+    ];
   });
 
   const n = settled.length;
@@ -268,9 +267,8 @@ export function fitCalibrationProfile(
   const after = scoreAt(bestT);
   const rhoShrink = Math.min(1, n / 60);
   // Negative rho boosts 0-0 and 1-1 draw probabilities slightly in Dixon-Coles.
-  const rhoAdjust = Math.round(
-    Math.max(-0.04, Math.min(0.04, -drawResidual * 0.25 * rhoShrink)) * 1000,
-  ) / 1000;
+  const rhoAdjust =
+    Math.round(Math.max(-0.04, Math.min(0.04, -drawResidual * 0.25 * rhoShrink)) * 1000) / 1000;
 
   return {
     temperature: bestT,
@@ -284,5 +282,3 @@ export function fitCalibrationProfile(
     drawResidual,
   };
 }
-
-

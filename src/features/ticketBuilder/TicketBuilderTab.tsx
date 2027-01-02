@@ -12,56 +12,11 @@ import {
 import { toast } from "sonner";
 import { useEspnMatches } from "@/lib/useEspnMatches";
 import { ALL_LEAGUES } from "@/lib/appData";
-import { evaluateGoalMatrix } from "@/lib/goalMatrixEngine";
-import { calculatePrediction, fixtureModelOptions } from "@/lib/calculationEngine";
-import type { Fixture } from "@/lib/appData";
-
-export type TicketMarketType =
-  | "1x2"
-  | "double_chance"
-  | "btts"
-  | "over_under_25"
-  | "over_under_15"
-  | "ht_05_goals"
-  | "ht_15_goals"
-  | "htft"
-  | "corners"
-  | "team_goals";
-
-export interface TicketLegItem {
-  id: string;
-  fixture: Fixture;
-  marketType: TicketMarketType;
-  marketLabelHr: string;
-  marketLabelEn: string;
-  selectionHr: string;
-  selectionEn: string;
-  probability: number;
-  estimatedOdd: number;
-  confidence: number;
-  aiRationaleHr: string;
-  aiRationaleEn: string;
-  analysisBreakdown: {
-    lambdaHome: number;
-    lambdaAway: number;
-    bttsProb: number;
-    over25Prob: number;
-    homeWinProb: number;
-    drawProb: number;
-    awayWinProb: number;
-  };
-}
-
-export interface MasterTicket {
-  weekId: string;
-  startDateIso: string;
-  endDateIso: string;
-  legs: TicketLegItem[];
-  combinedProbability: number;
-  combinedEstimatedOdd: number;
-  riskRating: "Nizak" | "Umjeren" | "Visok" | "Sistem";
-  generatedAtIso: string;
-}
+import {
+  buildMasterTicketFromFixtures,
+  type MasterTicket,
+  type MasterTicketMarketType,
+} from "./ticketBuilderService";
 
 function todayYmd(): string {
   const d = new Date();
@@ -74,15 +29,6 @@ function addDaysYmd(ymd: string, days: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-function getWeekKey(ymd: string): string {
-  const dt = new Date(`${ymd}T12:00:00Z`);
-  const year = dt.getUTCFullYear();
-  const firstJan = new Date(Date.UTC(year, 0, 1));
-  const days = Math.floor((dt.getTime() - firstJan.getTime()) / (24 * 60 * 60 * 1000));
-  const weekNum = Math.floor(days / 7) + 1;
-  return `${year}-W${String(weekNum).padStart(2, "0")}`;
-}
-
 export function TicketBuilderTab({ lang = "hr" }: { lang?: "hr" | "en" }) {
   const t = (en: string, hr: string) => (lang === "hr" ? hr : en);
   const [windowDate, setWindowDate] = useState(todayYmd);
@@ -93,11 +39,13 @@ export function TicketBuilderTab({ lang = "hr" }: { lang?: "hr" | "en" }) {
   const espnMatches = useEspnMatches(espnQuery, true);
 
   const [activeTab, setActiveTab] = useState<"master20" | "builder" | "archive">("master20");
-  const [selectedMarketFilter, setSelectedMarketFilter] = useState<"all" | TicketMarketType>("all");
+  const [selectedMarketFilter, setSelectedMarketFilter] = useState<"all" | MasterTicketMarketType>(
+    "all",
+  );
   const [savedTickets, setSavedTickets] = useState<MasterTicket[]>([]);
   const [selectedLegIds, setSelectedLegIds] = useState<string[]>([]);
   const [customStake, setCustomStake] = useState<number>(10);
-  const [analyzingFixtureId, setAnalyzingFixtureId] = useState<string | null>(null);
+  const [confirmClearArchive, setConfirmClearArchive] = useState(false);
 
   useEffect(() => {
     try {
@@ -120,268 +68,10 @@ export function TicketBuilderTab({ lang = "hr" }: { lang?: "hr" | "en" }) {
     }
   }, []);
 
-  const currentWeekKey = getWeekKey(windowDate);
-
-  const masterTicket = useMemo<MasterTicket>(() => {
-    const fixtures = espnMatches.fixtures;
-    const evaluatedLegs: TicketLegItem[] = [];
-
-    const marketCycle: TicketMarketType[] = [
-      "1x2",
-      "double_chance",
-      "btts",
-      "over_under_25",
-      "over_under_15",
-      "ht_05_goals",
-      "ht_15_goals",
-      "htft",
-      "corners",
-      "team_goals",
-    ];
-
-    let cycleIdx = 0;
-    for (const f of fixtures) {
-      if (!f.odds) continue;
-      const matrix = evaluateGoalMatrix(f);
-      const pred = calculatePrediction(f.odds, fixtureModelOptions(f));
-
-      const homeProb = pred.homeWin;
-      const drawProb = pred.draw;
-      const awayProb = pred.awayWin;
-      const bttsProb = matrix.bttsYes;
-      const over25Prob = matrix.over25;
-      const lambdaH = matrix.lambdaHome;
-      const lambdaA = matrix.lambdaAway;
-
-      const market = marketCycle[cycleIdx % marketCycle.length]!;
-      cycleIdx++;
-
-      let selectionHr = "";
-      let selectionEn = "";
-      let marketLabelHr = "";
-      let marketLabelEn = "";
-      let prob = 0.5;
-      let odd = 1.7;
-      let rationaleHr = "";
-      let rationaleEn = "";
-
-      switch (market) {
-        case "1x2":
-          marketLabelHr = "Konačni ishodi (1X2)";
-          marketLabelEn = "Match Result (1X2)";
-          if (homeProb >= awayProb && homeProb >= drawProb) {
-            selectionHr = `Pobjeda domaći (${f.home})`;
-            selectionEn = `Home Win (${f.home})`;
-            prob = homeProb;
-            odd = f.odds.home ?? 1.85;
-            rationaleHr = `Poisson model i xG omjer pokazuju dominaciju domaćina (${f.home} xG ~${lambdaH.toFixed(2)}). Visoka vjerojatnost pritiska od starta.`;
-            rationaleEn = `Poisson model & xG ratio favor home side (${f.home} xG ~${lambdaH.toFixed(2)}). High sustained pressure expected.`;
-          } else if (awayProb >= homeProb && awayProb >= drawProb) {
-            selectionHr = `Pobjeda gosti (${f.away})`;
-            selectionEn = `Away Win (${f.away})`;
-            prob = awayProb;
-            odd = f.odds.away ?? 2.1;
-            rationaleHr = `Gost (${f.away}) ima bolju tranziciju i efikasnost u gostima (xG ~${lambdaA.toFixed(2)} vs domaćin ${lambdaH.toFixed(2)}).`;
-            rationaleEn = `Away team (${f.away}) shows superior transition efficiency away (xG ~${lambdaA.toFixed(2)} vs home ${lambdaH.toFixed(2)}).`;
-          } else {
-            selectionHr = "Neriješeno (X)";
-            selectionEn = "Draw (X)";
-            prob = drawProb;
-            odd = f.odds.draw ?? 3.4;
-            rationaleHr = `Tvrdi taktički dvoboj s izjednačenim xG pokazateljima i visokom vjerojatnošću remija na poluvremenu ili kraju.`;
-            rationaleEn = `Tight tactical encounter with balanced xG metrics and high probability of deadlock.`;
-          }
-          break;
-
-        case "double_chance":
-          marketLabelHr = "Dupla šansa";
-          marketLabelEn = "Double Chance";
-          if (homeProb >= awayProb) {
-            selectionHr = `1X (Domaći ne gubi)`;
-            selectionEn = `1X (Home or Draw)`;
-            prob = Math.min(0.92, homeProb + drawProb);
-            odd = Math.max(1.18, Number(((1 / prob) * 0.95).toFixed(2)));
-            rationaleHr = `${f.home} je neporažen u većini zadnjih ogleda; osiguranje na X pokriva taktičku opreznost.`;
-            rationaleEn = `${f.home} undefeated in recent outings; X cover neutralizes tactical variance.`;
-          } else {
-            selectionHr = `X2 (Gost ne gubi)`;
-            selectionEn = `X2 (Away or Draw)`;
-            prob = Math.min(0.92, awayProb + drawProb);
-            odd = Math.max(1.22, Number(((1 / prob) * 0.95).toFixed(2)));
-            rationaleHr = `${f.away} u naletu forme osigurava pokriće i na remi.`;
-            rationaleEn = `${f.away} stellar away form provides robust X2 security.`;
-          }
-          break;
-
-        case "btts":
-          marketLabelHr = "Oba tima daju gol (GG)";
-          marketLabelEn = "Both Teams to Score (BTTS)";
-          if (bttsProb >= 0.54) {
-            selectionHr = "Da (GG / BTTS Yes)";
-            selectionEn = "Yes (BTTS)";
-            prob = bttsProb;
-            odd = f.odds.bttsYes ?? 1.75;
-            rationaleHr = `Obrambene linije primaju u prosjeku >1.1 gol po utakmici uz visoke xG indekse napada (${lambdaH.toFixed(2)} i ${lambdaA.toFixed(2)}).`;
-            rationaleEn = `Both defenses concede >1.1 goals/game with high attacking xG indices (${lambdaH.toFixed(2)} & ${lambdaA.toFixed(2)}).`;
-          } else {
-            selectionHr = "Ne (NG / BTTS No)";
-            selectionEn = "No (Clean Sheet)";
-            prob = 1 - bttsProb + 0.08;
-            odd = f.odds.bttsNo ?? 1.9;
-            rationaleHr = `Tvrda obrana jedne od momčadi ograničava prilike suparnika; očekuje se utakmica s maksimalno jednim strijelcem.`;
-            rationaleEn = `Rigid defensive structure restricts opponent transitions; high clean sheet probability.`;
-          }
-          break;
-
-        case "over_under_25":
-          marketLabelHr = "Zbroj golova (2.5)";
-          marketLabelEn = "Total Goals (2.5)";
-          if (over25Prob >= 0.53) {
-            selectionHr = "Više od 2.5 golova (Over)";
-            selectionEn = "Over 2.5 Goals";
-            prob = over25Prob;
-            odd = f.odds.over25 ?? 1.8;
-            rationaleHr = `Zbroj očekivanih golova (xG ~${(lambdaH + lambdaA).toFixed(2)}) snažno naginje prema otvorenoj utakmici i golovima s obje strane.`;
-            rationaleEn = `Combined expected goals (xG ~${(lambdaH + lambdaA).toFixed(2)}) strongly favor an open, high-scoring affair.`;
-          } else {
-            selectionHr = "Manje od 2.5 golova (Under)";
-            selectionEn = "Under 2.5 Goals";
-            prob = 1 - over25Prob + 0.08;
-            odd = f.odds.under25 ?? 1.95;
-            rationaleHr = `Niska stopa konverzije šansi i oprezan pristup trenera reduciraju broj izglednih prilika.`;
-            rationaleEn = `Conservative tactical setup and low shot conversion rates point to a low-scoring battle.`;
-          }
-          break;
-
-        case "over_under_15":
-          marketLabelHr = "Zbroj golova (1.5)";
-          marketLabelEn = "Total Goals (1.5)";
-          selectionHr =
-            over25Prob > 0.45 ? "Više od 1.5 golova (Over 1.5)" : "Manje od 3.5 golova (Under 3.5)";
-          selectionEn = over25Prob > 0.45 ? "Over 1.5 Goals" : "Under 3.5 Goals";
-          prob = Math.max(over25Prob, 1 - over25Prob) + 0.12;
-          odd = 1.35;
-          rationaleHr = `Statistička sigurnost prelaza granice 1.5 golova na temelju Poissonove raspodjele golova.`;
-          rationaleEn = `High statistical floor clearing the 1.5 goal threshold according to Poisson distribution.`;
-          break;
-
-        case "ht_05_goals":
-          marketLabelHr = "Gol u 1. poluvremenu (0.5+ HT)";
-          marketLabelEn = "1st Half Goals (0.5+ HT)";
-          selectionHr = "1. poluvrijeme 1+ golova";
-          selectionEn = "1st Half Over 0.5 Goals";
-          prob = Math.min(0.85, 0.62 + (lambdaH + lambdaA) * 0.08);
-          odd = 1.38;
-          rationaleHr = `Visok intenzitet u uvodnih 45 minuta; obje ekipe bilježe brzi ulazak u napadačke trećine.`;
-          rationaleEn = `High opening 45-minute tempo; both sides record early entries into final third.`;
-          break;
-
-        case "ht_15_goals":
-          marketLabelHr = "1. poluvrijeme zbroj (1.5)";
-          marketLabelEn = "1st Half Total (1.5)";
-          selectionHr = "1. poluvrijeme ispod 1.5 golova (HT U1.5)";
-          selectionEn = "1st Half Under 1.5 Goals";
-          prob = 0.76;
-          odd = 1.42;
-          rationaleHr = `Ispitivanje snaga u prvom dijelu s naglaskom na stabilnost obrana prije otvaranja utakmice u nastavku.`;
-          rationaleEn = `Cautious opening half with defensive discipline prioritized before second-half adjustments.`;
-          break;
-
-        case "htft":
-          marketLabelHr = "Poluvrijeme / Kraj (HT/FT)";
-          marketLabelEn = "Half-Time / Full-Time (HT/FT)";
-          if (homeProb >= 0.55) {
-            selectionHr = `1 / 1 (Domaći HT / Domaći FT)`;
-            selectionEn = `1 / 1 (Home HT / Home FT)`;
-            prob = Math.max(0.28, homeProb * 0.65);
-            odd = 2.45;
-            rationaleHr = `Domaćin preuzima inicijativu rano i održava vodstvo do kraja susreta.`;
-            rationaleEn = `Host seizes early initiative and converts halftime lead into full-time victory.`;
-          } else {
-            selectionHr = `X / 1 (Neriješeno HT / Domaći FT)`;
-            selectionEn = `X / 1 (Draw HT / Home FT)`;
-            prob = 0.32;
-            odd = 4.5;
-            rationaleHr = `Tvrdo prvo poluvrijeme nakon kojeg domaćin kvalitetnijom klupom slama otpor u drugom dijelu.`;
-            rationaleEn = `Stalemate at halftime broken by home side pressure and depth in second half.`;
-          }
-          break;
-
-        case "corners":
-          marketLabelHr = "Zbroj kornera (9.5)";
-          marketLabelEn = "Total Corners (9.5)";
-          selectionHr = "Više od 8.5 kornera (Over 8.5)";
-          selectionEn = "Over 8.5 Corners";
-          prob = 0.72;
-          odd = 1.55;
-          rationaleHr = `Bočni napadi i visoki postotak ubačaja generiraju minimalno 9 kornera prema prosjeku lige.`;
-          rationaleEn = `Flank attacks and cross volume generate consistent corner metrics exceeding threshold.`;
-          break;
-
-        case "team_goals":
-          marketLabelHr = "Golovi domaćina / gostiju";
-          marketLabelEn = "Team Goals (Home/Away)";
-          if (lambdaH >= 1.4) {
-            selectionHr = `Domaćin daje 2+ gola (${f.home} Over 1.5)`;
-            selectionEn = `Home Team Over 1.5 Goals`;
-            prob = Math.min(0.78, lambdaH / 2.2);
-            odd = 1.82;
-            rationaleHr = `Ofenzivni potencijal domaćina (${lambdaH.toFixed(2)} golova po meču) jamči višestruke pogotke.`;
-            rationaleEn = `Host attacking output (${lambdaH.toFixed(2)} goals/match) supports multi-goal expectation.`;
-          } else {
-            selectionHr = `Gost daje 1+ gol (${f.away} Over 0.5)`;
-            selectionEn = `Away Team Over 0.5 Goals`;
-            prob = Math.min(0.82, lambdaA / 1.5 + 0.15);
-            odd = 1.45;
-            rationaleHr = `Gost redovito puni mrežu suparnika u gostima kroz brze kontranapade.`;
-            rationaleEn = `Away side consistently breaches opponents through quick transition play.`;
-          }
-          break;
-      }
-
-      evaluatedLegs.push({
-        id: `leg-${f.id}-${market}`,
-        fixture: f,
-        marketType: market,
-        marketLabelHr,
-        marketLabelEn,
-        selectionHr,
-        selectionEn,
-        probability: Number(Math.max(0.35, Math.min(0.92, prob)).toFixed(2)),
-        estimatedOdd: Number(Math.max(1.15, odd).toFixed(2)),
-        confidence: Math.round(prob * 100),
-        aiRationaleHr: rationaleHr,
-        aiRationaleEn: rationaleEn,
-        analysisBreakdown: {
-          lambdaHome: Number(lambdaH.toFixed(2)),
-          lambdaAway: Number(lambdaA.toFixed(2)),
-          bttsProb: Number(bttsProb.toFixed(2)),
-          over25Prob: Number(over25Prob.toFixed(2)),
-          homeWinProb: Number(homeProb.toFixed(2)),
-          drawProb: Number(drawProb.toFixed(2)),
-          awayWinProb: Number(awayProb.toFixed(2)),
-        },
-      });
-
-      if (evaluatedLegs.length >= 20) break;
-    }
-
-    evaluatedLegs.sort((a, b) => b.probability - a.probability);
-
-    const combinedProbability = evaluatedLegs.reduce((acc, l) => acc * l.probability, 1);
-    const combinedEstimatedOdd = evaluatedLegs.reduce((acc, l) => acc * l.estimatedOdd, 1);
-
-    return {
-      weekId: currentWeekKey,
-      startDateIso: windowDate,
-      endDateIso: addDaysYmd(windowDate, 6),
-      legs: evaluatedLegs,
-      combinedProbability: Number(Math.max(0.0001, combinedProbability).toFixed(4)),
-      combinedEstimatedOdd: Number(Math.min(150000, combinedEstimatedOdd).toFixed(2)),
-      riskRating: evaluatedLegs.length >= 15 ? "Sistem" : "Visok",
-      generatedAtIso: new Date().toISOString(),
-    };
-  }, [espnMatches.fixtures, windowDate, currentWeekKey]);
+  const masterTicket = useMemo<MasterTicket>(
+    () => buildMasterTicketFromFixtures(espnMatches.fixtures, windowDate),
+    [espnMatches.fixtures, windowDate],
+  );
 
   const handleSaveMasterTicket = () => {
     if (masterTicket.legs.length === 0) {
@@ -429,8 +119,8 @@ export function TicketBuilderTab({ lang = "hr" }: { lang?: "hr" | "en" }) {
           </h2>
           <p className="text-xs text-muted-foreground mt-1">
             {t(
-              "Weekly 20-match master ticket powered by ESPN data, Poisson xG modeling, and professional market analysis (1X2, BTTS, O/U, HT/FT, Corners).",
-              "Tjedni master tiket s 20 parova pokretan ESPN podacima, Poisson xG modeliranjem i profesionalnom analizom tržišta (1X2, GG, O/U, HT/FT, Korneri).",
+              "Weekly 20-match master ticket powered by ESPN data, Poisson xG modeling, and genuine per-match market ranking (1X2, Double Chance, BTTS, O/U, 1H, Team Goals).",
+              "Tjedni master tiket do 20 parova pokretan stvarnim ESPN podacima, Poisson xG modeliranjem i rangiranjem najboljeg tržišta za svaku utakmicu.",
             )}
           </p>
         </div>
@@ -584,16 +274,16 @@ export function TicketBuilderTab({ lang = "hr" }: { lang?: "hr" | "en" }) {
                 {t("Filter tržišta", "Filter tržišta")}:
               </span>
               {[
-                { key: "all", label: t("Sva tržišta", "Sva tržišta") },
+                { key: "all", label: t("All markets", "Sva tržišta") },
                 { key: "1x2", label: "1X2" },
-                { key: "double_chance", label: "Dupla šansa" },
+                { key: "double_chance", label: t("Double Chance", "Dupla šansa") },
                 { key: "btts", label: "GG / BTTS" },
-                { key: "over_under_25", label: "Golovi 2.5" },
-                { key: "over_under_15", label: "Golovi 1.5" },
+                { key: "over_under_25", label: t("Goals 2.5", "Golovi 2.5") },
+                { key: "over_under_15", label: t("Goals 1.5", "Golovi 1.5") },
                 { key: "ht_05_goals", label: "1P 0.5+" },
+                { key: "ht_15_goals", label: "1P 1.5-" },
                 { key: "htft", label: "HT/FT" },
-                { key: "corners", label: "Korneri" },
-                { key: "team_goals", label: "Tim golovi" },
+                { key: "team_goals", label: t("Team Goals", "Tim golovi") },
               ].map((item) => (
                 <button
                   key={item.key}
@@ -690,7 +380,9 @@ export function TicketBuilderTab({ lang = "hr" }: { lang?: "hr" | "en" }) {
                       </div>
                       <div className="text-right">
                         <div className="text-[10px] text-muted-foreground">
-                          {t("Est. Odd / Prob", "Kvota / Vjeroj.")}
+                          {leg.oddIsBookmaker
+                            ? t("Book Odd / Prob", "Kladionica / Šansa")
+                            : t("Fair Odd / Prob", "Fer kvota / Šansa")}
                         </div>
                         <div className="text-xs font-bold text-foreground tabular-nums">
                           @{leg.estimatedOdd.toFixed(2)} &middot;{" "}
@@ -864,19 +556,37 @@ export function TicketBuilderTab({ lang = "hr" }: { lang?: "hr" | "en" }) {
             <h3 className="text-base font-bold text-foreground">
               {t("Saved Weekly Master Tickets", "Arhiva spremljenih master tiketa")}
             </h3>
-            {savedTickets.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm(t("Clear all saved tickets?", "Obrisati sve spremljene tikete?"))) {
-                    persistSavedTickets([]);
-                  }
-                }}
-                className="text-xs text-destructive hover:underline font-semibold"
-              >
-                {t("Obriši arhivu", "Obriši arhivu")}
-              </button>
-            )}
+            {savedTickets.length > 0 &&
+              (confirmClearArchive ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      persistSavedTickets([]);
+                      setConfirmClearArchive(false);
+                      toast.info(t("Archive cleared.", "Arhiva obrisana."));
+                    }}
+                    className="rounded-md bg-destructive px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90"
+                  >
+                    {t("Confirm clear", "Potvrdi brisanje")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearArchive(false)}
+                    className="text-xs text-muted-foreground hover:text-foreground font-semibold"
+                  >
+                    {t("Cancel", "Odustani")}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearArchive(true)}
+                  className="text-xs text-destructive hover:underline font-semibold"
+                >
+                  {t("Clear archive", "Obriši arhivu")}
+                </button>
+              ))}
           </div>
 
           {savedTickets.length === 0 ? (

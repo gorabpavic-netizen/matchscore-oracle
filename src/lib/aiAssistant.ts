@@ -434,7 +434,9 @@ export function calculatorContext(calc: ActiveCalculation | null | undefined): s
   return [
     "TRENUTNI KALKULATOR (meč koji korisnik upravo analizira)",
     `- ${label}${calc.kickoff ? `, početak ${zagrebTime(calc.kickoff)}` : ""}`,
-    `  kvote${calc.estimated ? " (procjena, nisu kvote kladionica)" : ""}: ${Object.entries(o).map(([k, v]) => `${k} ${v}`).join(", ")}`,
+    `  kvote${calc.estimated ? " (procjena, nisu kvote kladionica)" : ""}: ${Object.entries(o)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(", ")}`,
     ...(formBits.length ? [`  forma i H2H: ${formBits.join(" | ")}`] : []),
     `  prognoza: ${p.predictedScore.home}-${p.predictedScore.away}; top 5: ${top} (Top-4 klaster ${pct(unified.top4ClusterProb)})`,
     `  tržišta: 1 ${pct(p.homeWin)}, X ${pct(p.draw)}, 2 ${pct(p.awayWin)} | 1X ${pct(dc1x)}, X2 ${pct(dcx2)}, DNB1 ${pct(p.homeWin / nonDraw)}, DNB2 ${pct(p.awayWin / nonDraw)} | O1.5 ${pct(p.over15)}, O2.5 ${pct(p.over25)}, O3.5 (heavy-tail) ${pct(unified.over35)}, BTTS ${pct(p.btts)} | xG ${p.expectedHome.toFixed(2)}–${p.expectedAway.toFixed(2)} | pouzdanost ${p.confidence}/100`,

@@ -10,13 +10,7 @@ import type { Fixture } from "./appData";
 
 export type GoalPulseMarketId = "over15" | "over25" | "btts" | "htOver05";
 export type GoalPulseFactorId =
-  | "xg"
-  | "seasonRate"
-  | "shots"
-  | "ppg"
-  | "defense"
-  | "marketRef"
-  | "h2h";
+  "xg" | "seasonRate" | "shots" | "ppg" | "defense" | "marketRef" | "h2h";
 
 export type GoalPulseConfidence = "high" | "medium" | "low";
 
@@ -118,10 +112,7 @@ export const FACTOR_LABELS: Record<
   },
 };
 
-export const MARKET_LABELS: Record<
-  GoalPulseMarketId,
-  { short: string; en: string; hr: string }
-> = {
+export const MARKET_LABELS: Record<GoalPulseMarketId, { short: string; en: string; hr: string }> = {
   over15: { short: "O1.5", en: "Over 1.5 Goals", hr: "Više od 1,5 gola" },
   over25: { short: "O2.5", en: "Over 2.5 Goals", hr: "Više od 2,5 gola" },
   btts: { short: "BTTS", en: "Both Teams To Score", hr: "Oba daju gol (BTTS)" },
@@ -328,7 +319,9 @@ function parseRecordPpg(raw?: string): { ppg: number; played: number } | null {
   return { ppg: (w * 3 + d) / played, played };
 }
 
-function parseH2hGoals(raw?: string): { avgTotal: number; count: number; over05Share: number } | null {
+function parseH2hGoals(
+  raw?: string,
+): { avgTotal: number; count: number; over05Share: number } | null {
   if (!raw) return null;
   const pairs = raw
     .split(",")
@@ -352,7 +345,11 @@ export function poissonMarketProbs(lh: number, la: number): Record<GoalPulseMark
   const p2 = poisson(2, lt);
   const over15 = clamp(1 - (p0 + p1), 0.02, 0.98);
   const over25 = clamp(1 - (p0 + p1 + p2), 0.02, 0.98);
-  const btts = clamp((1 - Math.exp(-Math.max(0.05, lh))) * (1 - Math.exp(-Math.max(0.05, la))), 0.02, 0.96);
+  const btts = clamp(
+    (1 - Math.exp(-Math.max(0.05, lh))) * (1 - Math.exp(-Math.max(0.05, la))),
+    0.02,
+    0.96,
+  );
   const htTotal = lt * FIRST_HALF_GOAL_SHARE;
   const htOver05 = clamp(1 - Math.exp(-htTotal), 0.05, 0.96);
   return {
@@ -491,8 +488,7 @@ export function evaluateGoalPulse(
             : clamp(0.67 + (ppgSum - 2.6) * 0.04, 0.42, 0.88)
       : xgProb;
 
-    const hasDef =
-      fixture.homeAvgAgainst !== undefined && fixture.awayAvgAgainst !== undefined;
+    const hasDef = fixture.homeAvgAgainst !== undefined && fixture.awayAvgAgainst !== undefined;
     const concededSum = hasDef
       ? (fixture.homeAvgAgainst ?? 1.2) + (fixture.awayAvgAgainst ?? 1.2)
       : lh + la;
@@ -716,13 +712,13 @@ export function gradeGoalPulseRecord(rec: GoalPulseRecord): {
   const ft = parseScore(rec.actualFT);
   if (ft) {
     const total = ft[0] + ft[1];
-    out.over15 = (rec.markets.over15 >= 0.5) === (total >= 2);
-    out.over25 = (rec.markets.over25 >= 0.5) === (total >= 3);
-    out.btts = (rec.markets.btts >= 0.5) === (ft[0] >= 1 && ft[1] >= 1);
+    out.over15 = rec.markets.over15 >= 0.5 === total >= 2;
+    out.over25 = rec.markets.over25 >= 0.5 === total >= 3;
+    out.btts = rec.markets.btts >= 0.5 === (ft[0] >= 1 && ft[1] >= 1);
   }
   const ht = parseScore(rec.actualHT);
   if (ht) {
-    out.htOver05 = (rec.markets.htOver05 >= 0.5) === (ht[0] + ht[1] >= 1);
+    out.htOver05 = rec.markets.htOver05 >= 0.5 === ht[0] + ht[1] >= 1;
   }
   return out;
 }
@@ -792,7 +788,16 @@ export function buildGoalPulseLeagueAnalytics(
     const key = league || "Other";
     let row = map.get(key);
     if (!row) {
-      row = { matches: 0, lambdaSum: 0, o15: 0, o25: 0, btts: 0, ht05: 0, gradedCount: 0, gradedHits: 0 };
+      row = {
+        matches: 0,
+        lambdaSum: 0,
+        o15: 0,
+        o25: 0,
+        btts: 0,
+        ht05: 0,
+        gradedCount: 0,
+        gradedHits: 0,
+      };
       map.set(key, row);
     }
     return row;
@@ -845,8 +850,7 @@ export function buildGoalTimingBuckets(events: LiveMatchEvent[]): GoalTimingBuck
     if (!ev.scoringPlay) continue;
     const min = ev.minuteNum;
     if (min === null || !Number.isFinite(min)) continue;
-    const idx =
-      min <= 15 ? 0 : min <= 30 ? 1 : min <= 45 ? 2 : min <= 60 ? 3 : min <= 75 ? 4 : 5;
+    const idx = min <= 15 ? 0 : min <= 30 ? 1 : min <= 45 ? 2 : min <= 60 ? 3 : min <= 75 ? 4 : 5;
     counts[idx] = (counts[idx] ?? 0) + 1;
   }
   return labels.map((label, i) => ({ label, count: counts[i] ?? 0 }));
@@ -881,10 +885,7 @@ export function parseLiveEventDiffs(
         detail: `${cur.clock || "Live"} · ${cur.league}`,
       });
     }
-    if (
-      !/HT|Halftime|Half/i.test(old.statusText) &&
-      /HT|Halftime|Half/i.test(cur.statusText)
-    ) {
+    if (!/HT|Halftime|Half/i.test(old.statusText) && /HT|Halftime|Half/i.test(cur.statusText)) {
       alerts.push({
         matchId: cur.id,
         kind: "halftime",
@@ -908,10 +909,7 @@ export function parseLiveEventDiffs(
  * Computes responsive 0–100 pitch coordinates for a team's starting XI from formation string.
  * Home occupies left-to-right (x: 8 -> 44); away occupies right-to-left (x: 92 -> 56).
  */
-export function layoutFormationPlayers(
-  lineup: LiveTeamLineup,
-  side: "home" | "away",
-): PitchNode[] {
+export function layoutFormationPlayers(lineup: LiveTeamLineup, side: "home" | "away"): PitchNode[] {
   const starters = [...lineup.starters]
     .sort((a, b) => (a.formationPlace || 99) - (b.formationPlace || 99))
     .slice(0, 11);
@@ -922,7 +920,10 @@ export function layoutFormationPlayers(
     .map((n) => Number(n.trim()))
     .filter((n) => Number.isFinite(n) && n > 0 && n <= 6);
   const sumLines = parsedLines.reduce((s, n) => s + n, 0);
-  const lines = sumLines === starters.length - 1 ? [1, ...parsedLines] : [1, 4, 3, Math.max(1, starters.length - 8)];
+  const lines =
+    sumLines === starters.length - 1
+      ? [1, ...parsedLines]
+      : [1, 4, 3, Math.max(1, starters.length - 8)];
 
   const nodes: PitchNode[] = [];
   let cursor = 0;

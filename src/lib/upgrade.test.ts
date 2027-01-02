@@ -37,7 +37,7 @@ describe("upgrade product rules", () => {
       stats: { homeXg: 1.85, awayXg: 1.42, homeXga: 0.95, awayXga: 1.18 },
     });
     expect(p.models).toHaveLength(5);
-    expect(p.models[4]?.weight).toBeCloseTo(0.3 / 0.95);
+    expect(p.models[4]?.weight).toBeCloseTo(0.28 / 0.93);
   });
   it("blends home xG and opposing xGA using geometric mean without double-counting home advantage", () =>
     expect(adjustedLambdas(1.5, 1.2, { stats: { homeXg: 1.85, awayXga: 1.18 } }).home).toBeCloseTo(

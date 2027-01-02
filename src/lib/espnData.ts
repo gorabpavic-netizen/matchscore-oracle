@@ -4,9 +4,18 @@ import { oddsFromAverages, type Odds } from "./calculationEngine";
 import { weightedForm, type RecentMatch } from "./formWeighting";
 
 export const ESPN_LEAGUES: Record<number, string> = {
-  39: "eng.1", 140: "esp.1", 135: "ita.1", 78: "ger.1", 61: "fra.1",
-  2: "uefa.champions", 3: "uefa.europa", 88: "ned.1", 94: "por.1",
-  179: "sco.1", 203: "tur.1", 144: "bel.1",
+  39: "eng.1",
+  140: "esp.1",
+  135: "ita.1",
+  78: "ger.1",
+  61: "fra.1",
+  2: "uefa.champions",
+  3: "uefa.europa",
+  88: "ned.1",
+  94: "por.1",
+  179: "sco.1",
+  203: "tur.1",
+  144: "bel.1",
 };
 
 const object = (v: unknown): Record<string, unknown> =>
@@ -205,7 +214,10 @@ function parseFormEntry(raw: unknown): {
   lastGameIso?: string;
 } | null {
   const block = object(raw);
-  const teamId = typeof object(block["team"])["id"] === "string" ? String(object(block["team"])["id"]) : undefined;
+  const teamId =
+    typeof object(block["team"])["id"] === "string"
+      ? String(object(block["team"])["id"])
+      : undefined;
   const events = list(block["events"]);
   if (!events.length) return null;
   const recentMatches: RecentMatch[] = [];
@@ -222,7 +234,11 @@ function parseFormEntry(raw: unknown): {
     const isHome = teamId && homeId ? teamId === homeId : ev["atVs"] === "vs";
     const isAway = teamId && awayId ? teamId === awayId : ev["atVs"] === "@";
     if (!isHome && !isAway) continue;
-    if (!lastGameIso && typeof ev["gameDate"] === "string" && Number.isFinite(Date.parse(ev["gameDate"]))) {
+    if (
+      !lastGameIso &&
+      typeof ev["gameDate"] === "string" &&
+      Number.isFinite(Date.parse(ev["gameDate"]))
+    ) {
       lastGameIso = ev["gameDate"];
     }
     recentMatches.push({
@@ -245,7 +261,11 @@ function parseFormEntry(raw: unknown): {
   };
 }
 
-function parseInjuryCounts(doc: Record<string, unknown>, homeId?: string, awayId?: string): {
+function parseInjuryCounts(
+  doc: Record<string, unknown>,
+  homeId?: string,
+  awayId?: string,
+): {
   homeInjuries?: number;
   awayInjuries?: number;
 } {
@@ -257,7 +277,9 @@ function parseInjuryCounts(doc: Record<string, unknown>, homeId?: string, awayId
     if (!row) return undefined;
     const items = list(row["injuries"]).map(object);
     const active = items.filter((item) =>
-      /out|doubtful|suspend|injur/i.test(String(item["status"] ?? object(item["type"])["description"] ?? "")),
+      /out|doubtful|suspend|injur/i.test(
+        String(item["status"] ?? object(item["type"])["description"] ?? ""),
+      ),
     ).length;
     return active > 0 ? active : 0;
   };
@@ -288,16 +310,34 @@ export function readEspnSummaryContext(body: unknown): EspnSummaryContext {
   const competitors = list(comp0["competitors"]).map(object);
   const homeComp = competitors.find((c) => c["homeAway"] === "home") ?? {};
   const awayComp = competitors.find((c) => c["homeAway"] === "away") ?? {};
-  const homeId = typeof object(homeComp["team"])["id"] === "string" ? String(object(homeComp["team"])["id"]) : undefined;
-  const awayId = typeof object(awayComp["team"])["id"] === "string" ? String(object(awayComp["team"])["id"]) : undefined;
+  const homeId =
+    typeof object(homeComp["team"])["id"] === "string"
+      ? String(object(homeComp["team"])["id"])
+      : undefined;
+  const awayId =
+    typeof object(awayComp["team"])["id"] === "string"
+      ? String(object(awayComp["team"])["id"])
+      : undefined;
 
   const ctx: EspnSummaryContext = {
     ...(homeId ? { homeId } : {}),
     ...(awayId ? { awayId } : {}),
   };
 
-  const homeFormRaw = typeof homeComp["form"] === "string" ? homeComp["form"].replace(/[^WDL]/gi, "").toUpperCase().slice(0, 5) : "";
-  const awayFormRaw = typeof awayComp["form"] === "string" ? awayComp["form"].replace(/[^WDL]/gi, "").toUpperCase().slice(0, 5) : "";
+  const homeFormRaw =
+    typeof homeComp["form"] === "string"
+      ? homeComp["form"]
+          .replace(/[^WDL]/gi, "")
+          .toUpperCase()
+          .slice(0, 5)
+      : "";
+  const awayFormRaw =
+    typeof awayComp["form"] === "string"
+      ? awayComp["form"]
+          .replace(/[^WDL]/gi, "")
+          .toUpperCase()
+          .slice(0, 5)
+      : "";
   if (homeFormRaw) ctx.homeForm = homeFormRaw;
   if (awayFormRaw) ctx.awayForm = awayFormRaw;
 
@@ -306,9 +346,13 @@ export function readEspnSummaryContext(body: unknown): EspnSummaryContext {
   if (hr) ctx.homeRecord = hr;
   if (ar) ctx.awayRecord = ar;
 
-  const lastFive = list(doc["lastFiveGames"]).map(parseFormEntry).filter((x): x is NonNullable<typeof x> => Boolean(x));
-  const homeL5 = lastFive.find((x) => (homeId && x.teamId === homeId)) ?? lastFive[0];
-  const awayL5 = lastFive.find((x) => (awayId && x.teamId === awayId)) ?? (lastFive.length > 1 ? lastFive[1] : undefined);
+  const lastFive = list(doc["lastFiveGames"])
+    .map(parseFormEntry)
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const homeL5 = lastFive.find((x) => homeId && x.teamId === homeId) ?? lastFive[0];
+  const awayL5 =
+    lastFive.find((x) => awayId && x.teamId === awayId) ??
+    (lastFive.length > 1 ? lastFive[1] : undefined);
   const restFrom = (iso?: string) => {
     if (!iso || !Number.isFinite(kickoffMs)) return undefined;
     const prev = Date.parse(iso);
@@ -338,7 +382,9 @@ export function readEspnSummaryContext(body: unknown): EspnSummaryContext {
 
   // Head-to-head formatted current-home-first (at most 5 matches for parseH2H).
   const series = list(doc["seasonseries"]).map(object);
-  const h2hEvents = list(series.find((s) => s["type"] === "head-to-head")?.["events"] ?? series[0]?.["events"]).map(object);
+  const h2hEvents = list(
+    series.find((s) => s["type"] === "head-to-head")?.["events"] ?? series[0]?.["events"],
+  ).map(object);
   const h2hScores: string[] = [];
   for (const ev of h2hEvents) {
     if (h2hScores.length >= 5) break;
@@ -347,13 +393,16 @@ export function readEspnSummaryContext(body: unknown): EspnSummaryContext {
     const evComps = list(ev["competitors"]).map(object);
     if (evComps.length < 2) continue;
     const findSide = (targetId: string | undefined) =>
-      targetId ? evComps.find((c) => String(object(c["team"])["id"] ?? "") === targetId) : undefined;
+      targetId
+        ? evComps.find((c) => String(object(c["team"])["id"] ?? "") === targetId)
+        : undefined;
     const hSide = findSide(homeId);
     const aSide = findSide(awayId);
     if (!hSide || !aSide) continue;
     const hg = Number(hSide["score"]);
     const ag = Number(aSide["score"]);
-    if (!Number.isFinite(hg) || !Number.isFinite(ag) || hg < 0 || ag < 0 || hg > 20 || ag > 20) continue;
+    if (!Number.isFinite(hg) || !Number.isFinite(ag) || hg < 0 || ag < 0 || hg > 20 || ag > 20)
+      continue;
     h2hScores.push(`${Math.round(hg)}-${Math.round(ag)}`);
   }
   if (h2hScores.length) ctx.h2h = h2hScores.join(", ");
@@ -504,4 +553,3 @@ export function readEspnFixtures(
     return [fixture];
   });
 }
-

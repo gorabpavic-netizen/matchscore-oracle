@@ -183,4 +183,32 @@ describe("courtHandball totalsEngine", () => {
   it("rolls UTC late-evening timestamps over to next Europe/Zagreb day", () => {
     expect(formatZagrebDate("2026-12-31T23:30:00Z")).toBe("2027-01-01");
   });
+
+  it("benchmarks marketless games against blended league-parity line instead of zero-edge self-echo", () => {
+    const bbNoLine = predictBasketballTotalInclOt(
+      makeBasketGame({
+        line: null,
+        openLine: null,
+        overOdd: null,
+        underOdd: null,
+        homeAvgPts: 124,
+        awayAvgPts: 121,
+      }),
+    );
+    expect(bbNoLine.lineIsMarket).toBe(false);
+    expect(bbNoLine.projectedTotal).toBeGreaterThan(bbNoLine.lineUsed);
+    expect(bbNoLine.overProb).toBeGreaterThan(0.55);
+    expect(bbNoLine.recommendedSide).toBe("over");
+
+    const hbNoLine = predictHandballTotalGoals(
+      makeHandballGame({
+        line: null,
+        overOdd: null,
+        underOdd: null,
+      }),
+    );
+    expect(hbNoLine.lineIsMarket).toBe(false);
+    expect(hbNoLine.projectedTotal).toBeGreaterThan(hbNoLine.lineUsed);
+    expect(hbNoLine.recommendedSide).toBe("over");
+  });
 });

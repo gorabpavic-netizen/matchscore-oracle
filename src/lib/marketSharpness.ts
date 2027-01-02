@@ -66,7 +66,9 @@ export function shinProbabilities(home: number, draw: number, away: number): Fai
  * Margin-weighted 1X2 consensus across multiple bookmakers.
  * Lower-margin and sharp books receive higher weight automatically.
  */
-export function weightedConsensusOdds(books: BookOdds[]): (Pick<Odds, "home" | "draw" | "away"> & { bookCount: number; averageMargin: number }) | null {
+export function weightedConsensusOdds(
+  books: BookOdds[],
+): (Pick<Odds, "home" | "draw" | "away"> & { bookCount: number; averageMargin: number }) | null {
   let wSum = 0;
   let pH = 0;
   let pD = 0;
@@ -136,7 +138,10 @@ export function resolveConsensusOdds(
 /**
  * Closing Line Value (CLV): positive means the taken/opening price beat the fair closing price.
  */
-export function closingLineValue(openingOdd: number, fairClosingProbability: number): number | null {
+export function closingLineValue(
+  openingOdd: number,
+  fairClosingProbability: number,
+): number | null {
   if (!isValidPrice(openingOdd) || !Number.isFinite(fairClosingProbability)) return null;
   if (fairClosingProbability <= 0 || fairClosingProbability >= 1) return null;
   return openingOdd * fairClosingProbability - 1;
@@ -170,4 +175,3 @@ export function detectOddsMove(
     };
   });
 }
-

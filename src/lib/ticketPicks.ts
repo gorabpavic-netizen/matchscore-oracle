@@ -1,4 +1,11 @@
-import { calculatePrediction, fixtureModelOptions, valueBet, type BookOdds, type Odds, type Prediction } from "./calculationEngine";
+import {
+  calculatePrediction,
+  fixtureModelOptions,
+  valueBet,
+  type BookOdds,
+  type Odds,
+  type Prediction,
+} from "./calculationEngine";
 import type { Fixture } from "./appData";
 
 export type PickTier = "safe" | "balanced" | "value";
@@ -74,29 +81,108 @@ export function buildTicketPicks(
   };
 
   const candidates: Candidate[] = [
-    { id: "1", labelEn: "Home win (1)", labelHr: "Pobjeda domaćina (1)", probability: prediction.homeWin, oddKey: "home" },
-    { id: "X", labelEn: "Draw (X)", labelHr: "Neriješeno (X)", probability: prediction.draw, oddKey: "draw" },
-    { id: "2", labelEn: "Away win (2)", labelHr: "Pobjeda gosta (2)", probability: prediction.awayWin, oddKey: "away" },
+    {
+      id: "1",
+      labelEn: "Home win (1)",
+      labelHr: "Pobjeda domaćina (1)",
+      probability: prediction.homeWin,
+      oddKey: "home",
+    },
+    {
+      id: "X",
+      labelEn: "Draw (X)",
+      labelHr: "Neriješeno (X)",
+      probability: prediction.draw,
+      oddKey: "draw",
+    },
+    {
+      id: "2",
+      labelEn: "Away win (2)",
+      labelHr: "Pobjeda gosta (2)",
+      probability: prediction.awayWin,
+      oddKey: "away",
+    },
     { id: "1X", labelEn: "Double chance 1X", labelHr: "Dupla šansa 1X", probability: dc1x },
     { id: "X2", labelEn: "Double chance X2", labelHr: "Dupla šansa X2", probability: dcx2 },
     { id: "12", labelEn: "Double chance 12", labelHr: "Dupla šansa 12", probability: dc12 },
     { id: "DNB1", labelEn: "Home DNB", labelHr: "Domaćin DNB (bez X)", probability: dnb1 },
     { id: "DNB2", labelEn: "Away DNB", labelHr: "Gost DNB (bez X)", probability: dnb2 },
-    { id: "O15", labelEn: "Over 1.5 goals", labelHr: "Više 1.5 golova", probability: prediction.over15, oddKey: "over15" },
-    { id: "U25", labelEn: "Under 2.5 goals", labelHr: "Manje 2.5 golova", probability: under25, oddKey: "under25" },
-    { id: "O25", labelEn: "Over 2.5 goals", labelHr: "Više 2.5 golova", probability: prediction.over25, oddKey: "over25" },
-    { id: "U35", labelEn: "Under 3.5 goals", labelHr: "Manje 3.5 golova", probability: under35, oddKey: "under35" },
-    { id: "O35", labelEn: "Over 3.5 goals", labelHr: "Više 3.5 golova", probability: prediction.over35, oddKey: "over35" },
-    { id: "BTTS_Y", labelEn: "BTTS Yes", labelHr: "Oba daju gol (GG)", probability: prediction.btts, oddKey: "bttsYes" },
-    { id: "BTTS_N", labelEn: "BTTS No", labelHr: "Ne oba daju (NG)", probability: bttsNo, oddKey: "bttsNo" },
-    { id: "H05", labelEn: "Home team scores", labelHr: "Domaćin daje gol", probability: homeScores, oddKey: "homeScores" },
-    { id: "A05", labelEn: "Away team scores", labelHr: "Gost daje gol", probability: awayScores, oddKey: "awayScores" },
-    { id: "U15", labelEn: "Under 1.5 goals", labelHr: "Manje 1.5 golova", probability: under15, oddKey: "under15" },
+    {
+      id: "O15",
+      labelEn: "Over 1.5 goals",
+      labelHr: "Više 1.5 golova",
+      probability: prediction.over15,
+      oddKey: "over15",
+    },
+    {
+      id: "U25",
+      labelEn: "Under 2.5 goals",
+      labelHr: "Manje 2.5 golova",
+      probability: under25,
+      oddKey: "under25",
+    },
+    {
+      id: "O25",
+      labelEn: "Over 2.5 goals",
+      labelHr: "Više 2.5 golova",
+      probability: prediction.over25,
+      oddKey: "over25",
+    },
+    {
+      id: "U35",
+      labelEn: "Under 3.5 goals",
+      labelHr: "Manje 3.5 golova",
+      probability: under35,
+      oddKey: "under35",
+    },
+    {
+      id: "O35",
+      labelEn: "Over 3.5 goals",
+      labelHr: "Više 3.5 golova",
+      probability: prediction.over35,
+      oddKey: "over35",
+    },
+    {
+      id: "BTTS_Y",
+      labelEn: "BTTS Yes",
+      labelHr: "Oba daju gol (GG)",
+      probability: prediction.btts,
+      oddKey: "bttsYes",
+    },
+    {
+      id: "BTTS_N",
+      labelEn: "BTTS No",
+      labelHr: "Ne oba daju (NG)",
+      probability: bttsNo,
+      oddKey: "bttsNo",
+    },
+    {
+      id: "H05",
+      labelEn: "Home team scores",
+      labelHr: "Domaćin daje gol",
+      probability: homeScores,
+      oddKey: "homeScores",
+    },
+    {
+      id: "A05",
+      labelEn: "Away team scores",
+      labelHr: "Gost daje gol",
+      probability: awayScores,
+      oddKey: "awayScores",
+    },
+    {
+      id: "U15",
+      labelEn: "Under 1.5 goals",
+      labelHr: "Manje 1.5 golova",
+      probability: under15,
+      oddKey: "under15",
+    },
   ];
 
   const picks: TicketPick[] = [];
   for (const c of candidates) {
-    if (!Number.isFinite(c.probability) || c.probability <= 0.05 || c.probability >= 0.995) continue;
+    if (!Number.isFinite(c.probability) || c.probability <= 0.05 || c.probability >= 0.995)
+      continue;
     const price = c.oddKey ? bestPriceFromBooks(books, odds, c.oddKey) : undefined;
     const ev = price ? valueBet(c.probability, price.price) : undefined;
     let tier: PickTier | null = null;
@@ -149,7 +235,8 @@ export function topTicketPicks(
   add(all.find((p) => p.tier === "value" && p.probability >= 0.42));
   // Prefer highest-probability non-trivial safe picks (avoid ultra-low 1.05 odds when priced).
   const realisticSafe = all.filter(
-    (p) => p.tier === "safe" && p.probability <= 0.89 && (p.bookOdd === undefined || p.bookOdd >= 1.15),
+    (p) =>
+      p.tier === "safe" && p.probability <= 0.89 && (p.bookOdd === undefined || p.bookOdd >= 1.15),
   );
   for (const s of realisticSafe.slice(0, 2)) add(s);
   // Add strongest balanced option for ticket odds balance.
@@ -215,11 +302,7 @@ export function rankFixturesForTicket(fixtures: Fixture[], limit = 8): RankedMat
 /**
  * Formats exact bookmaker EV comparisons for 1X2 / O2.5 / BTTS so the AI quotes verified arithmetic.
  */
-export function verifiedEvSummary(
-  prediction: Prediction,
-  odds: Odds,
-  books?: BookOdds[],
-): string {
+export function verifiedEvSummary(prediction: Prediction, odds: Odds, books?: BookOdds[]): string {
   const checks: { label: string; p: number; key: keyof Odds }[] = [
     { label: "1", p: prediction.homeWin, key: "home" },
     { label: "X", p: prediction.draw, key: "draw" },
@@ -235,7 +318,9 @@ export function verifiedEvSummary(
     if (!best) continue;
     const ev = valueBet(c.p, best.price) * 100;
     const src = best.name ? ` (${best.name})` : "";
-    parts.push(`${c.label} @${best.price.toFixed(2)}${src}: EV ${ev >= 0 ? "+" : ""}${ev.toFixed(1)}%`);
+    parts.push(
+      `${c.label} @${best.price.toFixed(2)}${src}: EV ${ev >= 0 ? "+" : ""}${ev.toFixed(1)}%`,
+    );
   }
   return parts.join(" · ");
 }
@@ -260,19 +345,31 @@ export type SuggestedTicket = {
  * Picks up to `maxLegs` (2–3 recommended) clean upcoming fixtures for a disciplined ticket.
  * Prioritizes real bookmaker odds with lower margin and realistic safe/value selections.
  */
-export function buildSuggestedTicket(
-  fixtures: Fixture[],
-  maxLegs = 3,
-): SuggestedTicket | null {
+export function buildSuggestedTicket(fixtures: Fixture[], maxLegs = 3): SuggestedTicket | null {
   const ranked = rankFixturesForTicket(fixtures, Math.max(maxLegs * 3, 9));
   const legs: SuggestedTicketLeg[] = [];
   for (const item of ranked) {
     if (legs.length >= maxLegs) break;
     // Pick the strongest non-trivial ticket market (prefer 62–86% hit probability or genuine value).
-    const all = buildTicketPicks(item.prediction, item.fixture.odds ?? undefined, item.fixture.books);
+    const all = buildTicketPicks(
+      item.prediction,
+      item.fixture.odds ?? undefined,
+      item.fixture.books,
+    );
     const chosen =
-      all.find((x) => x.tier === "value" && x.probability >= 0.48 && (x.bookOdd === undefined || x.bookOdd >= 1.25)) ??
-      all.find((x) => x.tier === "safe" && x.probability >= 0.65 && x.probability <= 0.87 && (x.bookOdd === undefined || x.bookOdd >= 1.15)) ??
+      all.find(
+        (x) =>
+          x.tier === "value" &&
+          x.probability >= 0.48 &&
+          (x.bookOdd === undefined || x.bookOdd >= 1.25),
+      ) ??
+      all.find(
+        (x) =>
+          x.tier === "safe" &&
+          x.probability >= 0.65 &&
+          x.probability <= 0.87 &&
+          (x.bookOdd === undefined || x.bookOdd >= 1.15),
+      ) ??
       all.find((x) => x.tier === "balanced" && x.probability >= 0.56) ??
       item.bestSafe ??
       item.bestValue;

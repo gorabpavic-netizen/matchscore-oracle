@@ -22,19 +22,10 @@ export type ScoreCell = {
 };
 
 export type MacroClusterKey =
-  | "home_under"
-  | "home_over"
-  | "draw_low"
-  | "draw_high"
-  | "away_under"
-  | "away_over";
+  "home_under" | "home_over" | "draw_low" | "draw_high" | "away_under" | "away_over";
 
 export type MatchScenario =
-  | "home_dominant"
-  | "away_dominant"
-  | "tight_defensive"
-  | "open_shootout"
-  | "balanced_exchange";
+  "home_dominant" | "away_dominant" | "tight_defensive" | "open_shootout" | "balanced_exchange";
 
 export type MainTipType =
   | "HOME_WIN"
@@ -201,7 +192,12 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 function computeExactScoreKelly(
   prob: number,
   marketOdd: number | null | undefined,
-): { evPct: number | null; edgePct: number | null; quarterKellyPct: number; worthPlaying: boolean } {
+): {
+  evPct: number | null;
+  edgePct: number | null;
+  quarterKellyPct: number;
+  worthPlaying: boolean;
+} {
   if (!marketOdd || !Number.isFinite(marketOdd) || marketOdd <= 1.01 || prob <= 0.005) {
     return { evPct: null, edgePct: null, quarterKellyPct: 0, worthPlaying: false };
   }
@@ -212,7 +208,7 @@ function computeExactScoreKelly(
     return { evPct: round1(ev * 100), edgePct, quarterKellyPct: 0, worthPlaying: false };
   }
   const fullKelly = (prob * marketOdd - 1) / b;
-  const quarterKellyPct = round2(Math.min(0.30, Math.max(0.05, fullKelly * 0.25 * 100)));
+  const quarterKellyPct = round2(Math.min(0.3, Math.max(0.05, fullKelly * 0.25 * 100)));
   return {
     evPct: round1(ev * 100),
     edgePct,
@@ -231,11 +227,19 @@ export function getScoreMacroCluster(h: number, a: number): MacroClusterKey {
   return h + a <= 2 ? "away_under" : "away_over";
 }
 
-function parseFormSequence(formStr?: string): { sequence: string; points: number; maxPoints: number; momentumPct: number } {
+function parseFormSequence(formStr?: string): {
+  sequence: string;
+  points: number;
+  maxPoints: number;
+  momentumPct: number;
+} {
   if (!formStr || typeof formStr !== "string") {
     return { sequence: "—", points: 0, maxPoints: 0, momentumPct: 50 };
   }
-  const cleaned = formStr.replace(/[^WDL]/gi, "").toUpperCase().slice(-10);
+  const cleaned = formStr
+    .replace(/[^WDL]/gi, "")
+    .toUpperCase()
+    .slice(-10);
   if (cleaned.length === 0) {
     return { sequence: "—", points: 0, maxPoints: 0, momentumPct: 50 };
   }
@@ -273,7 +277,7 @@ export function evaluateExactScoreMatch(
   mode: "realistic" | "value" = "realistic",
   options: { scoreSelection?: "pure" | "cluster" } = {},
 ): ExactScoreMatchEvaluation {
-  const scoreSelection: "pure" | "cluster" = options.scoreSelection ?? "pure";
+  const scoreSelection: "pure" | "cluster" = options.scoreSelection ?? "cluster";
   const home = fixture.home?.trim();
   const away = fixture.away?.trim();
   if (!home || !away) {
@@ -378,8 +382,8 @@ export function evaluateExactScoreMatch(
   // --- PILLAR 1: Form (last 10 matches / time-decay momentum) ---
   const formHome = parseFormSequence(fixture.homeForm);
   const formAway = parseFormSequence(fixture.awayForm);
-  const formFactorH = 0.90 + (formHome.momentumPct / 100) * 0.20; // 0.90 .. 1.10
-  const formFactorA = 0.90 + (formAway.momentumPct / 100) * 0.20;
+  const formFactorH = 0.9 + (formHome.momentumPct / 100) * 0.2; // 0.90 .. 1.10
+  const formFactorA = 0.9 + (formAway.momentumPct / 100) * 0.2;
 
   // --- PILLAR 2: Head-to-Head (low weight ~ 10-12%) ---
   let h2hMatchesAnalyzed = 0;
@@ -391,7 +395,10 @@ export function evaluateExactScoreMatch(
   let h2hFactorA = 1.0;
 
   if (fixture.h2h && typeof fixture.h2h === "string") {
-    const games = fixture.h2h.split(",").map((s) => s.trim()).filter(Boolean);
+    const games = fixture.h2h
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     h2hMatchesAnalyzed = games.length;
     for (const g of games) {
       const parts = g.split(/[-:]/).map((n) => parseInt(n.trim(), 10));
@@ -416,10 +423,18 @@ export function evaluateExactScoreMatch(
     fixture.homeAvgFor > 0 &&
     fixture.awayAvgFor !== undefined &&
     fixture.awayAvgFor > 0;
-  const homeAtHomeAvgFor = fixture.homeAvgFor !== undefined && fixture.homeAvgFor > 0 ? fixture.homeAvgFor : baseLh;
-  const homeAtHomeAvgAgainst = fixture.homeAvgAgainst !== undefined && fixture.homeAvgAgainst > 0 ? fixture.homeAvgAgainst : baseLa;
-  const awayAtAwayAvgFor = fixture.awayAvgFor !== undefined && fixture.awayAvgFor > 0 ? fixture.awayAvgFor : baseLa;
-  const awayAtAwayAvgAgainst = fixture.awayAvgAgainst !== undefined && fixture.awayAvgAgainst > 0 ? fixture.awayAvgAgainst : baseLh;
+  const homeAtHomeAvgFor =
+    fixture.homeAvgFor !== undefined && fixture.homeAvgFor > 0 ? fixture.homeAvgFor : baseLh;
+  const homeAtHomeAvgAgainst =
+    fixture.homeAvgAgainst !== undefined && fixture.homeAvgAgainst > 0
+      ? fixture.homeAvgAgainst
+      : baseLa;
+  const awayAtAwayAvgFor =
+    fixture.awayAvgFor !== undefined && fixture.awayAvgFor > 0 ? fixture.awayAvgFor : baseLa;
+  const awayAtAwayAvgAgainst =
+    fixture.awayAvgAgainst !== undefined && fixture.awayAvgAgainst > 0
+      ? fixture.awayAvgAgainst
+      : baseLh;
 
   // --- PILLAR 4: Attack & Defense Ratings ---
   // ESPN standings & recent-form goal averages are overall (home+away combined), so normalize
@@ -486,10 +501,10 @@ export function evaluateExactScoreMatch(
 
   const realDataAvailable = Boolean(
     fixture.homeAvgFor ||
-      fixture.homeForm ||
-      fixture.h2h ||
-      fixture.homeInjuries !== undefined ||
-      hasRealOdds,
+    fixture.homeForm ||
+    fixture.h2h ||
+    fixture.homeInjuries !== undefined ||
+    hasRealOdds,
   );
 
   const dataQuality: "full" | "odds" | "estimated" =
@@ -524,19 +539,19 @@ export function evaluateExactScoreMatch(
 
   // Apply home advantage (gamma) ONLY when real market odds do not already price it in.
   const applyGamma = !hasRealOdds;
-  const finalLh = round2(Math.max(0.20, Math.min(5.5, rawLh * (applyGamma ? gamma : 1) * restModH)));
-  const finalLa = round2(Math.max(0.20, Math.min(5.5, rawLa * restModA)));
+  const finalLh = round2(Math.max(0.2, Math.min(5.5, rawLh * (applyGamma ? gamma : 1) * restModH)));
+  const finalLa = round2(Math.max(0.2, Math.min(5.5, rawLa * restModA)));
   const expectedTotal = round2(finalLh + finalLa);
 
   // --- Multi-Regime Dixon-Coles Matrix with Overdispersion ---
   const highTempo = expectedTotal >= 2.65;
   const sigma = highTempo ? 0.26 : 0.16;
 
-  const lowTempoScale = Math.max(0.60, 1 - sigma * 0.95);
+  const lowTempoScale = Math.max(0.6, 1 - sigma * 0.95);
   const highTempoScale = Math.min(1.85, 1.08 + sigma * 1.5);
 
   const regimes = [
-    { mH: lowTempoScale, mA: lowTempoScale, w: 0.20 },
+    { mH: lowTempoScale, mA: lowTempoScale, w: 0.2 },
     { mH: 0.96, mA: 0.96, w: 0.48 },
     { mH: highTempoScale, mA: highTempoScale, w: 0.26 },
     { mH: 1.42, mA: 0.78, w: 0.03 },
@@ -571,7 +586,10 @@ export function evaluateExactScoreMatch(
   }
 
   // Normalization
-  const totalMass = Math.max(matrix.reduce((s, v) => s + v, 0), EPS);
+  const totalMass = Math.max(
+    matrix.reduce((s, v) => s + v, 0),
+    EPS,
+  );
   for (let i = 0; i < matrix.length; i++) {
     matrix[i] = (matrix[i] ?? 0) / totalMass;
   }
@@ -619,14 +637,14 @@ export function evaluateExactScoreMatch(
   }
 
   let outcomeCategory: "HOME" | "AWAY" | "DRAW" = "DRAW";
-  if (homeWin > draw && homeWin > awayWin + 0.05) {
+  if (homeWin >= awayWin + 0.025 && homeWin >= draw) {
     outcomeCategory = "HOME";
-  } else if (awayWin > draw && awayWin > homeWin + 0.05) {
+  } else if (awayWin >= homeWin + 0.025 && awayWin >= draw) {
     outcomeCategory = "AWAY";
   } else {
     outcomeCategory = "DRAW";
   }
-  const totalCategory: "OVER" | "UNDER" = over25 > under25 ? "OVER" : "UNDER";
+  const totalCategory: "OVER" | "UNDER" = over25 >= 0.48 ? "OVER" : "UNDER";
 
   let dominantCluster: MacroClusterKey = "draw_low";
   if (outcomeCategory === "HOME") {
@@ -634,7 +652,7 @@ export function evaluateExactScoreMatch(
   } else if (outcomeCategory === "AWAY") {
     dominantCluster = totalCategory === "OVER" ? "away_over" : "away_under";
   } else {
-    dominantCluster = totalCategory === "OVER" ? "draw_high" : "draw_low";
+    dominantCluster = expectedTotal >= 2.85 || over25 >= 0.54 ? "draw_high" : "draw_low";
   }
 
   let scenario: MatchScenario = "balanced_exchange";
@@ -643,12 +661,24 @@ export function evaluateExactScoreMatch(
 
   if (outcomeCategory === "HOME" && homeWin >= 0.48) {
     scenario = "home_dominant";
-    scenarioNameEn = dominantCluster === "home_over" ? "Home Dominant Attack (Over)" : "Home Controlled Lead (Under)";
-    scenarioNameHr = dominantCluster === "home_over" ? "Dominantni napad domaćina (Over)" : "Kontrolirana prednost domaćina (Under)";
+    scenarioNameEn =
+      dominantCluster === "home_over"
+        ? "Home Dominant Attack (Over)"
+        : "Home Controlled Lead (Under)";
+    scenarioNameHr =
+      dominantCluster === "home_over"
+        ? "Dominantni napad domaćina (Over)"
+        : "Kontrolirana prednost domaćina (Under)";
   } else if (outcomeCategory === "AWAY" && awayWin >= 0.48) {
     scenario = "away_dominant";
-    scenarioNameEn = dominantCluster === "away_over" ? "Away Dominant Attack (Over)" : "Away Controlled Lead (Under)";
-    scenarioNameHr = dominantCluster === "away_over" ? "Dominantni napad gosta (Over)" : "Kontrolirana prednost gosta (Under)";
+    scenarioNameEn =
+      dominantCluster === "away_over"
+        ? "Away Dominant Attack (Over)"
+        : "Away Controlled Lead (Under)";
+    scenarioNameHr =
+      dominantCluster === "away_over"
+        ? "Dominantni napad gosta (Over)"
+        : "Kontrolirana prednost gosta (Under)";
   } else if (expectedTotal <= 2.2 && under25 >= 0.58) {
     scenario = "tight_defensive";
     scenarioNameEn = "Tight Defensive Block";
@@ -692,9 +722,15 @@ export function evaluateExactScoreMatch(
     const pool = clusterCandidates.length > 0 ? [...clusterCandidates] : [...allCells];
     pool.sort((a, b) => b.probability - a.probability);
     chosen = pool[0]!;
-    const remaining = allCells.filter(
-      (c) => !(c.home === chosen.home && c.away === chosen.away),
-    );
+    if (dominantCluster === "draw_low" && expectedTotal <= 2.08) {
+      const c00 = pool.find((c) => c.home === 0 && c.away === 0);
+      const c11 = pool.find((c) => c.home === 1 && c.away === 1);
+      if (c00 && (!c11 || c00.probability >= c11.probability * 0.72)) {
+        chosen = c00;
+      }
+    }
+    // Keep alt1 & alt2 coherent with high-probability alternatives (1st from cluster if strong, plus best remaining)
+    const remaining = allCells.filter((c) => !(c.home === chosen.home && c.away === chosen.away));
     alt1 = remaining[0]!;
     alt2 = remaining[1]!;
   } else if (mode === "value") {
@@ -906,8 +942,18 @@ export function evaluateExactScoreMatch(
     under35,
     noArbitrageOk: true,
     coherenceChecks,
-    lineupStatusEn: dataQuality === "full" ? "Odds + team stats" : dataQuality === "odds" ? "Bookmaker odds only" : "Table estimate only",
-    lineupStatusHr: dataQuality === "full" ? "Prave kvote + statistika" : dataQuality === "odds" ? "Samo tržišne kvote" : "Procjena s tablice",
+    lineupStatusEn:
+      dataQuality === "full"
+        ? "Odds + team stats"
+        : dataQuality === "odds"
+          ? "Bookmaker odds only"
+          : "Table estimate only",
+    lineupStatusHr:
+      dataQuality === "full"
+        ? "Prave kvote + statistika"
+        : dataQuality === "odds"
+          ? "Samo tržišne kvote"
+          : "Procjena s tablice",
     top3Coverage,
     dataQuality,
     scoreSelection,
@@ -1004,7 +1050,9 @@ export function computeExactScoreHitRates(
   }
 
   const exactHits = finished.filter((p) => p.status === "won_exact").length;
-  const top3Hits = finished.filter((p) => p.status === "won_exact" || p.status === "won_alt").length;
+  const top3Hits = finished.filter(
+    (p) => p.status === "won_exact" || p.status === "won_alt",
+  ).length;
   const mainTipHits = finished.filter((p) => p.mainTipStatus === "won").length;
 
   return {

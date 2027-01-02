@@ -5,7 +5,12 @@ import {
   normalizeGeminiChatContents,
   pickDiscoveredGeminiChatModels,
 } from "./geminiModels";
-import { analyzeTotalixMatch, evaluateTotalixPostMatch } from "./totalixEngine";
+import {
+  analyzeTotalixMatch,
+  evaluateTotalixPostMatch,
+  fitTotalixLambdasFromOdds,
+  parseTotalixRecordStrength,
+} from "./totalixEngine";
 
 describe("totalixEngine", () => {
   it("Totalix 3-way split sums to 1.0 and recommends strongest outcome", () => {
@@ -124,5 +129,48 @@ describe("totalixEngine", () => {
     expect(contents[0]?.role).toBe("user");
     expect(contents[1]?.role).toBe("model");
     expect(contents[2]?.role).toBe("user");
+  });
+
+  it("Totalix mostLikelyScore aligns with recommended 1X2 outcome across diverse xG profiles and fits O/U 3.5", () => {
+    const highScoring = fitTotalixLambdasFromOdds({
+      homeProb: 0.48,
+      drawProb: 0.25,
+      awayProb: 0.27,
+      overLine: 3.5,
+      overProb: 0.58,
+    });
+    const lowScoring = fitTotalixLambdasFromOdds({
+      homeProb: 0.48,
+      drawProb: 0.25,
+      awayProb: 0.27,
+      overLine: 1.5,
+      overProb: 0.62,
+    });
+    expect(highScoring.lambdaHome + highScoring.lambdaAway).toBeGreaterThan(
+      lowScoring.lambdaHome + lowScoring.lambdaAway + 0.6,
+    );
+
+    const rec = parseTotalixRecordStrength("12-2-1");
+    expect(rec.winPct).toBeGreaterThan(0.78);
+    expect(rec.reliability).toBe(1);
+
+    const regimes = [
+      { lambdaHomeGoals: 2.35, lambdaAwayGoals: 0.85 },
+      { lambdaHomeGoals: 0.9, lambdaAwayGoals: 2.2 },
+      { lambdaHomeGoals: 0.85, lambdaAwayGoals: 0.82 },
+      { lambdaHomeGoals: 1.65, lambdaAwayGoals: 1.62 },
+    ];
+    for (const r of regimes) {
+      const p = analyzeTotalixMatch({
+        ...r,
+        lambdaHomeCorners: 5.5,
+        lambdaAwayCorners: 4.5,
+        tempoMultiplier: 1.0,
+        dcRho: -0.055,
+        dispersionR: 15,
+        monteCarloTrials: 2000,
+      });
+      expect(p.mostLikelyScore.outcome).toBe(p.threeWay.recommended);
+    }
   });
 });

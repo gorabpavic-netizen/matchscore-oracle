@@ -76,7 +76,7 @@ export function ExactScoreTab({
   const [selectedLeague, setSelectedLeague] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [predictionMode] = useState<"realistic" | "value">("realistic");
-  const [scoreSelection, setScoreSelection] = useState<"pure" | "cluster">("pure");
+  const [scoreSelection, setScoreSelection] = useState<"pure" | "cluster">("cluster");
   const [expandHeatmap, setExpandHeatmap] = useState(false);
   const [expandPillars, setExpandPillars] = useState(true);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -127,10 +127,7 @@ export function ExactScoreTab({
   }, [publishedList]);
 
   // Group ALL loaded ESPN fixtures across the next 7 days (zero truncation)
-  const dayGroups = useMemo(
-    () => groupFixturesByDay(fixtures, timeZone),
-    [fixtures, timeZone],
-  );
+  const dayGroups = useMemo(() => groupFixturesByDay(fixtures, timeZone), [fixtures, timeZone]);
   const leagueOptions = useMemo(() => getUniqueLeagues(fixtures), [fixtures]);
 
   // Filtered 7-day slate matching active day / league / search
@@ -331,7 +328,9 @@ export function ExactScoreTab({
     toast.success(
       t(
         override ? "Prediction edited and published!" : "Prediction published successfully!",
-        override ? "Predikcija uspješno ispravljena i objavljena!" : "Predikcija uspješno objavljena!",
+        override
+          ? "Predikcija uspješno ispravljena i objavljena!"
+          : "Predikcija uspješno objavljena!",
       ),
     );
   };
@@ -458,11 +457,7 @@ export function ExactScoreTab({
             </button>
           </div>
 
-          <button
-            className="primary-button"
-            disabled={loadingFixtures}
-            onClick={onRefreshFixtures}
-          >
+          <button className="primary-button" disabled={loadingFixtures} onClick={onRefreshFixtures}>
             <RefreshCw size={15} className={loadingFixtures ? "animate-spin" : ""} />
             {t("Refresh 7-day ESPN", "Osvježi 7 dana ESPN")}
           </button>
@@ -496,7 +491,9 @@ export function ExactScoreTab({
                   );
                 }
               } catch {
-                toast.error(t("Could not download ZIP file.", "Nije moguće preuzeti ZIP datoteku."));
+                toast.error(
+                  t("Could not download ZIP file.", "Nije moguće preuzeti ZIP datoteku."),
+                );
               }
             }}
           >
@@ -691,7 +688,10 @@ export function ExactScoreTab({
             <div className="rounded-xl border border-border bg-card p-12 text-center space-y-3">
               <Loader2 size={34} className="mx-auto text-primary animate-spin" />
               <h3 className="text-lg font-bold text-foreground">
-                {t("Loading next 7 days from ESPN...", "Učitavanje utakmica za narednih 7 dana s ESPN-a...")}
+                {t(
+                  "Loading next 7 days from ESPN...",
+                  "Učitavanje utakmica za narednih 7 dana s ESPN-a...",
+                )}
               </h3>
               <p className="text-sm text-muted-foreground max-w-md mx-auto">
                 {t(
@@ -820,8 +820,8 @@ export function ExactScoreTab({
                           {currentEval.pillars.h2hSummary}
                         </div>
                         <span className="text-[10px] text-muted-foreground block">
-                          {t("Weight factor", "Udio u modelu")}:{" "}
-                          {currentEval.pillars.h2hWeightPct}% ({t("Low weight", "Mala težina")})
+                          {t("Weight factor", "Udio u modelu")}: {currentEval.pillars.h2hWeightPct}%
+                          ({t("Low weight", "Mala težina")})
                         </span>
                       </div>
 
@@ -854,7 +854,8 @@ export function ExactScoreTab({
                         <div>
                           <span className="text-muted-foreground">λH : λA = </span>
                           <strong className="text-primary font-bold">
-                            {currentEval.lambdaHome.toFixed(2)} : {currentEval.lambdaAway.toFixed(2)}
+                            {currentEval.lambdaHome.toFixed(2)} :{" "}
+                            {currentEval.lambdaAway.toFixed(2)}
                           </strong>
                         </div>
                         <span className="text-[10px] text-muted-foreground block">
@@ -996,10 +997,7 @@ export function ExactScoreTab({
                     <div className="space-y-1">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1">
                         <Zap size={14} />
-                        {t(
-                          "Main Tip (EaglePredict Banker)",
-                          "Glavni tip · Preporučena oklada",
-                        )}
+                        {t("Main Tip (EaglePredict Banker)", "Glavni tip · Preporučena oklada")}
                       </span>
                       <div className="text-xl font-black text-foreground">
                         {hr ? currentEval.mainTip.titleHr : currentEval.mainTip.titleEn}
@@ -1037,7 +1035,8 @@ export function ExactScoreTab({
                           </strong>{" "}
                           · {t("0.25× Kelly stake", "0,25× Kelly ulog")}:{" "}
                           <strong className="text-foreground tabular-nums">
-                            {currentEval.mainTip.quarterKellyPct && currentEval.mainTip.quarterKellyPct > 0
+                            {currentEval.mainTip.quarterKellyPct &&
+                            currentEval.mainTip.quarterKellyPct > 0
                               ? `${currentEval.mainTip.quarterKellyPct}%`
                               : t("No edge", "Bez ruba")}
                           </strong>
@@ -1126,7 +1125,9 @@ export function ExactScoreTab({
                                 <span>
                                   {h}–{a}
                                 </span>
-                                <span className="text-[9px] opacity-90">{Math.round(p * 100)}%</span>
+                                <span className="text-[9px] opacity-90">
+                                  {Math.round(p * 100)}%
+                                </span>
                               </div>
                             );
                           })}
@@ -1188,7 +1189,10 @@ export function ExactScoreTab({
             <div className="rounded-xl border border-border bg-card p-12 text-center space-y-3">
               <Loader2 size={34} className="mx-auto text-primary animate-spin" />
               <h3 className="text-lg font-bold text-foreground">
-                {t("Loading next 7 days from ESPN...", "Učitavanje utakmica za narednih 7 dana s ESPN-a...")}
+                {t(
+                  "Loading next 7 days from ESPN...",
+                  "Učitavanje utakmica za narednih 7 dana s ESPN-a...",
+                )}
               </h3>
             </div>
           ) : filteredDayGroups.length === 0 ? (
@@ -1200,10 +1204,7 @@ export function ExactScoreTab({
                       "No ESPN matches loaded yet for the next 7 days.",
                       "Još nema učitanih ESPN utakmica za narednih 7 dana.",
                     )
-                  : t(
-                      "No matches match your current filter.",
-                      "Nema utakmica za odabrani filter.",
-                    )}
+                  : t("No matches match your current filter.", "Nema utakmica za odabrani filter.")}
               </p>
               {fixtures.length === 0 && (
                 <button className="primary-button" onClick={onRefreshFixtures}>
@@ -1754,10 +1755,7 @@ export function ExactScoreTab({
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                className="secondary-button text-xs"
-                onClick={() => setManualResultId(null)}
-              >
+              <button className="secondary-button text-xs" onClick={() => setManualResultId(null)}>
                 {t("Cancel", "Odustani")}
               </button>
               <button

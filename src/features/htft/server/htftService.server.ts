@@ -179,7 +179,10 @@ export async function refreshDailySchedule(force = false): Promise<void> {
           !fetched.leagueSlug.includes("::") &&
           !fetched.leagueSlug.startsWith("league-")
         ) {
-          leagueCache[bucketKey] = { slug: fetched.leagueSlug, name: fetched.leagueName };
+          leagueCache[bucketKey] = {
+            slug: fetched.leagueSlug,
+            name: fetched.leagueName,
+          };
         }
         return fetched;
       });
@@ -360,7 +363,12 @@ export async function getHtFtDashboard(forceRefresh = false): Promise<HtFtDashbo
   for (const m of slateMatches) {
     const cur = leagueMap.get(m.leagueSlug);
     if (cur) cur.count += 1;
-    else leagueMap.set(m.leagueSlug, { slug: m.leagueSlug, name: m.leagueName, count: 1 });
+    else
+      leagueMap.set(m.leagueSlug, {
+        slug: m.leagueSlug,
+        name: m.leagueName,
+        count: 1,
+      });
   }
   const leagues = [...leagueMap.values()].sort((a, b) => b.count - a.count);
 

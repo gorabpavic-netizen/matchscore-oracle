@@ -41,11 +41,7 @@ export function addDaysToKey(dayKey: string, offset: number): string {
 }
 
 /** Returns the exact 7-day label used in the day filter bar. */
-export function formatDayTabLabel(
-  dayKey: string,
-  todayKey: string,
-  lang: "en" | "hr",
-): string {
+export function formatDayTabLabel(dayKey: string, todayKey: string, lang: "en" | "hr"): string {
   if (dayKey === todayKey) return lang === "hr" ? "Danas" : "Today";
   if (dayKey === addDaysToKey(todayKey, 1)) return lang === "hr" ? "Sutra" : "Tomorrow";
   const parts = dayKey.split("-").map(Number);

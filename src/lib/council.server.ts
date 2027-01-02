@@ -110,19 +110,16 @@ async function callSlot(slot: SlotPlan, dossier: string): Promise<string | null>
   const system = roleSystemPrompt(slot.agentId);
   try {
     if (slot.provider === "gemini") {
-      const r = await fetch(
-        `${GEMINI}/models/${encodeURIComponent(slot.model)}:generateContent`,
-        {
-          method: "POST",
-          headers: { "x-goog-api-key": slot.key, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: dossier }] }],
-            generationConfig: { temperature: 0.35, responseMimeType: "application/json" },
-          }),
-          signal: AbortSignal.timeout(40000),
-        },
-      );
+      const r = await fetch(`${GEMINI}/models/${encodeURIComponent(slot.model)}:generateContent`, {
+        method: "POST",
+        headers: { "x-goog-api-key": slot.key, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts: [{ text: dossier }] }],
+          generationConfig: { temperature: 0.35, responseMimeType: "application/json" },
+        }),
+        signal: AbortSignal.timeout(40000),
+      });
       if (!r.ok) return null;
       const body = (await r.json().catch(() => null)) as {
         candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
@@ -187,7 +184,11 @@ async function buildSlotPlans(keys: KeyInput): Promise<SlotPlan[]> {
     }
     if (!chosen.length) chosen.push(FREE_ROUTER);
     for (const id of chosen) {
-      const short = id.replace(/:free$/, "").split("/").pop() ?? id;
+      const short =
+        id
+          .replace(/:free$/, "")
+          .split("/")
+          .pop() ?? id;
       pool.push({
         provider: "openrouter",
         key: keys.key,

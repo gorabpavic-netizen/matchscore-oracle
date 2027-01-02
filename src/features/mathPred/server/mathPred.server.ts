@@ -298,6 +298,18 @@ function mergeOdds(a: EspnRawOdds, b: EspnRawOdds): EspnRawOdds {
   };
 }
 
+function pickBestOddsStruct(
+  list: Array<EspnOddsStruct | null | undefined> | undefined,
+): EspnRawOdds {
+  if (!Array.isArray(list) || list.length === 0) return parseOddsStruct(undefined);
+  let acc = parseOddsStruct(undefined);
+  for (const item of list) {
+    if (!item) continue;
+    acc = mergeOdds(acc, parseOddsStruct(item));
+  }
+  return acc;
+}
+
 function extractRecentFromSummary(
   summary: EspnSummaryData | null,
   teamId: string,
@@ -380,10 +392,7 @@ function buildHistoricalPoolRecord(
   const { htHome, htAway } = extractHtFromSummary(summary);
   const actualHtFt: HtFtCode | null = computeActualHtFt(htHome, htAway, scoreHome, scoreAway);
 
-  const odds = mergeOdds(
-    parseOddsStruct(comp.odds?.[0]),
-    parseOddsStruct(summary?.pickcenter?.[0]),
-  );
+  const odds = mergeOdds(pickBestOddsStruct(comp.odds), pickBestOddsStruct(summary?.pickcenter));
   const mkt1x2 = devigThreeWay(odds.homeOdd, odds.drawOdd, odds.awayOdd);
   const mktOu = odds.overLine === 2.5 ? devigTwoWay(odds.overOdd, odds.underOdd) : null;
 
@@ -534,20 +543,20 @@ export async function getMathPredDaily(
   // Sort chronologically
   dayEvents.sort((a, b) => new Date(a.date ?? 0).getTime() - new Date(b.date ?? 0).getTime());
 
-  // Hydrate summaries for up to 20 matches (prioritizing ones with odds or finished needing HT score)
+  // Hydrate summaries for up to 56 matches (prioritizing ones with odds or finished needing HT score)
   const toHydrate = [...dayEvents]
     .sort((a, b) => {
-      const aO = a.competitions?.[0]?.odds?.[0] ? 1 : 0;
-      const bO = b.competitions?.[0]?.odds?.[0] ? 1 : 0;
+      const aO = a.competitions?.[0]?.odds?.some(Boolean) ? 1 : 0;
+      const bO = b.competitions?.[0]?.odds?.some(Boolean) ? 1 : 0;
       if (aO !== bO) return bO - aO;
       const aF = a.competitions?.[0]?.status?.type?.state === "post" ? 1 : 0;
       const bF = b.competitions?.[0]?.status?.type?.state === "post" ? 1 : 0;
       return bF - aF;
     })
-    .slice(0, 20);
+    .slice(0, 56);
 
   const daySummaryMap = new Map<string, EspnSummaryData | null>();
-  await mapLimit(toHydrate, 5, async (ev) => {
+  await mapLimit(toHydrate, 8, async (ev) => {
     const id = ev.id ?? "";
     const ttl =
       ev.competitions?.[0]?.status?.type?.state === "post" ? 60 * 60 * 1000 : 12 * 60 * 1000;
@@ -571,7 +580,7 @@ export async function getMathPredDaily(
       statusKind === "planned" ? { htHome: null, htAway: null } : extractHtFromSummary(sum);
     const scoreHome = statusKind === "planned" ? null : parseNum(home.score);
     const scoreAway = statusKind === "planned" ? null : parseNum(away.score);
-    const odds = mergeOdds(parseOddsStruct(comp?.odds?.[0]), parseOddsStruct(sum?.pickcenter?.[0]));
+    const odds = mergeOdds(pickBestOddsStruct(comp?.odds), pickBestOddsStruct(sum?.pickcenter));
 
     const leagueSlug =
       comp?.odds?.[0]?.moneyline?.home?.close?.link?.tracking?.tags?.league ??

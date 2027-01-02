@@ -1,10 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  adjustedLambdas,
-  calculatePrediction,
-  oddsFromAverages,
-} from "./calculationEngine";
+import { adjustedLambdas, calculatePrediction, oddsFromAverages } from "./calculationEngine";
 import {
   buildSuggestedTicket,
   buildTicketPicks,
@@ -136,15 +132,39 @@ test("readEspnSummaryContext parses form, records, goal averages, and home-first
       {
         team: { id: "10" },
         events: [
-          { homeTeamId: "10", awayTeamId: "99", homeTeamScore: "2", awayTeamScore: "0", gameResult: "W" },
-          { homeTeamId: "88", awayTeamId: "10", homeTeamScore: "1", awayTeamScore: "3", gameResult: "W" },
+          {
+            homeTeamId: "10",
+            awayTeamId: "99",
+            homeTeamScore: "2",
+            awayTeamScore: "0",
+            gameResult: "W",
+          },
+          {
+            homeTeamId: "88",
+            awayTeamId: "10",
+            homeTeamScore: "1",
+            awayTeamScore: "3",
+            gameResult: "W",
+          },
         ],
       },
       {
         team: { id: "20" },
         events: [
-          { homeTeamId: "20", awayTeamId: "77", homeTeamScore: "0", awayTeamScore: "2", gameResult: "L" },
-          { homeTeamId: "66", awayTeamId: "20", homeTeamScore: "1", awayTeamScore: "1", gameResult: "D" },
+          {
+            homeTeamId: "20",
+            awayTeamId: "77",
+            homeTeamScore: "0",
+            awayTeamScore: "2",
+            gameResult: "L",
+          },
+          {
+            homeTeamId: "66",
+            awayTeamId: "20",
+            homeTeamScore: "1",
+            awayTeamScore: "1",
+            gameResult: "D",
+          },
         ],
       },
     ],

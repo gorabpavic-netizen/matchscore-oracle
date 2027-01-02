@@ -157,12 +157,30 @@ export const entrySchema = z.object({
   id: z.string().uuid(),
   time: z.string().datetime(),
   odds: oddsSchema,
-   options: z.object({
+  options: z.object({
     stats: statsSchema.optional(),
     context: z.record(z.string(), z.boolean()).optional(),
     league: z.string().max(100).optional(),
     estimated: z.boolean().optional(),
-    estimatedMarkets: z.array(z.enum(["home", "draw", "away", "bttsYes", "bttsNo", "over25", "under25", "over15", "under15", "over35", "under35", "homeScores", "awayScores"])).optional(),
+    estimatedMarkets: z
+      .array(
+        z.enum([
+          "home",
+          "draw",
+          "away",
+          "bttsYes",
+          "bttsNo",
+          "over25",
+          "under25",
+          "over15",
+          "under15",
+          "over35",
+          "under35",
+          "homeScores",
+          "awayScores",
+        ]),
+      )
+      .optional(),
   }),
   favorite: z.boolean(),
   homeTeam: z.string().max(100).optional(),
@@ -184,7 +202,7 @@ export function hydrateEntry(value: unknown): Entry {
     ...e,
     result: calculatePrediction(e.odds, {
       ...e.options,
-      ...(e.options.league ?? e.league ? { league: e.options.league ?? e.league } : {}),
+      ...((e.options.league ?? e.league) ? { league: e.options.league ?? e.league } : {}),
     }),
   };
 }

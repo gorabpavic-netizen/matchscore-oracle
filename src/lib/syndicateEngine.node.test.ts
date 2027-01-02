@@ -49,7 +49,10 @@ describe("syndicateEngine scoring & feature engineering", () => {
     const rpsFarMiss = rankedProbabilityScore(confidentHome, "2");
 
     assert.ok(rpsHit < 0.1, `expected low RPS on hit, got ${rpsHit}`);
-    assert.ok(rpsNearMiss < rpsFarMiss, `draw miss (${rpsNearMiss}) must score better than away miss (${rpsFarMiss})`);
+    assert.ok(
+      rpsNearMiss < rpsFarMiss,
+      `draw miss (${rpsNearMiss}) must score better than away miss (${rpsFarMiss})`,
+    );
     assert.equal(rankedProbabilityScore({ home: 1 / 3, draw: 1 / 3, away: 1 / 3 }, "X"), 0.1111);
   });
 
@@ -122,7 +125,10 @@ describe("6-segment Markov HT/FT matrix & downstream integration", () => {
     const tired = computeMarkovHtFtMatrix(1.75, 0.95, { homeFatigue: true });
     const fresh11 = fresh.matrix.find((c) => c.code === "1/1")!.probability;
     const tired11 = tired.matrix.find((c) => c.code === "1/1")!.probability;
-    assert.ok(tired11 < fresh11, `expected fatigued favorite 1/1 (${tired11}) < fresh (${fresh11})`);
+    assert.ok(
+      tired11 < fresh11,
+      `expected fatigued favorite 1/1 (${tired11}) < fresh (${fresh11})`,
+    );
   });
 
   it("wires Top-3 coverage, reversal shrinkage, fatigue alerts, and 100k MC seamlessly", () => {

@@ -102,8 +102,18 @@ const MODEL_META: FreeSlotMeta[] = [
     roleEn: "Stats, form & context",
     attempts: [
       { model: "gemini-helium", display: "Gemini Helium", thinking: "minimal", timeoutMs: 6_000 },
-      { model: "gemini-3-flash-preview", display: "Gemini 3 Flash", thinking: "minimal", timeoutMs: 14_000 },
-      { model: "gemini-3.5-flash-lite", display: "Gemini 3.5 Flash Lite", thinking: "minimal", timeoutMs: 12_000 },
+      {
+        model: "gemini-3-flash-preview",
+        display: "Gemini 3 Flash",
+        thinking: "minimal",
+        timeoutMs: 14_000,
+      },
+      {
+        model: "gemini-3.5-flash-lite",
+        display: "Gemini 3.5 Flash Lite",
+        thinking: "minimal",
+        timeoutMs: 12_000,
+      },
     ],
   },
   {
@@ -112,9 +122,24 @@ const MODEL_META: FreeSlotMeta[] = [
     roleHr: "Duboka taktička i rizik analiza",
     roleEn: "Tactical & risk critique",
     attempts: [
-      { model: "gemini-4-hydrogen", display: "Gemini 4 Hydrogen", thinking: "low", timeoutMs: 7_000 },
-      { model: "gemini-3-flash-preview", display: "Gemini 3 Flash", thinking: "low", timeoutMs: 14_000 },
-      { model: "gemini-3.5-flash-lite", display: "Gemini 3.5 Flash Lite", thinking: "minimal", timeoutMs: 12_000 },
+      {
+        model: "gemini-4-hydrogen",
+        display: "Gemini 4 Hydrogen",
+        thinking: "low",
+        timeoutMs: 7_000,
+      },
+      {
+        model: "gemini-3-flash-preview",
+        display: "Gemini 3 Flash",
+        thinking: "low",
+        timeoutMs: 14_000,
+      },
+      {
+        model: "gemini-3.5-flash-lite",
+        display: "Gemini 3.5 Flash Lite",
+        thinking: "minimal",
+        timeoutMs: 12_000,
+      },
     ],
   },
   {
@@ -123,19 +148,26 @@ const MODEL_META: FreeSlotMeta[] = [
     roleHr: "Brzi tržišni konsenzus",
     roleEn: "Fast market consensus",
     attempts: [
-      { model: "gemini-3.5-flash-lite", display: "Gemini 3.5 Flash Lite", thinking: "minimal", timeoutMs: 10_000 },
-      { model: "gemini-3-flash-preview", display: "Gemini 3 Flash", thinking: "minimal", timeoutMs: 12_000 },
+      {
+        model: "gemini-3.5-flash-lite",
+        display: "Gemini 3.5 Flash Lite",
+        thinking: "minimal",
+        timeoutMs: 10_000,
+      },
+      {
+        model: "gemini-3-flash-preview",
+        display: "Gemini 3 Flash",
+        thinking: "minimal",
+        timeoutMs: 12_000,
+      },
     ],
   },
 ];
 
 function getGeminiClient(userApiKey?: string): GoogleGenAI | null {
-  const serverKey =
-    process.env["GEMINI_API_KEY"]?.trim() ||
-    process.env["GOOGLE_API_KEY"]?.trim();
+  const serverKey = process.env["GEMINI_API_KEY"]?.trim() || process.env["GOOGLE_API_KEY"]?.trim();
   const fallbackKey = userApiKey?.trim();
-  const safeFallback =
-    fallbackKey && /^[\w.-]{20,300}$/.test(fallbackKey) ? fallbackKey : "";
+  const safeFallback = fallbackKey && /^[\w.-]{20,300}$/.test(fallbackKey) ? fallbackKey : "";
   const apiKey = serverKey || safeFallback;
   if (!apiKey) return null;
   return new GoogleGenAI({
@@ -219,15 +251,7 @@ const SLIP_SCHEMA = {
           riskLevel: { type: "string", enum: ["low", "medium", "high"] },
           modelNote: { type: "string" },
         },
-        required: [
-          "home",
-          "away",
-          "league",
-          "market",
-          "selection",
-          "riskLevel",
-          "modelNote",
-        ],
+        required: ["home", "away", "league", "market", "selection", "riskLevel", "modelNote"],
       },
     },
     overallRisk: { type: "string", enum: ["low", "medium", "high"] },
@@ -255,20 +279,20 @@ export type GgConsensusInput = {
   homeRecord?: string | undefined;
   awayRecord?: string | undefined;
   h2h?: string | undefined;
-  bookOdds?: {
-    home?: number | undefined;
-    draw?: number | undefined;
-    away?: number | undefined;
-    over25?: number | undefined;
-    bttsYes?: number | undefined;
-  } | undefined;
+  bookOdds?:
+    | {
+        home?: number | undefined;
+        draw?: number | undefined;
+        away?: number | undefined;
+        over25?: number | undefined;
+        bttsYes?: number | undefined;
+      }
+    | undefined;
   userApiKey?: string | undefined;
 };
 
 /** Runs 3 latest free-tier Gemini models concurrently for independent match consensus. */
-export async function runGgAiConsensus(
-  input: GgConsensusInput,
-): Promise<GgConsensusResponse> {
+export async function runGgAiConsensus(input: GgConsensusInput): Promise<GgConsensusResponse> {
   const ai = getGeminiClient(input.userApiKey);
   const generatedAt = new Date().toISOString();
   if (!ai) {
@@ -488,7 +512,10 @@ export async function scanBetSlipImage(input: {
         league: String(m.league || "").slice(0, 80),
         market: String(m.market || "").slice(0, 60),
         selection: String(m.selection || "").slice(0, 60),
-        odd: typeof m.odd === "number" && Number.isFinite(m.odd) && m.odd > 1.01 ? Math.round(m.odd * 100) / 100 : null,
+        odd:
+          typeof m.odd === "number" && Number.isFinite(m.odd) && m.odd > 1.01
+            ? Math.round(m.odd * 100) / 100
+            : null,
         riskLevel: m.riskLevel === "low" || m.riskLevel === "medium" ? m.riskLevel : "high",
         modelNote: String(m.modelNote || "").slice(0, 260),
       }));
@@ -504,7 +531,10 @@ export async function scanBetSlipImage(input: {
         modelUsed: candidate.display,
         matches,
         combinedOdd,
-        overallRisk: parsed.overallRisk === "low" || parsed.overallRisk === "medium" ? parsed.overallRisk : "high",
+        overallRisk:
+          parsed.overallRisk === "low" || parsed.overallRisk === "medium"
+            ? parsed.overallRisk
+            : "high",
         summary: String(parsed.summary || "").slice(0, 600),
         warning: String(parsed.warning || "").slice(0, 400),
       };
@@ -548,8 +578,12 @@ export async function fetchGgBasketballBoard(): Promise<GgBasketballResponse> {
       const comps = Array.isArray(ev["competitions"]) ? ev["competitions"] : [];
       const comp = (comps[0] ?? {}) as Record<string, unknown>;
       const competitors = Array.isArray(comp["competitors"]) ? comp["competitors"] : [];
-      const homeObj = competitors.find((c) => (c as Record<string, unknown>)["homeAway"] === "home") as Record<string, unknown> | undefined;
-      const awayObj = competitors.find((c) => (c as Record<string, unknown>)["homeAway"] === "away") as Record<string, unknown> | undefined;
+      const homeObj = competitors.find(
+        (c) => (c as Record<string, unknown>)["homeAway"] === "home",
+      ) as Record<string, unknown> | undefined;
+      const awayObj = competitors.find(
+        (c) => (c as Record<string, unknown>)["homeAway"] === "away",
+      ) as Record<string, unknown> | undefined;
       if (!homeObj || !awayObj) continue;
 
       const hTeam = (homeObj["team"] ?? {}) as Record<string, unknown>;
@@ -580,7 +614,9 @@ export async function fetchGgBasketballBoard(): Promise<GgBasketballResponse> {
         detail: String(statusType["shortDetail"] ?? statusType["detail"] ?? ""),
         kickoff: String(ev["date"] ?? ""),
         ...(typeof firstOdd["details"] === "string" ? { spread: firstOdd["details"] } : {}),
-        ...(typeof firstOdd["overUnder"] === "number" ? { totalLine: `O/U ${firstOdd["overUnder"]}` } : {}),
+        ...(typeof firstOdd["overUnder"] === "number"
+          ? { totalLine: `O/U ${firstOdd["overUnder"]}` }
+          : {}),
       });
     }
 

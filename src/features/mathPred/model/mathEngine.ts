@@ -133,12 +133,16 @@ export function buildFullTimeMatrix(
   homeWin: number;
   draw: number;
   awayWin: number;
+  over15: number;
   over25: number;
   under25: number;
+  over35: number;
+  over45: number;
   bttsYes: number;
   bttsNo: number;
   spreadProbs: Record<string, number>;
   exactScores: Array<{ score: string; prob: number }>;
+  coherentExact: { score: string; prob: number };
 } {
   const pH = poissonPmf(lh, MAX_FT_GOALS);
   const pA = poissonPmf(la, MAX_FT_GOALS);
@@ -157,39 +161,99 @@ export function buildFullTimeMatrix(
   let homeWin = 0;
   let draw = 0;
   let awayWin = 0;
+  let over15 = 0;
   let over25 = 0;
+  let over35 = 0;
+  let over45 = 0;
   let bttsYes = 0;
   let hMinus15 = 0;
   let hMinus05 = 0;
   let hPlus05 = 0;
   let hPlus15 = 0;
-  const exactScores: Array<{ score: string; prob: number }> = [];
+  const exactCells: Array<{ h: number; a: number; score: string; prob: number }> = [];
 
   for (let h = 0; h <= MAX_FT_GOALS; h += 1) {
     for (let a = 0; a <= MAX_FT_GOALS; a += 1) {
       const p = (grid[h]?.[a] ?? 0) / (total || 1);
       const diff = h - a;
+      const tot = h + a;
       if (diff > 0) homeWin += p;
       else if (diff === 0) draw += p;
       else awayWin += p;
-      if (h + a >= 3) over25 += p;
+      if (tot >= 2) over15 += p;
+      if (tot >= 3) over25 += p;
+      if (tot >= 4) over35 += p;
+      if (tot >= 5) over45 += p;
       if (h >= 1 && a >= 1) bttsYes += p;
       if (diff > 1.5) hMinus15 += p;
       if (diff > 0.5) hMinus05 += p;
       if (diff > -0.5) hPlus05 += p;
       if (diff > -1.5) hPlus15 += p;
-      exactScores.push({ score: `${h}-${a}`, prob: p });
+      exactCells.push({ h, a, score: `${h}-${a}`, prob: p });
     }
   }
 
-  exactScores.sort((x, y) => y.prob - x.prob);
+  exactCells.sort((x, y) => y.prob - x.prob);
+  const exactScores = exactCells.slice(0, 6).map(({ score, prob }) => ({ score, prob }));
+
+  // Outcome-coherent, goal-tempo-aware exact score (eliminates raw Poisson 1-1 collapse)
+  const expectedTotal = lh + la;
+  const favored: "1" | "X" | "2" =
+    homeWin >= awayWin + 0.055 && homeWin >= 0.39
+      ? "1"
+      : awayWin >= homeWin + 0.055 && awayWin >= 0.39
+        ? "2"
+        : "X";
+  let th = 1;
+  let ta = 1;
+  if (favored === "X") {
+    if (expectedTotal < 2.15) {
+      th = 0;
+      ta = 0;
+    } else if (expectedTotal >= 3.15 || (expectedTotal >= 2.95 && bttsYes >= 0.6)) {
+      th = 2;
+      ta = 2;
+    } else {
+      th = 1;
+      ta = 1;
+    }
+  } else if (favored === "1") {
+    let h = Math.round(lh);
+    let a = Math.round(la);
+    if (a === 1 && la < 1.02 && bttsYes < 0.55) a = 0;
+    if (h === 2 && lh >= 2.2 && lh - la >= 1.0) h = 3;
+    if (h <= a) {
+      if (expectedTotal < 2.6 && a > 0) a = Math.max(0, h - 1);
+      else h = a + 1;
+    }
+    if (h <= a) h = a + 1;
+    th = clamp(h, 1, 5);
+    ta = clamp(a, 0, 4);
+  } else {
+    let h = Math.round(lh);
+    let a = Math.round(la);
+    if (h === 1 && lh < 1.02 && bttsYes < 0.55) h = 0;
+    if (a === 2 && la >= 2.2 && la - lh >= 1.0) a = 3;
+    if (a <= h) {
+      if (expectedTotal < 2.6 && h > 0) h = Math.max(0, a - 1);
+      else a = h + 1;
+    }
+    if (a <= h) a = h + 1;
+    ta = clamp(a, 1, 5);
+    th = clamp(h, 0, 4);
+  }
+  const pickedExact = exactCells.find((c) => c.h === th && c.a === ta) ??
+    exactCells[0] ?? { score: "1-1", prob: 0.12 };
 
   return {
     homeWin: clamp(homeWin, 0.02, 0.96),
     draw: clamp(draw, 0.02, 0.8),
     awayWin: clamp(awayWin, 0.02, 0.96),
+    over15: clamp(over15, 0.05, 0.99),
     over25: clamp(over25, 0.03, 0.97),
     under25: clamp(1 - over25, 0.03, 0.97),
+    over35: clamp(over35, 0.01, 0.92),
+    over45: clamp(over45, 0.005, 0.85),
     bttsYes: clamp(bttsYes, 0.03, 0.97),
     bttsNo: clamp(1 - bttsYes, 0.03, 0.97),
     spreadProbs: {
@@ -198,28 +262,47 @@ export function buildFullTimeMatrix(
       "+0.5": clamp(hPlus05, 0.02, 0.95),
       "+1.5": clamp(hPlus15, 0.02, 0.95),
     },
-    exactScores: exactScores.slice(0, 6),
+    exactScores,
+    coherentExact: { score: pickedExact.score, prob: pickedExact.prob },
   };
 }
 
+function matrixOverProbForLine(
+  m: ReturnType<typeof buildFullTimeMatrix>,
+  line: number | null,
+): number | null {
+  if (line === null) return null;
+  if (Math.abs(line - 1.5) < 0.06) return m.over15;
+  if (Math.abs(line - 2.5) < 0.06) return m.over25;
+  if (Math.abs(line - 3.5) < 0.06) return m.over35;
+  if (Math.abs(line - 4.5) < 0.06) return m.over45;
+  return null;
+}
+
 /**
- * Calibrates (lh, la) to match devigged 1X2 & O/U 2.5 market probabilities using coordinate search.
+ * Calibrates (lh, la) to match devigged 1X2 & any offered O/U (1.5 / 2.5 / 3.5 / 4.5) market probabilities.
  */
 function fitLambdasToMarket(
   targetHome: number,
   targetDraw: number,
   targetAway: number,
-  targetOver25: number | null,
+  overLine: number | null,
+  targetOver: number | null,
 ): { lh: number; la: number } {
-  let lh = clamp(1.35 + (targetHome - targetAway) * 1.15, 0.35, 3.6);
-  let la = clamp(1.15 + (targetAway - targetHome) * 1.1, 0.3, 3.3);
+  const lineBoost =
+    overLine !== null && targetOver !== null
+      ? (overLine - 2.5) * 0.45 + (targetOver - 0.5) * 0.4
+      : 0;
+  let lh = clamp(1.42 + lineBoost * 0.55 + (targetHome - targetAway) * 1.2, 0.35, 3.8);
+  let la = clamp(1.16 + lineBoost * 0.45 + (targetAway - targetHome) * 1.15, 0.3, 3.4);
 
   const loss = (x: number, y: number): number => {
     const m = buildFullTimeMatrix(x, y);
     let err =
       (m.homeWin - targetHome) ** 2 + (m.draw - targetDraw) ** 2 + (m.awayWin - targetAway) ** 2;
-    if (targetOver25 !== null) {
-      err += (m.over25 - targetOver25) ** 2 * 1.1;
+    const modelOver = matrixOverProbForLine(m, overLine);
+    if (modelOver !== null && targetOver !== null) {
+      err += (modelOver - targetOver) ** 2 * 1.3;
     }
     return err;
   };
@@ -235,6 +318,8 @@ function fitLambdasToMarket(
         [0, -step],
         [step, step],
         [-step, -step],
+        [step, -step],
+        [-step, step],
       ] as const) {
         const nx = clamp(lh + dx, 0.25, 4.2);
         const ny = clamp(la + dy, 0.2, 3.8);
@@ -566,8 +651,33 @@ export function computeWinRateFromHistory(
   };
 }
 
+function parseRecordEdge(rec: string | null): { winPct: number; reliability: number } {
+  if (!rec) return { winPct: 0.5, reliability: 0 };
+  const parts = rec.split("-").map((x) => Number(x.trim()));
+  const w = parts[0] ?? 0;
+  const d = parts[1] ?? 0;
+  const l = parts[2] ?? 0;
+  const n = w + d + l;
+  if (!Number.isFinite(n) || n <= 0) return { winPct: 0.5, reliability: 0 };
+  return {
+    winPct: clamp((w + 0.5 * d) / n, 0.12, 0.88),
+    reliability: clamp(n / 12, 0, 1),
+  };
+}
+
+function leagueGoalBaseline(slug: string): { home: number; away: number } {
+  const s = slug.toLowerCase();
+  if (s === "ger.1" || s === "ned.1") return { home: 1.72, away: 1.32 };
+  if (s === "uefa.champions") return { home: 1.66, away: 1.26 };
+  if (s === "eng.1" || s === "ksa.1") return { home: 1.58, away: 1.24 };
+  if (s === "esp.1" || s === "ita.1" || s === "por.1" || s === "cro.1") {
+    return { home: 1.44, away: 1.08 };
+  }
+  return { home: 1.48, away: 1.16 };
+}
+
 /**
- * Estimates expected match lambdas (FT + 1H/2H splits) from market odds and real team history.
+ * Estimates expected match lambdas (FT + 1H/2H splits) from market odds and real team history/records.
  */
 export function estimateMatchLambdas(match: RawSoccerMatch): {
   lh: number;
@@ -578,17 +688,59 @@ export function estimateMatchLambdas(match: RawSoccerMatch): {
   l2A: number;
   hasMarketOdds: boolean;
 } {
-  const mkt1x2 = devigThreeWay(match.odds.homeOdd, match.odds.drawOdd, match.odds.awayOdd);
-  const mktOu =
-    match.odds.overLine === 2.5 ? devigTwoWay(match.odds.overOdd, match.odds.underOdd) : null;
+  const odds = match.odds ?? {
+    homeOdd: null,
+    drawOdd: null,
+    awayOdd: null,
+    overLine: null,
+    overOdd: null,
+    underOdd: null,
+    spreadLine: null,
+    spreadHomeOdd: null,
+    spreadAwayOdd: null,
+    provider: null,
+  };
+  const mkt1x2 = devigThreeWay(odds.homeOdd, odds.drawOdd, odds.awayOdd);
+  const validOuLine =
+    odds.overLine !== null &&
+    (Math.abs(odds.overLine - 1.5) < 0.06 ||
+      Math.abs(odds.overLine - 2.5) < 0.06 ||
+      Math.abs(odds.overLine - 3.5) < 0.06 ||
+      Math.abs(odds.overLine - 4.5) < 0.06)
+      ? odds.overLine
+      : null;
+  const mktOu = validOuLine !== null ? devigTwoWay(odds.overOdd, odds.underOdd) : null;
 
-  const hProf = teamFormLambda(match.homeRecent, 1.48, 1.2);
-  const aProf = teamFormLambda(match.awayRecent, 1.18, 1.45);
+  const base = leagueGoalBaseline(match.leagueSlug);
+  const hRec = parseRecordEdge(match.homeRecord);
+  const aRec = parseRecordEdge(match.awayRecord);
   const fBonusH = formBonus(match.homeForm);
   const fBonusA = formBonus(match.awayForm);
 
-  const formLh = clamp((hProf.avgFor * aProf.avgAgainst) / 1.32 + fBonusH * 0.45, 0.35, 3.4);
-  const formLa = clamp((aProf.avgFor * hProf.avgAgainst) / 1.32 + fBonusA * 0.45, 0.3, 3.1);
+  const hEdge = (hRec.winPct - 0.5) * hRec.reliability + fBonusH * 0.45;
+  const aEdge = (aRec.winPct - 0.5) * aRec.reliability + fBonusA * 0.45;
+
+  const priorHFor = clamp(base.home * (1 + hEdge * 0.65), 0.6, 2.7);
+  const priorHAg = clamp(base.away * (1 - hEdge * 0.55), 0.55, 2.4);
+  const priorAFor = clamp(base.away * (1 + aEdge * 0.65), 0.5, 2.5);
+  const priorAAg = clamp(base.home * (1 - aEdge * 0.55), 0.6, 2.5);
+
+  const hProf = teamFormLambda(match.homeRecent, priorHFor, priorHAg);
+  const aProf = teamFormLambda(match.awayRecent, priorAFor, priorAAg);
+  const denomAway = Math.max(0.75, base.away);
+  const denomHome = Math.max(0.75, base.home);
+
+  const strengthGap = hEdge - aEdge;
+  const formLh = clamp(
+    ((hProf.avgFor * aProf.avgAgainst) / denomAway) * 0.65 + priorHFor * 0.35 + strengthGap * 0.32,
+    0.35,
+    3.5,
+  );
+  const formLa = clamp(
+    ((aProf.avgFor * hProf.avgAgainst) / denomHome) * 0.65 + priorAFor * 0.35 - strengthGap * 0.28,
+    0.3,
+    3.2,
+  );
 
   let lh = formLh;
   let la = formLa;
@@ -599,10 +751,11 @@ export function estimateMatchLambdas(match: RawSoccerMatch): {
       mkt1x2.home,
       mkt1x2.draw,
       mkt1x2.away,
+      mktOu ? validOuLine : null,
       mktOu ? mktOu.over : null,
     );
     // Sharp market anchor blended with real form data when form sample exists
-    const formWeight = hProf.count >= 3 && aProf.count >= 3 ? 0.22 : 0.08;
+    const formWeight = hProf.count >= 3 && aProf.count >= 3 ? 0.2 : 0.08;
     lh = fitted.lh * (1 - formWeight) + formLh * formWeight;
     la = fitted.la * (1 - formWeight) + formLa * formWeight;
   }
@@ -662,6 +815,18 @@ export function evaluateSoccerMatch(
   match: RawSoccerMatch,
   historyPool: HistoricalBacktestRecord[],
 ): MathPredMatchRow {
+  const odds = match.odds ?? {
+    homeOdd: null,
+    drawOdd: null,
+    awayOdd: null,
+    overLine: null,
+    overOdd: null,
+    underOdd: null,
+    spreadLine: null,
+    spreadHomeOdd: null,
+    spreadAwayOdd: null,
+    provider: null,
+  };
   const { lh, la, l1H, l1A, l2H, l2A, hasMarketOdds } = estimateMatchLambdas(match);
   const ft = buildFullTimeMatrix(lh, la);
   const htftProbs = computeHtFtMatrix(l1H, l1A, l2H, l2A);
@@ -705,46 +870,45 @@ export function evaluateSoccerMatch(
       labelHr: "1 (Domaćin)",
       labelEn: "1 (Home)",
       prob: ft.homeWin,
-      odd: match.odds.homeOdd ?? fairOddFromProb(ft.homeWin, 1.05),
-      oddIsMarket: match.odds.homeOdd !== null,
+      odd: odds.homeOdd ?? fairOddFromProb(ft.homeWin, 1.05),
+      oddIsMarket: odds.homeOdd !== null,
     },
     {
       code: "X",
       labelHr: "X (Neriješeno)",
       labelEn: "X (Draw)",
       prob: ft.draw,
-      odd: match.odds.drawOdd ?? fairOddFromProb(ft.draw, 1.05),
-      oddIsMarket: match.odds.drawOdd !== null,
+      odd: odds.drawOdd ?? fairOddFromProb(ft.draw, 1.05),
+      oddIsMarket: odds.drawOdd !== null,
     },
     {
       code: "2",
       labelHr: "2 (Gost)",
       labelEn: "2 (Away)",
       prob: ft.awayWin,
-      odd: match.odds.awayOdd ?? fairOddFromProb(ft.awayWin, 1.05),
-      oddIsMarket: match.odds.awayOdd !== null,
+      odd: odds.awayOdd ?? fairOddFromProb(ft.awayWin, 1.05),
+      oddIsMarket: odds.awayOdd !== null,
     },
   ];
 
   // Market 3: O/U 2.5
-  const is25Line = match.odds.overLine === 2.5;
+  const is25Line = odds.overLine === 2.5;
   const optOu25: MarketOption[] = [
     {
       code: "O2.5",
       labelHr: "Više od 2.5",
       labelEn: "Over 2.5",
       prob: ft.over25,
-      odd: is25Line && match.odds.overOdd ? match.odds.overOdd : fairOddFromProb(ft.over25, 1.05),
-      oddIsMarket: is25Line && match.odds.overOdd !== null,
+      odd: is25Line && odds.overOdd ? odds.overOdd : fairOddFromProb(ft.over25, 1.05),
+      oddIsMarket: is25Line && odds.overOdd !== null,
     },
     {
       code: "U2.5",
       labelHr: "Manje od 2.5",
       labelEn: "Under 2.5",
       prob: ft.under25,
-      odd:
-        is25Line && match.odds.underOdd ? match.odds.underOdd : fairOddFromProb(ft.under25, 1.05),
-      oddIsMarket: is25Line && match.odds.underOdd !== null,
+      odd: is25Line && odds.underOdd ? odds.underOdd : fairOddFromProb(ft.under25, 1.05),
+      oddIsMarket: is25Line && odds.underOdd !== null,
     },
   ];
 
@@ -769,7 +933,7 @@ export function evaluateSoccerMatch(
   ];
 
   // Market 5: Asian Handicap (use ESPN spread line if available, else -0.5 / +0.5)
-  const spLine = match.odds.spreadLine;
+  const spLine = odds.spreadLine;
   const ahOptions: MarketOption[] = [
     {
       code: "-1.5",
@@ -777,10 +941,10 @@ export function evaluateSoccerMatch(
       labelEn: "Home -1.5",
       prob: ft.spreadProbs["-1.5"] ?? 0.25,
       odd:
-        spLine === -1.5 && match.odds.spreadHomeOdd
-          ? match.odds.spreadHomeOdd
+        spLine === -1.5 && odds.spreadHomeOdd
+          ? odds.spreadHomeOdd
           : fairOddFromProb(ft.spreadProbs["-1.5"] ?? 0.25, 1.05),
-      oddIsMarket: spLine === -1.5 && match.odds.spreadHomeOdd !== null,
+      oddIsMarket: spLine === -1.5 && odds.spreadHomeOdd !== null,
     },
     {
       code: "-0.5",
@@ -788,10 +952,10 @@ export function evaluateSoccerMatch(
       labelEn: "Home -0.5",
       prob: ft.spreadProbs["-0.5"] ?? ft.homeWin,
       odd:
-        spLine === -0.5 && match.odds.spreadHomeOdd
-          ? match.odds.spreadHomeOdd
+        spLine === -0.5 && odds.spreadHomeOdd
+          ? odds.spreadHomeOdd
           : fairOddFromProb(ft.spreadProbs["-0.5"] ?? ft.homeWin, 1.05),
-      oddIsMarket: spLine === -0.5 && match.odds.spreadHomeOdd !== null,
+      oddIsMarket: spLine === -0.5 && odds.spreadHomeOdd !== null,
     },
     {
       code: "+0.5",
@@ -799,10 +963,10 @@ export function evaluateSoccerMatch(
       labelEn: "Home +0.5",
       prob: ft.spreadProbs["+0.5"] ?? ft.homeWin + ft.draw,
       odd:
-        spLine === 0.5 && match.odds.spreadHomeOdd
-          ? match.odds.spreadHomeOdd
+        spLine === 0.5 && odds.spreadHomeOdd
+          ? odds.spreadHomeOdd
           : fairOddFromProb(ft.spreadProbs["+0.5"] ?? ft.homeWin + ft.draw, 1.05),
-      oddIsMarket: spLine === 0.5 && match.odds.spreadHomeOdd !== null,
+      oddIsMarket: spLine === 0.5 && odds.spreadHomeOdd !== null,
     },
     {
       code: "+1.5",
@@ -810,10 +974,10 @@ export function evaluateSoccerMatch(
       labelEn: "Home +1.5",
       prob: ft.spreadProbs["+1.5"] ?? 0.8,
       odd:
-        spLine === 1.5 && match.odds.spreadHomeOdd
-          ? match.odds.spreadHomeOdd
+        spLine === 1.5 && odds.spreadHomeOdd
+          ? odds.spreadHomeOdd
           : fairOddFromProb(ft.spreadProbs["+1.5"] ?? 0.8, 1.05),
-      oddIsMarket: spLine === 1.5 && match.odds.spreadHomeOdd !== null,
+      oddIsMarket: spLine === 1.5 && odds.spreadHomeOdd !== null,
     },
   ];
   // Select the most balanced Asian handicap line near 50-68% probability
@@ -837,7 +1001,7 @@ export function evaluateSoccerMatch(
     probability: Number(ahBest.prob.toFixed(3)),
     odd: ahBest.odd,
     oddIsMarket: ahBest.oddIsMarket,
-    oddsProvider: ahBest.oddIsMarket ? match.odds.provider : null,
+    oddsProvider: ahBest.oddIsMarket ? odds.provider : null,
     winRate: ahWinRate,
     options: ahOptions.map((o) => ({ ...o, prob: Number(o.prob.toFixed(3)) })),
     actualCode: isFinished ? `${match.scoreHome}:${match.scoreAway}` : null,
@@ -846,8 +1010,12 @@ export function evaluateSoccerMatch(
       : null,
   };
 
-  // Market 6: Exact score
-  const exactOptions: MarketOption[] = ft.exactScores.map((s) => ({
+  // Market 6: Exact score (ensure coherent exact score is included & selected as top pick)
+  const exactPool = [...ft.exactScores];
+  if (!exactPool.some((s) => s.score === ft.coherentExact.score)) {
+    exactPool.unshift(ft.coherentExact);
+  }
+  const exactOptions: MarketOption[] = exactPool.map((s) => ({
     code: s.score,
     labelHr: s.score.replace("-", ":"),
     labelEn: s.score.replace("-", ":"),
@@ -855,6 +1023,31 @@ export function evaluateSoccerMatch(
     odd: fairOddFromProb(s.prob, 1.1),
     oddIsMarket: false,
   }));
+  const coherentOpt =
+    exactOptions.find((o) => o.code === ft.coherentExact.score) ?? exactOptions[0]!;
+  const exactWinRate = computeWinRateFromHistory(
+    "exact",
+    coherentOpt.code,
+    coherentOpt.odd,
+    coherentOpt.prob,
+    match.leagueSlug,
+    historyPool,
+    15,
+  );
+  const pickExact: MarketPick = {
+    market: "exact",
+    code: coherentOpt.code,
+    labelHr: coherentOpt.labelHr,
+    labelEn: coherentOpt.labelEn,
+    probability: Number(coherentOpt.prob.toFixed(3)),
+    odd: coherentOpt.odd,
+    oddIsMarket: false,
+    oddsProvider: null,
+    winRate: exactWinRate,
+    options: exactOptions.map((o) => ({ ...o, prob: Number(o.prob.toFixed(3)) })),
+    actualCode: actualExact,
+    isCorrect: actualExact !== null ? actualExact === coherentOpt.code : null,
+  };
 
   // Market 7: Corners O/U 9.5 (Poisson scaled by attacking pace)
   const expectedCorners = clamp(8.2 + (lh + la) * 0.72, 7.8, 12.8);
@@ -910,7 +1103,7 @@ export function evaluateSoccerMatch(
   const htftPick = buildSingleMarketPick(
     "htft",
     htftOptions,
-    match.odds.provider,
+    odds.provider,
     match.leagueSlug,
     historyPool,
     actualHtFt,
@@ -918,7 +1111,7 @@ export function evaluateSoccerMatch(
   const pick1x2 = buildSingleMarketPick(
     "1x2",
     opt1x2,
-    match.odds.provider,
+    odds.provider,
     match.leagueSlug,
     historyPool,
     actual1x2,
@@ -926,7 +1119,7 @@ export function evaluateSoccerMatch(
   const pickOu25 = buildSingleMarketPick(
     "ou25",
     optOu25,
-    match.odds.provider,
+    odds.provider,
     match.leagueSlug,
     historyPool,
     actualOu25,
@@ -934,23 +1127,15 @@ export function evaluateSoccerMatch(
   const pickBtts = buildSingleMarketPick(
     "btts",
     optBtts,
-    match.odds.provider,
+    odds.provider,
     match.leagueSlug,
     historyPool,
     actualBtts,
   );
-  const pickExact = buildSingleMarketPick(
-    "exact",
-    exactOptions,
-    match.odds.provider,
-    match.leagueSlug,
-    historyPool,
-    actualExact,
-  );
   const pickCorners = buildSingleMarketPick(
     "corners",
     optCorners,
-    match.odds.provider,
+    odds.provider,
     match.leagueSlug,
     historyPool,
     null,
@@ -958,7 +1143,7 @@ export function evaluateSoccerMatch(
   const pickCards = buildSingleMarketPick(
     "cards",
     optCards,
-    match.odds.provider,
+    odds.provider,
     match.leagueSlug,
     historyPool,
     null,
@@ -997,7 +1182,7 @@ export function evaluateSoccerMatch(
     lambda2HHome: l2H,
     lambda2HAway: l2A,
     hasMarketOdds,
-    oddsProvider: match.odds.provider,
+    oddsProvider: odds.provider,
     explanationHr,
     explanationEn,
     markets: {

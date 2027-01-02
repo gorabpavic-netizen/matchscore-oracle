@@ -1,12 +1,7 @@
 import type { Odds } from "./calculationEngine";
 
 export type MarketIssue = {
-  code:
-    | "invalid_1x2"
-    | "low_overround"
-    | "high_overround"
-    | "incomplete_pair"
-    | "extreme_price";
+  code: "invalid_1x2" | "low_overround" | "high_overround" | "incomplete_pair" | "extreme_price";
   severity: "warning" | "error";
   en: string;
   hr: string;
@@ -90,4 +85,3 @@ export function validateMarketOdds(odds: Odds): {
     issues,
   };
 }
-

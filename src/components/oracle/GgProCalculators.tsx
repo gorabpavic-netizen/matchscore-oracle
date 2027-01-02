@@ -1,12 +1,5 @@
 import { useState } from "react";
-import {
-  Activity,
-  Calculator,
-  Scale,
-  ShieldCheck,
-  TrendingDown,
-  TrendingUp,
-} from "lucide-react";
+import { Activity, Calculator, Scale, ShieldCheck, TrendingDown, TrendingUp } from "lucide-react";
 import {
   calcArbitrage,
   calcHedge,
@@ -56,9 +49,7 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
   const [curOdd, setCurOdd] = useState("1.88");
 
   const arbRes = calcArbitrage(
-    arbMode === "2way"
-      ? [num(arbOdd1), num(arbOdd2)]
-      : [num(arbOdd1), num(arbOdd2), num(arbOdd3)],
+    arbMode === "2way" ? [num(arbOdd1), num(arbOdd2)] : [num(arbOdd1), num(arbOdd2), num(arbOdd3)],
     num(arbStake),
   );
   const hedgeRes = calcHedge(num(hedgeBackStake), num(hedgeBackOdd), num(hedgeLayOdd));
@@ -125,7 +116,9 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
                 type="button"
                 onClick={() => setArbMode("2way")}
                 className={`rounded-md px-2.5 py-1 font-semibold ${
-                  arbMode === "2way" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  arbMode === "2way"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground"
                 }`}
               >
                 {t("2-way", "2 ishoda")}
@@ -134,7 +127,9 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
                 type="button"
                 onClick={() => setArbMode("3way")}
                 className={`rounded-md px-2.5 py-1 font-semibold ${
-                  arbMode === "3way" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  arbMode === "3way"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground"
                 }`}
               >
                 {t("3-way (1X2)", "3 ishoda (1X2)")}
@@ -164,7 +159,9 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
               />
             </label>
             <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">{arbMode === "2way" ? t("Odd 2", "Kvota 2") : t("Odd X", "Kvota X")}</span>
+              <span className="text-muted-foreground">
+                {arbMode === "2way" ? t("Odd 2", "Kvota 2") : t("Odd X", "Kvota X")}
+              </span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -190,25 +187,39 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
           {arbRes.valid && (
             <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-secondary/30 p-3.5 sm:grid-cols-4">
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Market sum", "Zbroj tržišta")}</div>
-                <div className={`text-lg font-extrabold tabular-nums ${arbRes.isArbitrage ? "text-primary" : "text-destructive"}`}>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Market sum", "Zbroj tržišta")}
+                </div>
+                <div
+                  className={`text-lg font-extrabold tabular-nums ${arbRes.isArbitrage ? "text-primary" : "text-destructive"}`}
+                >
                   {arbRes.impliedSumPct.toFixed(2)}%
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("ROI / Margin", "Profit / Marža")}</div>
-                <div className={`text-lg font-extrabold tabular-nums ${arbRes.isArbitrage ? "text-primary" : "text-destructive"}`}>
-                  {arbRes.profitPct > 0 ? "+" : ""}{arbRes.profitPct.toFixed(2)}%
+                <div className="text-[11px] text-muted-foreground">
+                  {t("ROI / Margin", "Profit / Marža")}
+                </div>
+                <div
+                  className={`text-lg font-extrabold tabular-nums ${arbRes.isArbitrage ? "text-primary" : "text-destructive"}`}
+                >
+                  {arbRes.profitPct > 0 ? "+" : ""}
+                  {arbRes.profitPct.toFixed(2)}%
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Net profit", "Čisti profit")}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Net profit", "Čisti profit")}
+                </div>
                 <div className="text-lg font-extrabold tabular-nums text-foreground">
-                  {arbRes.guaranteedProfit > 0 ? "+" : ""}{arbRes.guaranteedProfit.toFixed(2)}
+                  {arbRes.guaranteedProfit > 0 ? "+" : ""}
+                  {arbRes.guaranteedProfit.toFixed(2)}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Stake split", "Raspodjela uloga")}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Stake split", "Raspodjela uloga")}
+                </div>
                 <div className="text-xs font-bold tabular-nums text-foreground">
                   {arbRes.stakes.map((s, i) => `#${i + 1}: ${s.toFixed(2)}`).join(" · ")}
                 </div>
@@ -253,7 +264,9 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
               />
             </label>
             <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">{t("Hedge odd (live/opposite)", "Protu-kvota (uživo/suprotno)")}</span>
+              <span className="text-muted-foreground">
+                {t("Hedge odd (live/opposite)", "Protu-kvota (uživo/suprotno)")}
+              </span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -266,21 +279,38 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
           {hedgeRes.valid && (
             <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-secondary/30 p-3.5 sm:grid-cols-4">
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Hedge stake", "Protuulog")}</div>
-                <div className="text-lg font-extrabold tabular-nums text-primary">{hedgeRes.hedgeStake.toFixed(2)}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Hedge stake", "Protuulog")}
+                </div>
+                <div className="text-lg font-extrabold tabular-nums text-primary">
+                  {hedgeRes.hedgeStake.toFixed(2)}
+                </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Total outlay", "Ukupno uloženo")}</div>
-                <div className="text-lg font-extrabold tabular-nums text-foreground">{hedgeRes.totalOutlay.toFixed(2)}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Total outlay", "Ukupno uloženo")}
+                </div>
+                <div className="text-lg font-extrabold tabular-nums text-foreground">
+                  {hedgeRes.totalOutlay.toFixed(2)}
+                </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Guaranteed return", "Zajamčen povrat")}</div>
-                <div className="text-lg font-extrabold tabular-nums text-foreground">{hedgeRes.guaranteedReturn.toFixed(2)}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Guaranteed return", "Zajamčen povrat")}
+                </div>
+                <div className="text-lg font-extrabold tabular-nums text-foreground">
+                  {hedgeRes.guaranteedReturn.toFixed(2)}
+                </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Profit (ROI)", "Profit (ROI)")}</div>
-                <div className={`text-lg font-extrabold tabular-nums ${hedgeRes.guaranteedProfit >= 0 ? "text-primary" : "text-destructive"}`}>
-                  {hedgeRes.guaranteedProfit >= 0 ? "+" : ""}{hedgeRes.guaranteedProfit.toFixed(2)} ({hedgeRes.roiPct}%)
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Profit (ROI)", "Profit (ROI)")}
+                </div>
+                <div
+                  className={`text-lg font-extrabold tabular-nums ${hedgeRes.guaranteedProfit >= 0 ? "text-primary" : "text-destructive"}`}
+                >
+                  {hedgeRes.guaranteedProfit >= 0 ? "+" : ""}
+                  {hedgeRes.guaranteedProfit.toFixed(2)} ({hedgeRes.roiPct}%)
                 </div>
               </div>
             </div>
@@ -303,7 +333,9 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">{t("Your probability (%)", "Tvoja vjerojatnost (%)")}</span>
+              <span className="text-muted-foreground">
+                {t("Your probability (%)", "Tvoja vjerojatnost (%)")}
+              </span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -313,7 +345,9 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
               />
             </label>
             <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">{t("Bookmaker odd", "Kvota kladionice")}</span>
+              <span className="text-muted-foreground">
+                {t("Bookmaker odd", "Kvota kladionice")}
+              </span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -348,22 +382,39 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
           {kellyRes.valid && (
             <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-secondary/30 p-3.5 sm:grid-cols-4">
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("EV%", "Očekivana vrijednost")}</div>
-                <div className={`text-lg font-extrabold tabular-nums ${kellyRes.evPct > 0 ? "text-primary" : "text-destructive"}`}>
-                  {kellyRes.evPct > 0 ? "+" : ""}{kellyRes.evPct.toFixed(1)}%
+                <div className="text-[11px] text-muted-foreground">
+                  {t("EV%", "Očekivana vrijednost")}
+                </div>
+                <div
+                  className={`text-lg font-extrabold tabular-nums ${kellyRes.evPct > 0 ? "text-primary" : "text-destructive"}`}
+                >
+                  {kellyRes.evPct > 0 ? "+" : ""}
+                  {kellyRes.evPct.toFixed(1)}%
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Fair odd", "Fer tečaj")}</div>
-                <div className="text-lg font-extrabold tabular-nums text-foreground">{kellyRes.fairOdd.toFixed(2)}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Fair odd", "Fer tečaj")}
+                </div>
+                <div className="text-lg font-extrabold tabular-nums text-foreground">
+                  {kellyRes.fairOdd.toFixed(2)}
+                </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Recommended %", "Preporuka uloga %")}</div>
-                <div className="text-lg font-extrabold tabular-nums text-primary">{kellyRes.recommendedPct.toFixed(2)}%</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Recommended %", "Preporuka uloga %")}
+                </div>
+                <div className="text-lg font-extrabold tabular-nums text-primary">
+                  {kellyRes.recommendedPct.toFixed(2)}%
+                </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Stake amount", "Iznos uloga")}</div>
-                <div className="text-lg font-extrabold tabular-nums text-foreground">{kellyRes.recommendedStake.toFixed(2)}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Stake amount", "Iznos uloga")}
+                </div>
+                <div className="text-lg font-extrabold tabular-nums text-foreground">
+                  {kellyRes.recommendedStake.toFixed(2)}
+                </div>
               </div>
             </div>
           )}
@@ -389,16 +440,24 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
             {convRes.valid && (
               <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-secondary/30 p-3 text-center">
                 <div>
-                  <div className="text-[10px] text-muted-foreground">{t("Implied %", "Vjerojatnost")}</div>
-                  <div className="text-base font-extrabold tabular-nums text-primary">{convRes.impliedPct.toFixed(1)}%</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {t("Implied %", "Vjerojatnost")}
+                  </div>
+                  <div className="text-base font-extrabold tabular-nums text-primary">
+                    {convRes.impliedPct.toFixed(1)}%
+                  </div>
                 </div>
                 <div>
                   <div className="text-[10px] text-muted-foreground">Fractional</div>
-                  <div className="text-base font-extrabold tabular-nums text-foreground">{convRes.fractional}</div>
+                  <div className="text-base font-extrabold tabular-nums text-foreground">
+                    {convRes.fractional}
+                  </div>
                 </div>
                 <div>
                   <div className="text-[10px] text-muted-foreground">American</div>
-                  <div className="text-base font-extrabold tabular-nums text-foreground">{convRes.american}</div>
+                  <div className="text-base font-extrabold tabular-nums text-foreground">
+                    {convRes.american}
+                  </div>
                 </div>
               </div>
             )}
@@ -434,11 +493,22 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/30 p-3 text-xs tabular-nums">
                 <span>
                   {t("Fair", "Fer")}: <strong>{evRes.fairOdd.toFixed(2)}</strong> · Edge:{" "}
-                  <strong>{evRes.edgePct > 0 ? "+" : ""}{evRes.edgePct.toFixed(1)}%</strong>
+                  <strong>
+                    {evRes.edgePct > 0 ? "+" : ""}
+                    {evRes.edgePct.toFixed(1)}%
+                  </strong>
                 </span>
-                <span className={`font-extrabold ${evRes.evPct >= 2 ? "text-primary" : evRes.evPct > 0 ? "text-gold" : "text-destructive"}`}>
-                  EV {evRes.evPct > 0 ? "+" : ""}{evRes.evPct.toFixed(1)}% (
-                  {evRes.evPct >= 2 ? "VALUE ✅" : evRes.evPct > 0 ? t("Thin edge", "Mala prednost") : t("No value", "Nema vrijednosti")})
+                <span
+                  className={`font-extrabold ${evRes.evPct >= 2 ? "text-primary" : evRes.evPct > 0 ? "text-gold" : "text-destructive"}`}
+                >
+                  EV {evRes.evPct > 0 ? "+" : ""}
+                  {evRes.evPct.toFixed(1)}% (
+                  {evRes.evPct >= 2
+                    ? "VALUE ✅"
+                    : evRes.evPct > 0
+                      ? t("Thin edge", "Mala prednost")
+                      : t("No value", "Nema vrijednosti")}
+                  )
                 </span>
               </div>
             )}
@@ -484,17 +554,30 @@ export function GgProCalculators({ lang }: { lang: "en" | "hr" }) {
           {lmRes.valid && (
             <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-secondary/30 p-3.5 sm:grid-cols-4">
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Opening %", "Početna %")}</div>
-                <div className="text-lg font-extrabold tabular-nums text-foreground">{lmRes.openingImpliedPct.toFixed(1)}%</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Opening %", "Početna %")}
+                </div>
+                <div className="text-lg font-extrabold tabular-nums text-foreground">
+                  {lmRes.openingImpliedPct.toFixed(1)}%
+                </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Current %", "Trenutna %")}</div>
-                <div className="text-lg font-extrabold tabular-nums text-foreground">{lmRes.currentImpliedPct.toFixed(1)}%</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Current %", "Trenutna %")}
+                </div>
+                <div className="text-lg font-extrabold tabular-nums text-foreground">
+                  {lmRes.currentImpliedPct.toFixed(1)}%
+                </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">{t("Shift (pp)", "Pomak (pp)")}</div>
-                <div className={`text-lg font-extrabold tabular-nums ${lmRes.shiftPp > 0 ? "text-primary" : lmRes.shiftPp < 0 ? "text-destructive" : "text-muted-foreground"}`}>
-                  {lmRes.shiftPp > 0 ? "+" : ""}{lmRes.shiftPp.toFixed(1)} pp
+                <div className="text-[11px] text-muted-foreground">
+                  {t("Shift (pp)", "Pomak (pp)")}
+                </div>
+                <div
+                  className={`text-lg font-extrabold tabular-nums ${lmRes.shiftPp > 0 ? "text-primary" : lmRes.shiftPp < 0 ? "text-destructive" : "text-muted-foreground"}`}
+                >
+                  {lmRes.shiftPp > 0 ? "+" : ""}
+                  {lmRes.shiftPp.toFixed(1)} pp
                 </div>
               </div>
               <div className="flex items-center">

@@ -18,7 +18,9 @@ function formatDayLabel(ymd: string, todayYmd: string): string {
   if (ymd === todayYmd) return "Danas";
   try {
     const dt = new Date(`${ymd}T12:00:00Z`);
-    const weekday = new Intl.DateTimeFormat("hr-HR", { weekday: "short" }).format(dt);
+    const weekday = new Intl.DateTimeFormat("hr-HR", {
+      weekday: "short",
+    }).format(dt);
     return `${weekday} ${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.`;
   } catch {
     return ymd;

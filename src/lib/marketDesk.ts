@@ -13,16 +13,7 @@ import type { Fixture } from "./appData";
 
 export type DeskMarketId = "btts" | "ou25" | "dc" | "result1x2" | "htft";
 export type DeskRiskLevel = "low" | "medium" | "medium-high" | "high";
-export type HtFtCode =
-  | "1/1"
-  | "1/X"
-  | "1/2"
-  | "X/1"
-  | "X/X"
-  | "X/2"
-  | "2/1"
-  | "2/X"
-  | "2/2";
+export type HtFtCode = "1/1" | "1/X" | "1/2" | "X/1" | "X/X" | "X/2" | "2/1" | "2/X" | "2/2";
 
 export type HtFtCell = {
   code: HtFtCode;
@@ -137,14 +128,19 @@ export function parseScorePair(raw?: string): [number, number] | null {
 
 function formWinRate(form?: string): number | null {
   if (!form) return null;
-  const clean = form.toUpperCase().replace(/[^WDL]/g, "").slice(0, 5);
+  const clean = form
+    .toUpperCase()
+    .replace(/[^WDL]/g, "")
+    .slice(0, 5);
   if (!clean.length) return null;
   let pts = 0;
   for (const ch of clean) pts += ch === "W" ? 3 : ch === "D" ? 1 : 0;
   return pts / (clean.length * 3);
 }
 
-function parseH2hSummary(raw?: string): { avgGoals: number; bttsRate: number; count: number } | null {
+function parseH2hSummary(
+  raw?: string,
+): { avgGoals: number; bttsRate: number; count: number } | null {
   if (!raw) return null;
   const pairs = raw
     .split(",")
@@ -268,7 +264,9 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
     fairOdd: fair(bttsProb),
     bookOdd: bttsBook,
     edgePct: bttsBook ? computeEvPct(bttsProb, bttsBook) : null,
-    ...(bttsKelly && bttsKelly.quarterKellyPct > 0 ? { quarterKellyPct: bttsKelly.quarterKellyPct } : {}),
+    ...(bttsKelly && bttsKelly.quarterKellyPct > 0
+      ? { quarterKellyPct: bttsKelly.quarterKellyPct }
+      : {}),
     risk: "medium",
     outcomesCount: 2,
     prosEn:
@@ -276,10 +274,14 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
         ? [
             `Both sides carry solid scoring expectation (xG ${lh.toFixed(2)}–${la.toFixed(2)}).`,
             ...(h2h && h2h.bttsRate >= 0.5
-              ? [`${Math.round(h2h.bttsRate * 100)}% of last ${h2h.count} H2H meetings saw both teams score.`]
+              ? [
+                  `${Math.round(h2h.bttsRate * 100)}% of last ${h2h.count} H2H meetings saw both teams score.`,
+                ]
               : []),
             ...(fixture.homeAvgAgainst !== undefined && fixture.awayAvgAgainst !== undefined
-              ? [`Recent defenses concede ${fixture.homeAvgAgainst.toFixed(1)} & ${fixture.awayAvgAgainst.toFixed(1)} goals/game.`]
+              ? [
+                  `Recent defenses concede ${fixture.homeAvgAgainst.toFixed(1)} & ${fixture.awayAvgAgainst.toFixed(1)} goals/game.`,
+                ]
               : ["Two-outcome market keeps variance lower than exact score or HT/FT."]),
           ]
         : [
@@ -293,16 +295,22 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
         ? [
             `Obje momčadi imaju solidan napadački potencijal (xG ${lh.toFixed(2)}–${la.toFixed(2)}).`,
             ...(h2h && h2h.bttsRate >= 0.5
-              ? [`U ${Math.round(h2h.bttsRate * 100)}% od zadnjih ${h2h.count} H2H susreta obje momčadi su zabile.`]
+              ? [
+                  `U ${Math.round(h2h.bttsRate * 100)}% od zadnjih ${h2h.count} H2H susreta obje momčadi su zabile.`,
+                ]
               : []),
             ...(fixture.homeAvgAgainst !== undefined && fixture.awayAvgAgainst !== undefined
-              ? [`Obrane u zadnjim susretima primaju ${fixture.homeAvgAgainst.toFixed(1)} i ${fixture.awayAvgAgainst.toFixed(1)} gola po utakmici.`]
+              ? [
+                  `Obrane u zadnjim susretima primaju ${fixture.homeAvgAgainst.toFixed(1)} i ${fixture.awayAvgAgainst.toFixed(1)} gola po utakmici.`,
+                ]
               : ["Tržište s 2 ishoda ima manju varijancu od točnog rezultata ili HT/FT."]),
           ]
         : [
             `Slabiji napadački učinak barem jedne strane (λ ${Math.min(lh, la).toFixed(2)} gola).`,
             ...(h2h && h2h.bttsRate < 0.5
-              ? [`Samo ${Math.round(h2h.bttsRate * 100)}% BTTS u zadnjih ${h2h.count} međusobnih susreta.`]
+              ? [
+                  `Samo ${Math.round(h2h.bttsRate * 100)}% BTTS u zadnjih ${h2h.count} međusobnih susreta.`,
+                ]
               : ["Povišena vjerojatnost da barem jedna momčad sačuva mrežu."]),
           ],
     consEn:
@@ -370,7 +378,9 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
         ? [
             `Ukupni očekivani tempo iznosi ${(lh + la).toFixed(2)} gola — iznad granice 2,5.`,
             ...(h2h && h2h.avgGoals >= 2.6
-              ? [`Međusobni susreti prosječno donose ${h2h.avgGoals.toFixed(2)} gola (${h2h.count} utak.).`]
+              ? [
+                  `Međusobni susreti prosječno donose ${h2h.avgGoals.toFixed(2)} gola (${h2h.count} utak.).`,
+                ]
               : ["Profil utakmice pogoduje otvorenijoj igri s više prilika."]),
           ]
         : [
@@ -406,9 +416,24 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
   const dcX2 = pDraw + pAway;
   const dc12 = pHome + pAway;
   const dcBest = [
-    { pick: "1X", prob: dc1X, en: `${fixture.home} or Draw (1X)`, hr: `${fixture.home} ili remi (1X)` },
-    { pick: "X2", prob: dcX2, en: `Draw or ${fixture.away} (X2)`, hr: `Remi ili ${fixture.away} (X2)` },
-    { pick: "12", prob: dc12, en: `${fixture.home} or ${fixture.away} (12)`, hr: `Netko pobjeđuje (12)` },
+    {
+      pick: "1X",
+      prob: dc1X,
+      en: `${fixture.home} or Draw (1X)`,
+      hr: `${fixture.home} ili remi (1X)`,
+    },
+    {
+      pick: "X2",
+      prob: dcX2,
+      en: `Draw or ${fixture.away} (X2)`,
+      hr: `Remi ili ${fixture.away} (X2)`,
+    },
+    {
+      pick: "12",
+      prob: dc12,
+      en: `${fixture.home} or ${fixture.away} (12)`,
+      hr: `Netko pobjeđuje (12)`,
+    },
   ].sort((a, b) => b.prob - a.prob)[0]!;
   const dcImpliedBook = (() => {
     if (!odds) return null;
@@ -459,9 +484,21 @@ export function evaluateMarketDesk(fixture: Fixture): MarketDeskEvaluation {
 
   // 4) 1X2 Full-Time Result (3 outcomes, Medium-High risk)
   const ftBest = [
-    { pick: "1", prob: pHome, en: `${fixture.home} Win (1)`, hr: `Pobjeda ${fixture.home} (1)`, odd: odds?.home ?? null },
+    {
+      pick: "1",
+      prob: pHome,
+      en: `${fixture.home} Win (1)`,
+      hr: `Pobjeda ${fixture.home} (1)`,
+      odd: odds?.home ?? null,
+    },
     { pick: "X", prob: pDraw, en: "Draw (X)", hr: "Remi (X)", odd: odds?.draw ?? null },
-    { pick: "2", prob: pAway, en: `${fixture.away} Win (2)`, hr: `Pobjeda ${fixture.away} (2)`, odd: odds?.away ?? null },
+    {
+      pick: "2",
+      prob: pAway,
+      en: `${fixture.away} Win (2)`,
+      hr: `Pobjeda ${fixture.away} (2)`,
+      odd: odds?.away ?? null,
+    },
   ].sort((a, b) => b.prob - a.prob)[0]!;
   const ftKelly = ftBest.odd !== null ? computeQuarterKelly(ftBest.prob, ftBest.odd) : null;
   const ftMarket: DeskMarketAnalysis = {
@@ -639,7 +676,7 @@ export function gradeDeskRecord(rec: DeskRecord): Partial<Record<DeskMarketId, b
     const ftChar = outcomeChar(h, a);
     const total = h + a;
     out.btts = (rec.picks.btts.pick === "Yes") === (h >= 1 && a >= 1);
-    out.ou25 = (rec.picks.ou25.pick === "Over 2.5") === (total >= 3);
+    out.ou25 = (rec.picks.ou25.pick === "Over 2.5") === total >= 3;
     const dc = rec.picks.dc.pick;
     out.dc = dc === "1X" ? ftChar !== "2" : dc === "X2" ? ftChar !== "1" : ftChar !== "X";
     out.result1x2 = rec.picks.result1x2.pick === ftChar;

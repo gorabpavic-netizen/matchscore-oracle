@@ -76,4 +76,3 @@ export function eloLambdaFactors(
     awayFactor: Math.round(awayFactor * 1000) / 1000,
   };
 }
-

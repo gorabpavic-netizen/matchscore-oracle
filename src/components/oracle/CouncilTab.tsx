@@ -347,7 +347,11 @@ export function CouncilTab({
     }
   };
 
-  const trackCurrent = (fixture: Fixture, verdicts: AgentVerdict[], consensus: CouncilConsensus) => {
+  const trackCurrent = (
+    fixture: Fixture,
+    verdicts: AgentVerdict[],
+    consensus: CouncilConsensus,
+  ) => {
     upsertRecord(fixture, verdicts, consensus);
     toast.success(
       t(
@@ -371,7 +375,10 @@ export function CouncilTab({
     });
     setManualScores((m) => ({ ...m, [fixtureId]: "" }));
     toast.success(
-      t("Result graded immutably and leaderboard updated.", "Rezultat trajno ocijenjen i tablica ažurirana."),
+      t(
+        "Result graded immutably and leaderboard updated.",
+        "Rezultat trajno ocijenjen i tablica ažurirana.",
+      ),
     );
   };
 
@@ -518,7 +525,10 @@ export function CouncilTab({
               {
                 id: "leaderboard",
                 icon: Trophy,
-                label: t(`7/14/30d Accuracy (${records.length})`, `Uspješnost 7/14/30d (${records.length})`),
+                label: t(
+                  `7/14/30d Accuracy (${records.length})`,
+                  `Uspješnost 7/14/30d (${records.length})`,
+                ),
               },
             ] as const
           ).map((item) => {
@@ -548,7 +558,10 @@ export function CouncilTab({
               [
                 { id: "all", label: t(`All (${counts.all})`, `Sve (${counts.all})`) },
                 { id: "high", label: t(`High (${counts.high})`, `Visoka (${counts.high})`) },
-                { id: "medium", label: t(`Medium (${counts.medium})`, `Srednja (${counts.medium})`) },
+                {
+                  id: "medium",
+                  label: t(`Medium (${counts.medium})`, `Srednja (${counts.medium})`),
+                },
                 { id: "low", label: t(`Low (${counts.low})`, `Niska (${counts.low})`) },
               ] as const
             ).map((opt) => (
@@ -642,8 +655,7 @@ export function CouncilTab({
                           {outcomeBadge(consensus.outcome)} · {consensus.predictedScore}
                         </span>
                         <span className="text-muted-foreground">
-                          {consensus.agreementCount}/{consensus.totalAgents}{" "}
-                          {tracked ? "✓" : ""}
+                          {consensus.agreementCount}/{consensus.totalAgents} {tracked ? "✓" : ""}
                         </span>
                       </div>
                     </button>
@@ -736,15 +748,11 @@ export function CouncilTab({
                       />
                     </div>
                     <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium tabular-nums">
-                      <span className="text-primary">
-                        1 · {pct(activeItem.consensus.homeProb)}
-                      </span>
+                      <span className="text-primary">1 · {pct(activeItem.consensus.homeProb)}</span>
                       <span className="text-amber-300">
                         X · {pct(activeItem.consensus.drawProb)}
                       </span>
-                      <span className="text-sky-300">
-                        2 · {pct(activeItem.consensus.awayProb)}
-                      </span>
+                      <span className="text-sky-300">2 · {pct(activeItem.consensus.awayProb)}</span>
                     </div>
                   </div>
 
@@ -809,7 +817,8 @@ export function CouncilTab({
                           : t("Under 2.5", "Manje od 2.5")}
                       </div>
                       <div className="text-[10px] text-muted-foreground">
-                        {t("Read directly off", "Izvedeno iz")} {activeItem.consensus.predictedScore}
+                        {t("Read directly off", "Izvedeno iz")}{" "}
+                        {activeItem.consensus.predictedScore}
                       </div>
                     </div>
                   </div>
@@ -818,7 +827,10 @@ export function CouncilTab({
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-1.5 text-[11px]">
                       <span className="font-medium text-emerald-400">
                         {activeItem.consensus.noArbitrageOk !== false
-                          ? t("✓ Unified Coherence Guardrail · Σ1X2=100%", "✓ Provjera konzistentnosti · Σ1X2=100%")
+                          ? t(
+                              "✓ Unified Coherence Guardrail · Σ1X2=100%",
+                              "✓ Provjera konzistentnosti · Σ1X2=100%",
+                            )
                           : t("Coherence Check", "Provjera konzistentnosti")}
                       </span>
                       <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
@@ -858,7 +870,10 @@ export function CouncilTab({
                       )}
                       {hasFreeKey
                         ? runningId === activeItem.fixture.id
-                          ? t("Scouting & running 5 free agents…", "Pretražujem i pokrećem 5 agenata…")
+                          ? t(
+                              "Scouting & running 5 free agents…",
+                              "Pretražujem i pokrećem 5 agenata…",
+                            )
                           : t("Run 5 Live Free AI Agents", "Pokreni 5 besplatnih AI agenata")
                         : t("Run with Live Web Scouting", "Pokreni uz web pretragu uživo")}
                     </button>

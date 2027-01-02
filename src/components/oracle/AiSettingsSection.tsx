@@ -293,7 +293,12 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
         </div>
       )}
       <label className="setting-switch">
-        <span>{t("Remember the keys permanently on this device", "Trajno zapamti ključeve na ovom uređaju")}</span>
+        <span>
+          {t(
+            "Remember the keys permanently on this device",
+            "Trajno zapamti ključeve na ovom uređaju",
+          )}
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -322,7 +327,12 @@ export function AiSettingsSection({ settings, update, lang, onOpen }: Props) {
             };
             update(next);
             writeAiSettings(next);
-            toast.success(t("AI keys saved permanently on this device.", "AI ključevi su trajno spremljeni na ovom uređaju."));
+            toast.success(
+              t(
+                "AI keys saved permanently on this device.",
+                "AI ključevi su trajno spremljeni na ovom uređaju.",
+              ),
+            );
           }}
         >
           <BookmarkCheck size={15} />

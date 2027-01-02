@@ -115,7 +115,9 @@ export function OddPulseTab({
   const [fullSimCache, setFullSimCache] = useState<Record<string, MonteCarloSummary>>({});
   const [runningSim, setRunningSim] = useState(false);
   const [manualOdds, setManualOdds] = useState<Record<string, string>>({});
-  const [marketGroup, setMarketGroup] = useState<"ALL" | "1X2" | "BTTS" | "Goals" | "Double" | "Special">("ALL");
+  const [marketGroup, setMarketGroup] = useState<
+    "ALL" | "1X2" | "BTTS" | "Goals" | "Double" | "Special"
+  >("ALL");
 
   // Filters & EV Trap table state
   const [customFilters, setCustomFilters] = useState<SavedFilterPreset[]>(() =>
@@ -223,7 +225,8 @@ export function OddPulseTab({
         markets: base.markets.map((m) => {
           const raw = manualOdds[`${prefix}${m.key}`];
           const parsed = raw ? Number(raw.replace(",", ".")) : NaN;
-          const bookOdd = Number.isFinite(parsed) && parsed > 1.01 && parsed <= 100 ? parsed : m.bookOdd;
+          const bookOdd =
+            Number.isFinite(parsed) && parsed > 1.01 && parsed <= 100 ? parsed : m.bookOdd;
           if (bookOdd === null) return m;
           const ev = m.probability * bookOdd - 1;
           const edgePct = Math.round(ev * 1000) / 10;
@@ -256,7 +259,9 @@ export function OddPulseTab({
 
   const activeSim = useMemo(() => {
     if (!activeFixture) return null;
-    return slateSims.get(activeFixture.id) ?? runMonteCarloMatch(activeFixture, 10_000, activeCustomOdds);
+    return (
+      slateSims.get(activeFixture.id) ?? runMonteCarloMatch(activeFixture, 10_000, activeCustomOdds)
+    );
   }, [activeFixture, slateSims, activeCustomOdds]);
 
   const activeGoalsVerdict = useMemo(() => {
@@ -295,10 +300,13 @@ export function OddPulseTab({
   function trackPick(record: Omit<OddPulseLogRecord, "id" | "lockedAt" | "status">) {
     const id = `${record.fixtureId}-${record.market}-${Date.now()}`;
     const existing = logRecords.some(
-      (r) => r.fixtureId === record.fixtureId && r.market === record.market && r.status === "pending",
+      (r) =>
+        r.fixtureId === record.fixtureId && r.market === record.market && r.status === "pending",
     );
     if (existing) {
-      toast.info(t("Already tracked in the public log.", "Ovaj tip je već zapisan u javnom dnevniku."));
+      toast.info(
+        t("Already tracked in the public log.", "Ovaj tip je već zapisan u javnom dnevniku."),
+      );
       return;
     }
     setLogRecords((prev) => [
@@ -321,7 +329,11 @@ export function OddPulseTab({
         const evalRes = evaluateFilterMatch(f, sim, activeFilter);
         return { fixture: f, sim, evalRes };
       })
-      .sort((a, b) => Number(b.evalRes.matches) - Number(a.evalRes.matches) || b.evalRes.probPct - a.evalRes.probPct);
+      .sort(
+        (a, b) =>
+          Number(b.evalRes.matches) - Number(a.evalRes.matches) ||
+          b.evalRes.probPct - a.evalRes.probPct,
+      );
   }, [fixtures, slateSims, activeFilter]);
 
   function saveCustomFilter() {
@@ -348,7 +360,9 @@ export function OddPulseTab({
   function snapshotOpening(f: Fixture, market: keyof Odds) {
     const price = f.odds?.[market];
     if (!price || price <= 1.01) {
-      toast.error(t("No bookmaker odd available for snapshot.", "Nema kvote za spremanje početne cijene."));
+      toast.error(
+        t("No bookmaker odd available for snapshot.", "Nema kvote za spremanje početne cijene."),
+      );
       return;
     }
     const now = new Date().toISOString();
@@ -359,9 +373,24 @@ export function OddPulseTab({
         next[idx] = { ...next[idx]!, currentOdd: price, updatedAt: now };
         return next;
       }
-      return [{ fixtureId: f.id, market, openingOdd: price, currentOdd: price, recordedAt: now, updatedAt: now }, ...prev];
+      return [
+        {
+          fixtureId: f.id,
+          market,
+          openingOdd: price,
+          currentOdd: price,
+          recordedAt: now,
+          updatedAt: now,
+        },
+        ...prev,
+      ];
     });
-    toast.success(t(`Opening snapshot saved (${price.toFixed(2)}).`, `Početna kvota spremljena (${price.toFixed(2)}).`));
+    toast.success(
+      t(
+        `Opening snapshot saved (${price.toFixed(2)}).`,
+        `Početna kvota spremljena (${price.toFixed(2)}).`,
+      ),
+    );
   }
 
   const evTrapRows = useMemo(
@@ -489,9 +518,7 @@ export function OddPulseTab({
       <div className="mx-5 mb-4 flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground/90">
         <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-400" />
         <p className="leading-relaxed">
-          <strong className="text-amber-300">
-            {t("Reality check:", "Realna napomena:")}
-          </strong>{" "}
+          <strong className="text-amber-300">{t("Reality check:", "Realna napomena:")}</strong>{" "}
           {t(
             "No tool exposes secret 'rigged traps' or guarantees a winning pick. Serious software only measures mispriced odds vs calculated probability and checks whether market moves are backed by real liquidity.",
             "Nijedan alat ne otkriva tajne 'namještene zamke' niti jamči dobitak. Ozbiljan softver mjeri pogrešno postavljenu kvotu u odnosu na izračunatu vjerojatnost i provjerava stoji li iza pada stvarni promet.",
@@ -506,11 +533,36 @@ export function OddPulseTab({
         aria-label={t("OddPulse views", "OddPulse sekcije")}
       >
         {[
-          { id: "goals" as const, en: "BTTS & 2.5 Picks", hr: "BTTS & 2.5 Tipovi", icon: <Target size={14} /> },
-          { id: "sim" as const, en: "100k Sim & Value", hr: "100k Sim & Value", icon: <BarChart3 size={14} /> },
-          { id: "filters" as const, en: "Filters & Drops", hr: "Filtri & Padovi", icon: <Filter size={14} /> },
-          { id: "sharp" as const, en: "Sharp & Moneyway", hr: "Oštre & Moneyway", icon: <Scale size={14} /> },
-          { id: "log" as const, en: "Live & Log", hr: "Uživo & Dnevnik", icon: <Activity size={14} /> },
+          {
+            id: "goals" as const,
+            en: "BTTS & 2.5 Picks",
+            hr: "BTTS & 2.5 Tipovi",
+            icon: <Target size={14} />,
+          },
+          {
+            id: "sim" as const,
+            en: "100k Sim & Value",
+            hr: "100k Sim & Value",
+            icon: <BarChart3 size={14} />,
+          },
+          {
+            id: "filters" as const,
+            en: "Filters & Drops",
+            hr: "Filtri & Padovi",
+            icon: <Filter size={14} />,
+          },
+          {
+            id: "sharp" as const,
+            en: "Sharp & Moneyway",
+            hr: "Oštre & Moneyway",
+            icon: <Scale size={14} />,
+          },
+          {
+            id: "log" as const,
+            en: "Live & Log",
+            hr: "Uživo & Dnevnik",
+            icon: <Activity size={14} />,
+          },
         ].map((item) => (
           <button
             key={item.id}
@@ -546,22 +598,28 @@ export function OddPulseTab({
                   step: "1",
                   titleEn: "Read ≥ 56% Clear Side",
                   titleHr: "1. Traži jasan smjer (≥ 56%)",
-                  bodyEn: "We highlight BTTS Yes/No & Over/Under 2.5 only when simulations show clear separation. Close 50/50 fixtures show Skip.",
-                  bodyHr: "Ističemo BTTS Da/Ne i Više/Manje 2.5 samo kad model vidi odvajanje. Parove blizu 50/50 označavamo s Preskoči.",
+                  bodyEn:
+                    "We highlight BTTS Yes/No & Over/Under 2.5 only when simulations show clear separation. Close 50/50 fixtures show Skip.",
+                  bodyHr:
+                    "Ističemo BTTS Da/Ne i Više/Manje 2.5 samo kad model vidi odvajanje. Parove blizu 50/50 označavamo s Preskoči.",
                 },
                 {
                   step: "2",
                   titleEn: "Check Min. +EV Odd",
                   titleHr: "2. Gledaj min. +EV kvotu",
-                  bodyEn: "Every pick prints the lowest bookmaker odd worth taking. Below that threshold, long-term EV turns negative.",
-                  bodyHr: "Uz svaki par piše najniža kvota koju vrijedi uzeti. Ispod te granice dugoročno ulaziš u minus.",
+                  bodyEn:
+                    "Every pick prints the lowest bookmaker odd worth taking. Below that threshold, long-term EV turns negative.",
+                  bodyHr:
+                    "Uz svaki par piše najniža kvota koju vrijedi uzeti. Ispod te granice dugoročno ulaziš u minus.",
                 },
                 {
                   step: "3",
                   titleEn: "Paste Your Bookie Odd",
                   titleHr: "3. Upiši kvotu kladionice",
-                  bodyEn: "Type the odd from your bookmaker into the match card to see instant Edge % and €10 Expected Value.",
-                  bodyHr: "Upiši kvotu svoje kladionice na kartici para da odmah vidiš stvarni Edge % i EV na ulog od 10 €.",
+                  bodyEn:
+                    "Type the odd from your bookmaker into the match card to see instant Edge % and €10 Expected Value.",
+                  bodyHr:
+                    "Upiši kvotu svoje kladionice na kartici para da odmah vidiš stvarni Edge % i EV na ulog od 10 €.",
                 },
               ].map((tip) => (
                 <div key={tip.step} className="rounded-xl border border-border bg-secondary/30 p-3">
@@ -620,13 +678,19 @@ export function OddPulseTab({
                     ))}
                   </div>
                   <div className="relative w-full sm:w-[220px]">
-                    <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <Search
+                      size={13}
+                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                    />
                     <input
                       type="search"
                       value={goalsSearch}
                       onChange={(e) => setGoalsSearch(e.target.value)}
                       placeholder={t("Search team or league…", "Pretraži tim ili ligu…")}
-                      aria-label={t("Search matches for BTTS and 2.5", "Pretraži utakmice za BTTS i 2.5")}
+                      aria-label={t(
+                        "Search matches for BTTS and 2.5",
+                        "Pretraži utakmice za BTTS i 2.5",
+                      )}
                       className="w-full rounded-lg border border-border bg-[var(--input-background)] py-1.5 pl-8 pr-2.5 text-xs text-foreground"
                     />
                   </div>
@@ -642,153 +706,174 @@ export function OddPulseTab({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {goalsBoard.map(({ fixture, summary, btts, ou25, over35Prob, chaosAlertEn, chaosAlertHr }) => {
-                      const renderGoalBox = (
-                        kind: "btts" | "ou25",
-                        call: typeof btts,
-                        defaultMarketKey: Exclude<GoalsMarketDecision, "skip">,
-                      ) => {
-                        const marketKey: SimMarketKey =
-                          call.decision === "skip" ? defaultMarketKey : call.decision;
-                        const inputKey = `${fixture.id}:${marketKey}`;
-                        const inputVal =
-                          manualOdds[inputKey] ??
-                          (call.bookOdd !== null ? call.bookOdd.toFixed(2) : "");
-                        const badgeCls =
-                          call.decision === "skip"
-                            ? "border-border bg-secondary/60 text-muted-foreground"
-                            : (call.edgePct ?? 0) >= 2
-                              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-400"
-                              : "border-primary/45 bg-primary/15 text-primary";
+                    {goalsBoard.map(
+                      ({
+                        fixture,
+                        summary,
+                        btts,
+                        ou25,
+                        over35Prob,
+                        chaosAlertEn,
+                        chaosAlertHr,
+                      }) => {
+                        const renderGoalBox = (
+                          kind: "btts" | "ou25",
+                          call: typeof btts,
+                          defaultMarketKey: Exclude<GoalsMarketDecision, "skip">,
+                        ) => {
+                          const marketKey: SimMarketKey =
+                            call.decision === "skip" ? defaultMarketKey : call.decision;
+                          const inputKey = `${fixture.id}:${marketKey}`;
+                          const inputVal =
+                            manualOdds[inputKey] ??
+                            (call.bookOdd !== null ? call.bookOdd.toFixed(2) : "");
+                          const badgeCls =
+                            call.decision === "skip"
+                              ? "border-border bg-secondary/60 text-muted-foreground"
+                              : (call.edgePct ?? 0) >= 2
+                                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-400"
+                                : "border-primary/45 bg-primary/15 text-primary";
+
+                          return (
+                            <div className="rounded-lg border border-border/80 bg-secondary/25 p-3 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span
+                                  className={`rounded border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${badgeCls}`}
+                                >
+                                  {t(call.labelEn, call.labelHr)}
+                                </span>
+                                <span className="text-xs font-bold tabular-nums text-foreground">
+                                  {pct(call.probability)} · {t("Fair", "Fer")}{" "}
+                                  {call.fairOdd.toFixed(2)}
+                                </span>
+                              </div>
+
+                              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                                {t(call.reasonEn, call.reasonHr)}
+                              </p>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
+                                <div className="text-[11px] tabular-nums">
+                                  <span className="text-muted-foreground">
+                                    {t("Min +EV odd", "Min. +EV kvota")}:{" "}
+                                  </span>
+                                  <strong className="text-foreground">
+                                    ≥ {call.minValueOdd.toFixed(2)}
+                                  </strong>
+                                  {call.edgePct !== null && (
+                                    <span
+                                      className={`ml-2 font-semibold ${
+                                        call.edgePct >= 2
+                                          ? "text-emerald-400"
+                                          : call.edgePct < 0
+                                            ? "text-rose-400"
+                                            : "text-muted-foreground"
+                                      }`}
+                                    >
+                                      ({call.edgePct > 0 ? "+" : ""}
+                                      {call.edgePct.toFixed(1)}% · {eur(call.evPer10 ?? 0)}
+                                      {(() => {
+                                        const k = computeQuarterKelly(
+                                          call.probability,
+                                          call.bookOdd,
+                                        );
+                                        return k.worthPlaying
+                                          ? ` · ¼K ${k.quarterKellyPct.toFixed(1)}%`
+                                          : "";
+                                      })()}
+                                      )
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="1.01"
+                                    max="100"
+                                    aria-label={`${fixture.home} ${fixture.away} ${kind === "btts" ? "BTTS" : "2.5"} odd`}
+                                    placeholder={t("Odd", "Kvota")}
+                                    value={inputVal}
+                                    onChange={(e) =>
+                                      setManualOdds((p) => ({ ...p, [inputKey]: e.target.value }))
+                                    }
+                                    className="w-[68px] rounded border border-border bg-[var(--input-background)] px-2 py-1 text-right text-xs tabular-nums text-foreground"
+                                  />
+                                  {call.decision !== "skip" && (
+                                    <button
+                                      type="button"
+                                      className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/15 px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/25"
+                                      onClick={() =>
+                                        trackPick({
+                                          fixtureId: fixture.id,
+                                          match: `${fixture.home} – ${fixture.away}`,
+                                          league: fixture.league,
+                                          kickoff: fixture.kickoff,
+                                          source: "sim",
+                                          market: marketKey,
+                                          label: t(call.labelEn, call.labelHr),
+                                          modelProb: call.probability,
+                                          fairOdd: call.fairOdd,
+                                          takenOdd: call.bookOdd ?? call.fairOdd,
+                                          evAtLockPct: call.edgePct ?? 0,
+                                        })
+                                      }
+                                    >
+                                      <BookmarkCheck size={12} />
+                                      {t("Track", "Prati")}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        };
 
                         return (
-                          <div className="rounded-lg border border-border/80 bg-secondary/25 p-3 space-y-2">
+                          <article
+                            key={fixture.id}
+                            className="rounded-xl border border-border bg-card/70 p-3.5 space-y-3"
+                          >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span
-                                className={`rounded border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${badgeCls}`}
+                              <div>
+                                <div className="text-[10px] text-muted-foreground tabular-nums">
+                                  {fixture.league} · xG {summary.expectedHome.toFixed(2)} –{" "}
+                                  {summary.expectedAway.toFixed(2)} ({t("Total", "Ukupno")}{" "}
+                                  {summary.expectedTotal.toFixed(2)}) · O3.5 {pct(over35Prob)}
+                                </div>
+                                <h3 className="text-sm font-bold text-foreground">
+                                  {fixture.home} – {fixture.away}
+                                </h3>
+                              </div>
+                              <button
+                                type="button"
+                                className="subtle-button"
+                                onClick={() => {
+                                  setSelectedFixtureId(fixture.id);
+                                  setView("sim");
+                                }}
                               >
-                                {t(call.labelEn, call.labelHr)}
-                              </span>
-                              <span className="text-xs font-bold tabular-nums text-foreground">
-                                {pct(call.probability)} · {t("Fair", "Fer")} {call.fairOdd.toFixed(2)}
-                              </span>
+                                <Sparkles size={13} />
+                                {t("Open 100k Sim", "Otvori 100k sim")}
+                              </button>
                             </div>
 
-                            <p className="text-[11px] leading-relaxed text-muted-foreground">
-                              {t(call.reasonEn, call.reasonHr)}
-                            </p>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
-                              <div className="text-[11px] tabular-nums">
-                                <span className="text-muted-foreground">
-                                  {t("Min +EV odd", "Min. +EV kvota")}:{" "}
-                                </span>
-                                <strong className="text-foreground">≥ {call.minValueOdd.toFixed(2)}</strong>
-                                {call.edgePct !== null && (
-                                  <span
-                                    className={`ml-2 font-semibold ${
-                                      call.edgePct >= 2
-                                        ? "text-emerald-400"
-                                        : call.edgePct < 0
-                                          ? "text-rose-400"
-                                          : "text-muted-foreground"
-                                    }`}
-                                  >
-                                    ({call.edgePct > 0 ? "+" : ""}
-                                    {call.edgePct.toFixed(1)}% · {eur(call.evPer10 ?? 0)}
-                                    {(() => {
-                                      const k = computeQuarterKelly(call.probability, call.bookOdd);
-                                      return k.worthPlaying ? ` · ¼K ${k.quarterKellyPct.toFixed(1)}%` : "";
-                                    })()})
-                                  </span>
-                                )}
+                            {(chaosAlertEn || chaosAlertHr) && (
+                              <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200/95">
+                                <Flame size={12} className="shrink-0 text-amber-400" />
+                                <span>{t(chaosAlertEn ?? "", chaosAlertHr ?? "")}</span>
                               </div>
+                            )}
 
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="1.01"
-                                  max="100"
-                                  aria-label={`${fixture.home} ${fixture.away} ${kind === "btts" ? "BTTS" : "2.5"} odd`}
-                                  placeholder={t("Odd", "Kvota")}
-                                  value={inputVal}
-                                  onChange={(e) =>
-                                    setManualOdds((p) => ({ ...p, [inputKey]: e.target.value }))
-                                  }
-                                  className="w-[68px] rounded border border-border bg-[var(--input-background)] px-2 py-1 text-right text-xs tabular-nums text-foreground"
-                                />
-                                {call.decision !== "skip" && (
-                                  <button
-                                    type="button"
-                                    className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/15 px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/25"
-                                    onClick={() =>
-                                      trackPick({
-                                        fixtureId: fixture.id,
-                                        match: `${fixture.home} – ${fixture.away}`,
-                                        league: fixture.league,
-                                        kickoff: fixture.kickoff,
-                                        source: "sim",
-                                        market: marketKey,
-                                        label: t(call.labelEn, call.labelHr),
-                                        modelProb: call.probability,
-                                        fairOdd: call.fairOdd,
-                                        takenOdd: call.bookOdd ?? call.fairOdd,
-                                        evAtLockPct: call.edgePct ?? 0,
-                                      })
-                                    }
-                                  >
-                                    <BookmarkCheck size={12} />
-                                    {t("Track", "Prati")}
-                                  </button>
-                                )}
-                              </div>
+                            <div className="grid gap-2.5 md:grid-cols-2">
+                              {renderGoalBox("btts", btts, "bttsYes")}
+                              {renderGoalBox("ou25", ou25, "over25")}
                             </div>
-                          </div>
+                          </article>
                         );
-                      };
-
-                      return (
-                        <article
-                          key={fixture.id}
-                          className="rounded-xl border border-border bg-card/70 p-3.5 space-y-3"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <div className="text-[10px] text-muted-foreground tabular-nums">
-                                {fixture.league} · xG {summary.expectedHome.toFixed(2)} – {summary.expectedAway.toFixed(2)} ({t("Total", "Ukupno")} {summary.expectedTotal.toFixed(2)}) · O3.5 {pct(over35Prob)}
-                              </div>
-                              <h3 className="text-sm font-bold text-foreground">
-                                {fixture.home} – {fixture.away}
-                              </h3>
-                            </div>
-                            <button
-                              type="button"
-                              className="subtle-button"
-                              onClick={() => {
-                                setSelectedFixtureId(fixture.id);
-                                setView("sim");
-                              }}
-                            >
-                              <Sparkles size={13} />
-                              {t("Open 100k Sim", "Otvori 100k sim")}
-                            </button>
-                          </div>
-
-                          {(chaosAlertEn || chaosAlertHr) && (
-                            <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200/95">
-                              <Flame size={12} className="shrink-0 text-amber-400" />
-                              <span>{t(chaosAlertEn ?? "", chaosAlertHr ?? "")}</span>
-                            </div>
-                          )}
-
-                          <div className="grid gap-2.5 md:grid-cols-2">
-                            {renderGoalBox("btts", btts, "bttsYes")}
-                            {renderGoalBox("ou25", ou25, "over25")}
-                          </div>
-                        </article>
-                      );
-                    })}
+                      },
+                    )}
                   </div>
                 )}
               </>
@@ -888,8 +973,11 @@ export function OddPulseTab({
                           {activeSim.expectedHome.toFixed(2)} – {activeSim.expectedAway.toFixed(2)}
                         </div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                          {t("Total", "Ukupno")}: {activeSim.expectedTotal.toFixed(2)} {t("goals", "golova")}
-                          {activeGoalsVerdict ? ` · O3.5 ${pct(activeGoalsVerdict.over35Prob)}` : ""}
+                          {t("Total", "Ukupno")}: {activeSim.expectedTotal.toFixed(2)}{" "}
+                          {t("goals", "golova")}
+                          {activeGoalsVerdict
+                            ? ` · O3.5 ${pct(activeGoalsVerdict.over35Prob)}`
+                            : ""}
                           {activeSim.stoppageMinutes2H !== undefined
                             ? ` · 2H +${activeSim.stoppageMinutes2H.toFixed(1)}' · Red ${((activeSim.redCardShockRate ?? 0.038) * 100).toFixed(1)}%`
                             : ""}
@@ -915,11 +1003,15 @@ export function OddPulseTab({
                           {t("Value bets (+2% edge)", "Value tipovi (+2% edge)")}
                         </div>
                         <div className="mt-1 text-xl font-bold tabular-nums text-foreground">
-                          {activeSim.markets.filter((m) => m.isValue).length} / {activeSim.markets.length}
+                          {activeSim.markets.filter((m) => m.isValue).length} /{" "}
+                          {activeSim.markets.length}
                         </div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground">
                           {activeFixture.estimated
-                            ? t("Enter bookie odds below to check EV", "Unesi kvote kladionice dolje za EV")
+                            ? t(
+                                "Enter bookie odds below to check EV",
+                                "Unesi kvote kladionice dolje za EV",
+                              )
                             : t("Compared vs live fixture odds", "Uspoređeno s dostupnim kvotama")}
                         </div>
                       </div>
@@ -929,8 +1021,14 @@ export function OddPulseTab({
                     {activeGoalsVerdict && (
                       <div className="grid gap-3 md:grid-cols-2">
                         {[
-                          { title: t("BTTS Quick Verdict", "BTTS Brza odluka"), call: activeGoalsVerdict.btts },
-                          { title: t("Over / Under 2.5 Verdict", "Više / Manje 2.5 Odluka"), call: activeGoalsVerdict.ou25 },
+                          {
+                            title: t("BTTS Quick Verdict", "BTTS Brza odluka"),
+                            call: activeGoalsVerdict.btts,
+                          },
+                          {
+                            title: t("Over / Under 2.5 Verdict", "Više / Manje 2.5 Odluka"),
+                            call: activeGoalsVerdict.ou25,
+                          },
                         ].map(({ title, call }) => (
                           <div
                             key={title}
@@ -947,7 +1045,8 @@ export function OddPulseTab({
                                 {title}
                               </span>
                               <span className="text-xs font-bold tabular-nums text-foreground">
-                                {pct(call.probability)} · {t("Min +EV", "Min. +EV")} ≥ {call.minValueOdd.toFixed(2)}
+                                {pct(call.probability)} · {t("Min +EV", "Min. +EV")} ≥{" "}
+                                {call.minValueOdd.toFixed(2)}
                               </span>
                             </div>
                             <div className="text-sm font-bold text-foreground">
@@ -965,7 +1064,10 @@ export function OddPulseTab({
                     <div className="rounded-xl border border-border bg-card/60 p-4">
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
-                          {t("Minute-by-Minute Goal Window Intensity", "Raspored golova po 15-minutnim intervalima")}
+                          {t(
+                            "Minute-by-Minute Goal Window Intensity",
+                            "Raspored golova po 15-minutnim intervalima",
+                          )}
                         </h3>
                         <span className="text-[11px] text-muted-foreground">
                           {t("Chance of ≥ 1 goal per window", "Šansa za ≥ 1 gol u intervalu")}
@@ -973,7 +1075,10 @@ export function OddPulseTab({
                       </div>
                       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                         {activeSim.intervals.map((band) => {
-                          const barH = Math.min(100, Math.max(12, Math.round(band.anyGoalPct * 1.9)));
+                          const barH = Math.min(
+                            100,
+                            Math.max(12, Math.round(band.anyGoalPct * 1.9)),
+                          );
                           return (
                             <div
                               key={band.label}
@@ -992,7 +1097,8 @@ export function OddPulseTab({
                                 {band.anyGoalPct.toFixed(1)}%
                               </div>
                               <div className="text-[10px] text-muted-foreground tabular-nums">
-                                H {band.homeSharePct.toFixed(0)}% · A {band.awaySharePct.toFixed(0)}%
+                                H {band.homeSharePct.toFixed(0)}% · A {band.awaySharePct.toFixed(0)}
+                                %
                               </div>
                             </div>
                           );
@@ -1004,23 +1110,28 @@ export function OddPulseTab({
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
-                          {t("18 Markets · Probability vs Bookmaker Odd", "18 tržišta · Vjerojatnost vs Kvota kladionice")}
+                          {t(
+                            "18 Markets · Probability vs Bookmaker Odd",
+                            "18 tržišta · Vjerojatnost vs Kvota kladionice",
+                          )}
                         </h3>
                         <div className="flex flex-wrap gap-1">
-                          {(["ALL", "1X2", "BTTS", "Goals", "Double", "Special"] as const).map((g) => (
-                            <button
-                              key={g}
-                              type="button"
-                              onClick={() => setMarketGroup(g)}
-                              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-                                marketGroup === g
-                                  ? "border-primary bg-primary/15 text-primary"
-                                  : "border-border text-muted-foreground hover:text-foreground"
-                              }`}
-                            >
-                              {g === "ALL" ? t("All (18)", "Sva (18)") : g}
-                            </button>
-                          ))}
+                          {(["ALL", "1X2", "BTTS", "Goals", "Double", "Special"] as const).map(
+                            (g) => (
+                              <button
+                                key={g}
+                                type="button"
+                                onClick={() => setMarketGroup(g)}
+                                className={`rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                                  marketGroup === g
+                                    ? "border-primary bg-primary/15 text-primary"
+                                    : "border-border text-muted-foreground hover:text-foreground"
+                                }`}
+                              >
+                                {g === "ALL" ? t("All (18)", "Sva (18)") : g}
+                              </button>
+                            ),
+                          )}
                         </div>
                       </div>
 
@@ -1029,11 +1140,19 @@ export function OddPulseTab({
                           <thead className="border-b border-border bg-secondary/50 text-[10px] uppercase tracking-wider text-muted-foreground">
                             <tr>
                               <th className="px-3 py-2.5">{t("Market", "Tržište")}</th>
-                              <th className="px-3 py-2.5 text-right">{t("Sim Prob", "Sim vjeroj.")}</th>
-                              <th className="px-3 py-2.5 text-right">{t("Fair Odd", "Fer kvota")}</th>
-                              <th className="px-3 py-2.5 text-right">{t("Book Odd", "Kvota klad.")}</th>
+                              <th className="px-3 py-2.5 text-right">
+                                {t("Sim Prob", "Sim vjeroj.")}
+                              </th>
+                              <th className="px-3 py-2.5 text-right">
+                                {t("Fair Odd", "Fer kvota")}
+                              </th>
+                              <th className="px-3 py-2.5 text-right">
+                                {t("Book Odd", "Kvota klad.")}
+                              </th>
                               <th className="px-3 py-2.5 text-right">{t("Edge %", "Edge %")}</th>
-                              <th className="px-3 py-2.5 text-right">{t("EV / 10 €", "EV / 10 €")}</th>
+                              <th className="px-3 py-2.5 text-right">
+                                {t("EV / 10 €", "EV / 10 €")}
+                              </th>
                               <th className="px-3 py-2.5 text-right">{t("Action", "Akcija")}</th>
                             </tr>
                           </thead>
@@ -1044,16 +1163,16 @@ export function OddPulseTab({
                                 manualOdds[inputKey] ??
                                 (m.bookOdd !== null ? m.bookOdd.toFixed(2) : "");
                               return (
-                                <tr
-                                  key={m.key}
-                                  className={m.isValue ? "bg-emerald-500/5" : ""}
-                                >
+                                <tr key={m.key} className={m.isValue ? "bg-emerald-500/5" : ""}>
                                   <td className="px-3 py-2 font-medium text-foreground">
                                     <span className="inline-flex items-center gap-2">
                                       {t(m.labelEn, m.labelHr)}
                                       {m.isValue && (
                                         <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
-                                          +EV{m.kellyQuarterPct && m.kellyQuarterPct > 0 ? ` · ¼K ${m.kellyQuarterPct.toFixed(1)}%` : ""}
+                                          +EV
+                                          {m.kellyQuarterPct && m.kellyQuarterPct > 0
+                                            ? ` · ¼K ${m.kellyQuarterPct.toFixed(1)}%`
+                                            : ""}
                                         </span>
                                       )}
                                     </span>
@@ -1211,16 +1330,24 @@ export function OddPulseTab({
 
               <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-border/60 bg-secondary/30 px-3 py-2 text-[11px] text-muted-foreground tabular-nums">
                 <span>
-                  {t("Market", "Tržište")}: <strong className="text-foreground">{activeFilter.market}</strong>
+                  {t("Market", "Tržište")}:{" "}
+                  <strong className="text-foreground">{activeFilter.market}</strong>
                 </span>
                 <span>
-                  xG: <strong className="text-foreground">{activeFilter.minTotalXg.toFixed(2)}–{activeFilter.maxTotalXg.toFixed(2)}</strong>
+                  xG:{" "}
+                  <strong className="text-foreground">
+                    {activeFilter.minTotalXg.toFixed(2)}–{activeFilter.maxTotalXg.toFixed(2)}
+                  </strong>
                 </span>
                 <span>
-                  {t("Min Prob", "Min vjeroj.")}: <strong className="text-foreground">{activeFilter.minProbPct}%+</strong>
+                  {t("Min Prob", "Min vjeroj.")}:{" "}
+                  <strong className="text-foreground">{activeFilter.minProbPct}%+</strong>
                 </span>
                 <span>
-                  {t("Odd range", "Raspon kvote")}: <strong className="text-foreground">{activeFilter.minOdd.toFixed(2)}–{activeFilter.maxOdd.toFixed(2)}</strong>
+                  {t("Odd range", "Raspon kvote")}:{" "}
+                  <strong className="text-foreground">
+                    {activeFilter.minOdd.toFixed(2)}–{activeFilter.maxOdd.toFixed(2)}
+                  </strong>
                 </span>
               </div>
 
@@ -1249,20 +1376,45 @@ export function OddPulseTab({
                   </label>
                   <label className="setting-field">
                     {t("Min xG", "Min xG")}
-                    <input type="number" step="0.05" value={draftMinTotalXg} onChange={(e) => setDraftMinTotalXg(e.target.value)} />
+                    <input
+                      type="number"
+                      step="0.05"
+                      value={draftMinTotalXg}
+                      onChange={(e) => setDraftMinTotalXg(e.target.value)}
+                    />
                   </label>
                   <label className="setting-field">
                     {t("Min Prob %", "Min %")}
-                    <input type="number" value={draftMinProb} onChange={(e) => setDraftMinProb(e.target.value)} />
+                    <input
+                      type="number"
+                      value={draftMinProb}
+                      onChange={(e) => setDraftMinProb(e.target.value)}
+                    />
                   </label>
                   <label className="setting-field">
                     {t("Odd min–max", "Kvota min")}
                     <div className="flex gap-1">
-                      <input type="number" step="0.05" value={draftMinOdd} onChange={(e) => setDraftMinOdd(e.target.value)} className="w-1/2" />
-                      <input type="number" step="0.05" value={draftMaxOdd} onChange={(e) => setDraftMaxOdd(e.target.value)} className="w-1/2" />
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={draftMinOdd}
+                        onChange={(e) => setDraftMinOdd(e.target.value)}
+                        className="w-1/2"
+                      />
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={draftMaxOdd}
+                        onChange={(e) => setDraftMaxOdd(e.target.value)}
+                        className="w-1/2"
+                      />
                     </div>
                   </label>
-                  <button type="button" className="primary-button h-[38px]" onClick={saveCustomFilter}>
+                  <button
+                    type="button"
+                    className="primary-button h-[38px]"
+                    onClick={saveCustomFilter}
+                  >
                     <Check size={14} />
                     {t("Save", "Spremi")}
                   </button>
@@ -1295,8 +1447,9 @@ export function OddPulseTab({
                           {fixture.home} – {fixture.away}
                         </div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                          {activeFilter.market}: <strong className="text-foreground">{evalRes.probPct.toFixed(1)}%</strong> ·{" "}
-                          {t("Fair", "Fer")} {evalRes.fairOdd.toFixed(2)}
+                          {activeFilter.market}:{" "}
+                          <strong className="text-foreground">{evalRes.probPct.toFixed(1)}%</strong>{" "}
+                          · {t("Fair", "Fer")} {evalRes.fairOdd.toFixed(2)}
                           {evalRes.bookOdd ? ` · @${evalRes.bookOdd.toFixed(2)}` : ""}
                         </div>
                       </div>
@@ -1344,7 +1497,10 @@ export function OddPulseTab({
                 <div>
                   <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                     <TrendingDown size={16} className="text-gold" />
-                    {t("Why Traps & Odds Drops Often Fool You", "Zašto 'zamke' i padovi kvota često prevare")}
+                    {t(
+                      "Why Traps & Odds Drops Often Fool You",
+                      "Zašto 'zamke' i padovi kvota često prevare",
+                    )}
                   </h3>
                   <p className="text-[11px] text-muted-foreground">
                     {t(
@@ -1361,7 +1517,9 @@ export function OddPulseTab({
                       min="10"
                       max="90"
                       value={trapProbPct}
-                      onChange={(e) => setTrapProbPct(Math.min(90, Math.max(10, Number(e.target.value) || 50)))}
+                      onChange={(e) =>
+                        setTrapProbPct(Math.min(90, Math.max(10, Number(e.target.value) || 50)))
+                      }
                     />
                   </label>
                   <label className="setting-field w-[88px]">
@@ -1382,7 +1540,12 @@ export function OddPulseTab({
                   <thead className="border-b border-border bg-secondary/50 text-[10px] uppercase tracking-wider text-muted-foreground">
                     <tr>
                       <th className="px-3 py-2">{t("Odd captured", "Uhvaćena kvota")}</th>
-                      <th className="px-3 py-2 text-right">{t(`Expected value (${trapStake} €)`, `Očekivana vrijednost (${trapStake} €)`)}</th>
+                      <th className="px-3 py-2 text-right">
+                        {t(
+                          `Expected value (${trapStake} €)`,
+                          `Očekivana vrijednost (${trapStake} €)`,
+                        )}
+                      </th>
                       <th className="px-3 py-2 text-right">{t("Edge %", "Edge %")}</th>
                       <th className="px-3 py-2">{t("Assessment", "Procjena")}</th>
                     </tr>
@@ -1413,16 +1576,24 @@ export function OddPulseTab({
                         </td>
                         <td className="px-3 py-2 font-medium">
                           {row.verdict === "positive" && (
-                            <span className="text-emerald-400">{t("Positive value", "Pozitivna vrijednost")}</span>
+                            <span className="text-emerald-400">
+                              {t("Positive value", "Pozitivna vrijednost")}
+                            </span>
                           )}
                           {row.verdict === "breakeven" && (
-                            <span className="text-muted-foreground">{t("Break-even", "Na nuli")}</span>
+                            <span className="text-muted-foreground">
+                              {t("Break-even", "Na nuli")}
+                            </span>
                           )}
                           {row.verdict === "negative" && (
-                            <span className="text-amber-400">{t("No value", "Nema vrijednosti")}</span>
+                            <span className="text-amber-400">
+                              {t("No value", "Nema vrijednosti")}
+                            </span>
                           )}
                           {row.verdict === "loss" && (
-                            <span className="text-rose-400">{t("Long-term loss", "Dugoročni gubitak")}</span>
+                            <span className="text-rose-400">
+                              {t("Long-term loss", "Dugoročni gubitak")}
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -1435,7 +1606,10 @@ export function OddPulseTab({
             {/* Real Dropping Odds Tracker */}
             <div className="rounded-xl border border-border bg-card/60 p-4 space-y-3">
               <h3 className="text-sm font-semibold text-foreground">
-                {t("Tracked Dropping Odds (Opening → Current)", "Praćenje pada kvota (Početna → Trenutna)")}
+                {t(
+                  "Tracked Dropping Odds (Opening → Current)",
+                  "Praćenje pada kvota (Početna → Trenutna)",
+                )}
               </h3>
               {!dropRows.length ? (
                 <p className="text-xs text-muted-foreground">
@@ -1453,7 +1627,9 @@ export function OddPulseTab({
                         <th className="px-3 py-2">{t("Market", "Tržište")}</th>
                         <th className="px-3 py-2 text-right">{t("Open → Curr", "Poč. → Tren.")}</th>
                         <th className="px-3 py-2 text-right">{t("Move", "Pomak")}</th>
-                        <th className="px-3 py-2 text-right">{t("EV now / 10 €", "EV sada / 10 €")}</th>
+                        <th className="px-3 py-2 text-right">
+                          {t("EV now / 10 €", "EV sada / 10 €")}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/60">
@@ -1466,13 +1642,19 @@ export function OddPulseTab({
                           </td>
                           <td
                             className={`px-3 py-2 text-right font-semibold tabular-nums ${
-                              d.direction === "drop" ? "text-amber-400" : d.direction === "drift" ? "text-emerald-400" : "text-muted-foreground"
+                              d.direction === "drop"
+                                ? "text-amber-400"
+                                : d.direction === "drift"
+                                  ? "text-emerald-400"
+                                  : "text-muted-foreground"
                             }`}
                           >
                             <span className="inline-flex items-center gap-0.5">
                               {d.direction === "drop" && <ArrowDownRight size={13} />}
                               {d.direction === "drift" && <ArrowUpRight size={13} />}
-                              {d.dropPct > 0 ? `−${d.dropPct.toFixed(1)}%` : `+${Math.abs(d.dropPct).toFixed(1)}%`}
+                              {d.dropPct > 0
+                                ? `−${d.dropPct.toFixed(1)}%`
+                                : `+${Math.abs(d.dropPct).toFixed(1)}%`}
                             </span>
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums">
@@ -1497,7 +1679,10 @@ export function OddPulseTab({
                 <div>
                   <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                     <Scale size={16} className="text-primary" />
-                    {t("Sharp vs Soft Anomaly Scanner (RebelBetting Style)", "Skener anomalija: Oštre vs Spore kladionice")}
+                    {t(
+                      "Sharp vs Soft Anomaly Scanner (RebelBetting Style)",
+                      "Skener anomalija: Oštre vs Spore kladionice",
+                    )}
                   </h3>
                   <p className="text-[11px] text-muted-foreground">
                     {t(
@@ -1536,7 +1721,9 @@ export function OddPulseTab({
                               {row.softBook} {row.softOdd.toFixed(2)}
                             </strong>
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{row.fairOdd.toFixed(2)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {row.fairOdd.toFixed(2)}
+                          </td>
                           <td className="px-3 py-2 text-right font-bold tabular-nums text-emerald-400">
                             +{row.edgePct.toFixed(1)}%
                           </td>
@@ -1564,7 +1751,10 @@ export function OddPulseTab({
               <div className="rounded-lg border border-primary/30 bg-primary/5 p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <strong className="text-xs text-foreground">
-                    {t("Instant Sharp vs Soft De-Vig Calculator", "Brzi kalkulator: Oštra (de-vig) vs Spora kladionica")}
+                    {t(
+                      "Instant Sharp vs Soft De-Vig Calculator",
+                      "Brzi kalkulator: Oštra (de-vig) vs Spora kladionica",
+                    )}
                   </strong>
                   <div className="flex gap-1">
                     {(["2way", "3way"] as const).map((m) => (
@@ -1588,17 +1778,39 @@ export function OddPulseTab({
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5 items-end">
                   <label className="setting-field">
-                    {sharpMode === "2way" ? t("Sharp Side A", "Oštra strana A") : t("Sharp 1", "Oštra 1")}
-                    <input className="h-[40px]" type="number" step="0.01" value={sharpOddsA} onChange={(e) => setSharpOddsA(e.target.value)} />
+                    {sharpMode === "2way"
+                      ? t("Sharp Side A", "Oštra strana A")
+                      : t("Sharp 1", "Oštra 1")}
+                    <input
+                      className="h-[40px]"
+                      type="number"
+                      step="0.01"
+                      value={sharpOddsA}
+                      onChange={(e) => setSharpOddsA(e.target.value)}
+                    />
                   </label>
                   <label className="setting-field">
-                    {sharpMode === "2way" ? t("Sharp Side B", "Oštra strana B") : t("Sharp X", "Oštra X")}
-                    <input className="h-[40px]" type="number" step="0.01" value={sharpOddsB} onChange={(e) => setSharpOddsB(e.target.value)} />
+                    {sharpMode === "2way"
+                      ? t("Sharp Side B", "Oštra strana B")
+                      : t("Sharp X", "Oštra X")}
+                    <input
+                      className="h-[40px]"
+                      type="number"
+                      step="0.01"
+                      value={sharpOddsB}
+                      onChange={(e) => setSharpOddsB(e.target.value)}
+                    />
                   </label>
                   {sharpMode === "3way" && (
                     <label className="setting-field">
                       {t("Sharp 2", "Oštra 2")}
-                      <input className="h-[40px]" type="number" step="0.01" value={sharpOddsC} onChange={(e) => setSharpOddsC(e.target.value)} />
+                      <input
+                        className="h-[40px]"
+                        type="number"
+                        step="0.01"
+                        value={sharpOddsC}
+                        onChange={(e) => setSharpOddsC(e.target.value)}
+                      />
                     </label>
                   )}
                   <label className="setting-field">
@@ -1624,26 +1836,42 @@ export function OddPulseTab({
                   </label>
                   <label className="setting-field">
                     {t("Soft book odd", "Kvota spore klad.")}
-                    <input className="h-[40px]" type="number" step="0.01" value={softOddInput} onChange={(e) => setSoftOddInput(e.target.value)} />
+                    <input
+                      className="h-[40px]"
+                      type="number"
+                      step="0.01"
+                      value={softOddInput}
+                      onChange={(e) => setSoftOddInput(e.target.value)}
+                    />
                   </label>
                 </div>
 
                 {manualSharpResult && (
                   <div className="grid gap-2 sm:grid-cols-5 rounded-lg border border-border bg-card/80 p-3 text-center text-xs tabular-nums">
                     <div>
-                      <div className="text-[10px] text-muted-foreground">{t("True Prob", "Prava šansa")}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {t("True Prob", "Prava šansa")}
+                      </div>
                       <div className="font-bold">{pct(manualSharpResult.trueProb)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-muted-foreground">{t("Fair Odd", "Fer kvota")}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {t("Fair Odd", "Fer kvota")}
+                      </div>
                       <div className="font-bold">{manualSharpResult.fairOdd.toFixed(2)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-muted-foreground">{t("Sharp Margin", "Marža oštre")}</div>
-                      <div className="font-bold">{manualSharpResult.sharpMarginPct.toFixed(1)}%</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {t("Sharp Margin", "Marža oštre")}
+                      </div>
+                      <div className="font-bold">
+                        {manualSharpResult.sharpMarginPct.toFixed(1)}%
+                      </div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-muted-foreground">{t("Edge / EV 10€", "Edge / EV 10€")}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {t("Edge / EV 10€", "Edge / EV 10€")}
+                      </div>
                       <div
                         className={`font-bold ${
                           manualSharpResult.edgePct > 0 ? "text-emerald-400" : "text-rose-400"
@@ -1654,7 +1882,9 @@ export function OddPulseTab({
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-muted-foreground">{t("Info ¼ Kelly", "Info ¼ Kelly")}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {t("Info ¼ Kelly", "Info ¼ Kelly")}
+                      </div>
                       <div className="font-bold text-primary">
                         {manualSharpResult.quarterKellyPct.toFixed(1)}%
                       </div>
@@ -1685,19 +1915,40 @@ export function OddPulseTab({
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="setting-field">
                   {t("Market volume (€)", "Promet tržišta (€)")}
-                  <input type="number" step="500" value={mwVolume} onChange={(e) => setMwVolume(e.target.value)} />
+                  <input
+                    type="number"
+                    step="500"
+                    value={mwVolume}
+                    onChange={(e) => setMwVolume(e.target.value)}
+                  />
                 </label>
                 <label className="setting-field">
                   {t("Moneyway share (%)", "Udio novca (%)")}
-                  <input type="number" min="0" max="100" value={mwShare} onChange={(e) => setMwShare(e.target.value)} />
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={mwShare}
+                    onChange={(e) => setMwShare(e.target.value)}
+                  />
                 </label>
                 <label className="setting-field">
                   {t("Opening odd", "Početna kvota")}
-                  <input type="number" step="0.01" value={mwOpen} onChange={(e) => setMwOpen(e.target.value)} />
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={mwOpen}
+                    onChange={(e) => setMwOpen(e.target.value)}
+                  />
                 </label>
                 <label className="setting-field">
                   {t("Current odd", "Trenutna kvota")}
-                  <input type="number" step="0.01" value={mwCurr} onChange={(e) => setMwCurr(e.target.value)} />
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={mwCurr}
+                    onChange={(e) => setMwCurr(e.target.value)}
+                  />
                 </label>
               </div>
 
@@ -1717,8 +1968,12 @@ export function OddPulseTab({
                     {t(mwResult.labelEn, mwResult.labelHr)}
                   </strong>
                   <span className="rounded border border-border/60 bg-background/40 px-2 py-0.5 text-[11px] font-semibold tabular-nums">
-                    {t("Drop", "Pad")}: {mwResult.dropPct > 0 ? `−${mwResult.dropPct.toFixed(1)}%` : `+${Math.abs(mwResult.dropPct).toFixed(1)}%`} ·{" "}
-                    {t("Est. heuristic interest", "Procijenjeni interes (heuristika)")}: ~{mwResult.estimatedStakeOnSide.toLocaleString()} €
+                    {t("Drop", "Pad")}:{" "}
+                    {mwResult.dropPct > 0
+                      ? `−${mwResult.dropPct.toFixed(1)}%`
+                      : `+${Math.abs(mwResult.dropPct).toFixed(1)}%`}{" "}
+                    · {t("Est. heuristic interest", "Procijenjeni interes (heuristika)")}: ~
+                    {mwResult.estimatedStakeOnSide.toLocaleString()} €
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-foreground/90">
@@ -1733,32 +1988,43 @@ export function OddPulseTab({
                     icon: <Flame size={14} className="text-rose-400" />,
                     titleEn: "1. Watch thin liquidity (< €15k)",
                     titleHr: "1. Pazi na mali promet (< 15.000 €)",
-                    bodyEn: "A big drop from 2.40 → 1.95 on €6k matched volume can be caused by one or two regular bets, not insider info.",
-                    bodyHr: "Velik pad s 2.40 → 1.95 na 6.000 € prometa može izazvati jedna ili dvije obične uplate, a ne pametni novac.",
+                    bodyEn:
+                      "A big drop from 2.40 → 1.95 on €6k matched volume can be caused by one or two regular bets, not insider info.",
+                    bodyHr:
+                      "Velik pad s 2.40 → 1.95 na 6.000 € prometa može izazvati jedna ili dvije obične uplate, a ne pametni novac.",
                   },
                   {
                     icon: <ShieldCheck size={14} className="text-emerald-400" />,
                     titleEn: "2. Require volume + drop together",
                     titleHr: "2. Traži spoj visokog prometa i pada",
-                    bodyEn: "Real steam shows €40k+ matched, 60%+ share on one outcome, AND a clear drop in the price.",
-                    bodyHr: "Stvarni signal traži 40.000+ € prometa, 60%+ udjela na ishodu I potvrđeni pad kvote.",
+                    bodyEn:
+                      "Real steam shows €40k+ matched, 60%+ share on one outcome, AND a clear drop in the price.",
+                    bodyHr:
+                      "Stvarni signal traži 40.000+ € prometa, 60%+ udjela na ishodu I potvrđeni pad kvote.",
                   },
                   {
                     icon: <Gauge size={14} className="text-amber-400" />,
                     titleEn: "3. Public share ≠ smart money",
                     titleHr: "3. Udio javnosti ≠ pametni novac",
-                    bodyEn: "On popular derby favorites, 75% share with zero price drop means big syndicates are happily laying the other side.",
-                    bodyHr: "Kod popularnih favorita 75% udjela bez pada kvote često znači da veliki igrači mirno prihvaćaju suprotnu stranu.",
+                    bodyEn:
+                      "On popular derby favorites, 75% share with zero price drop means big syndicates are happily laying the other side.",
+                    bodyHr:
+                      "Kod popularnih favorita 75% udjela bez pada kvote često znači da veliki igrači mirno prihvaćaju suprotnu stranu.",
                   },
                   {
                     icon: <AlertTriangle size={14} className="text-primary" />,
                     titleEn: "4. Check EV after the move",
                     titleHr: "4. Provjeri EV nakon pada",
-                    bodyEn: "Even on real steam, chasing a dead price (e.g. 1.85 on a 2.00 fair odd) loses money long term.",
-                    bodyHr: "Čak i kod stvarnog signala, hvatanje potrošene kvote (npr. 1.85 na fer 2.00) dugoročno donosi gubitak.",
+                    bodyEn:
+                      "Even on real steam, chasing a dead price (e.g. 1.85 on a 2.00 fair odd) loses money long term.",
+                    bodyHr:
+                      "Čak i kod stvarnog signala, hvatanje potrošene kvote (npr. 1.85 na fer 2.00) dugoročno donosi gubitak.",
                   },
                 ].map((card) => (
-                  <div key={card.titleEn} className="rounded-lg border border-border/70 bg-secondary/25 p-3">
+                  <div
+                    key={card.titleEn}
+                    className="rounded-lg border border-border/70 bg-secondary/25 p-3"
+                  >
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       {card.icon}
                       {t(card.titleEn, card.titleHr)}
@@ -1787,7 +2053,10 @@ export function OddPulseTab({
                   <p className="text-[11px] text-muted-foreground">
                     {liveUpdatedAt
                       ? `${t("Updated", "Osvježeno")}: ${new Date(liveUpdatedAt).toLocaleTimeString(hr ? "hr-HR" : "en-GB", { hour: "2-digit", minute: "2-digit" })}`
-                      : t("Load live matches to inspect in-play scores, shots, and corners.", "Učitaj utakmice uživo za praćenje rezultata, udaraca i kornera.")}
+                      : t(
+                          "Load live matches to inspect in-play scores, shots, and corners.",
+                          "Učitaj utakmice uživo za praćenje rezultata, udaraca i kornera.",
+                        )}
                   </p>
                 </div>
                 <button
@@ -1830,8 +2099,16 @@ export function OddPulseTab({
                             {[
                               {
                                 label: t("Possession", "Posjed"),
-                                home: detail.homeStats?.possessionPct !== null && detail.homeStats?.possessionPct !== undefined ? `${detail.homeStats.possessionPct}%` : "—",
-                                away: detail.awayStats?.possessionPct !== null && detail.awayStats?.possessionPct !== undefined ? `${detail.awayStats.possessionPct}%` : "—",
+                                home:
+                                  detail.homeStats?.possessionPct !== null &&
+                                  detail.homeStats?.possessionPct !== undefined
+                                    ? `${detail.homeStats.possessionPct}%`
+                                    : "—",
+                                away:
+                                  detail.awayStats?.possessionPct !== null &&
+                                  detail.awayStats?.possessionPct !== undefined
+                                    ? `${detail.awayStats.possessionPct}%`
+                                    : "—",
                               },
                               {
                                 label: t("Shots", "Udarci"),
@@ -1849,7 +2126,10 @@ export function OddPulseTab({
                                 away: detail.awayStats?.wonCorners ?? "—",
                               },
                             ].map((st) => (
-                              <div key={st.label} className="flex justify-between gap-2 rounded bg-secondary/40 px-2 py-1">
+                              <div
+                                key={st.label}
+                                className="flex justify-between gap-2 rounded bg-secondary/40 px-2 py-1"
+                              >
                                 <span className="truncate">{st.label}</span>
                                 <strong className="text-foreground shrink-0">
                                   {st.home}–{st.away}
@@ -1871,7 +2151,10 @@ export function OddPulseTab({
                 <div>
                   <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                     <ShieldCheck size={16} className="text-emerald-400" />
-                    {t("Immutable Public Results Log (No Deletes)", "Javni dnevnik rezultata (bez brisanja)")}
+                    {t(
+                      "Immutable Public Results Log (No Deletes)",
+                      "Javni dnevnik rezultata (bez brisanja)",
+                    )}
                   </h3>
                   <p className="text-[11px] text-muted-foreground">
                     {t(
@@ -1887,7 +2170,8 @@ export function OddPulseTab({
                   { label: t("Tracked", "Praćeno"), value: `${logStats.total}` },
                   {
                     label: t("Hit Rate", "Pogođenost"),
-                    value: logStats.hitRatePct === null ? "—" : `${logStats.hitRatePct.toFixed(1)}%`,
+                    value:
+                      logStats.hitRatePct === null ? "—" : `${logStats.hitRatePct.toFixed(1)}%`,
                   },
                   {
                     label: t("Flat €10 P&L", "Fiksno 10€ P&L"),
@@ -1905,9 +2189,14 @@ export function OddPulseTab({
                     value: logStats.brierScore === null ? "—" : logStats.brierScore.toFixed(3),
                   },
                 ].map((k) => (
-                  <div key={k.label} className="rounded-lg border border-border bg-secondary/35 p-2.5 text-center">
+                  <div
+                    key={k.label}
+                    className="rounded-lg border border-border bg-secondary/35 p-2.5 text-center"
+                  >
                     <div className="text-[10px] text-muted-foreground">{k.label}</div>
-                    <div className="mt-0.5 text-base font-bold tabular-nums text-foreground">{k.value}</div>
+                    <div className="mt-0.5 text-base font-bold tabular-nums text-foreground">
+                      {k.value}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1928,12 +2217,19 @@ export function OddPulseTab({
                     >
                       <div className="min-w-0">
                         <div className="text-[10px] text-muted-foreground">
-                          {r.league} · {r.source.toUpperCase()} · {new Date(r.lockedAt).toLocaleString(hr ? "hr-HR" : "en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                          {r.league} · {r.source.toUpperCase()} ·{" "}
+                          {new Date(r.lockedAt).toLocaleString(hr ? "hr-HR" : "en-GB", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
                         </div>
                         <div className="font-semibold text-foreground">{r.match}</div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                          <strong className="text-primary">{r.label}</strong> · {t("Prob", "Šansa")} {pct(r.modelProb)} ·{" "}
-                          {t("Fair", "Fer")} {r.fairOdd.toFixed(2)} · {t("Taken", "Uzeto")} <strong>{r.takenOdd.toFixed(2)}</strong>
+                          <strong className="text-primary">{r.label}</strong> · {t("Prob", "Šansa")}{" "}
+                          {pct(r.modelProb)} · {t("Fair", "Fer")} {r.fairOdd.toFixed(2)} ·{" "}
+                          {t("Taken", "Uzeto")} <strong>{r.takenOdd.toFixed(2)}</strong>
                           {r.actualFT ? ` · FT ${r.actualFT}` : ""}
                         </div>
                       </div>
@@ -1953,9 +2249,14 @@ export function OddPulseTab({
                             <input
                               type="text"
                               placeholder="2-1"
-                              aria-label={t(`Final score for ${r.match}`, `Konačni rezultat za ${r.match}`)}
+                              aria-label={t(
+                                `Final score for ${r.match}`,
+                                `Konačni rezultat za ${r.match}`,
+                              )}
                               value={gradeInputs[r.id] ?? ""}
-                              onChange={(e) => setGradeInputs((p) => ({ ...p, [r.id]: e.target.value }))}
+                              onChange={(e) =>
+                                setGradeInputs((p) => ({ ...p, [r.id]: e.target.value }))
+                              }
                               className="w-[58px] rounded border border-border bg-[var(--input-background)] px-2 py-1 text-center text-xs tabular-nums"
                             />
                             <button
@@ -1965,14 +2266,21 @@ export function OddPulseTab({
                                 const raw = gradeInputs[r.id] ?? "";
                                 const next = gradeOddPulseRecord(r, raw);
                                 if (next.actualFT) {
-                                  setLogRecords((prev) => prev.map((x) => (x.id === r.id ? next : x)));
+                                  setLogRecords((prev) =>
+                                    prev.map((x) => (x.id === r.id ? next : x)),
+                                  );
                                   toast.success(
                                     next.status === "pending"
-                                      ? t("Saved FT score (1H market requires manual HT check).", "Rezultat spremljen (1. pol. zahtijeva HT provjeru).")
+                                      ? t(
+                                          "Saved FT score (1H market requires manual HT check).",
+                                          "Rezultat spremljen (1. pol. zahtijeva HT provjeru).",
+                                        )
                                       : `${next.match}: ${next.status.toUpperCase()}`,
                                   );
                                 } else {
-                                  toast.error(t("Enter score like 2-1.", "Unesi rezultat npr. 2-1."));
+                                  toast.error(
+                                    t("Enter score like 2-1.", "Unesi rezultat npr. 2-1."),
+                                  );
                                 }
                               }}
                             >

@@ -10,7 +10,14 @@ import {
 import { evaluateExactScoreMatch } from "./exactScoreEngine";
 import { fitCalibrationProfile } from "./calibration";
 import { resolveConsensusOdds } from "./marketSharpness";
-import { computeCouncilAgentWeights, type CouncilRecord } from "./council";
+import {
+  buildStatisticalCouncil,
+  computeCouncilAgentWeights,
+  computeCouncilConsensus,
+  type CouncilRecord,
+} from "./council";
+import { evaluateGoalMatrix } from "./goalMatrixEngine";
+import { buildMasterTicketFromFixtures } from "../features/ticketBuilder/ticketBuilderService";
 import type { Entry, Fixture } from "./appData";
 
 describe("Phase 1–3 accuracy upgrades", () => {
@@ -199,5 +206,60 @@ describe("Phase 1–3 accuracy upgrades", () => {
     assert.deepEqual(computeCouncilAgentWeights([mkRec(1)]), {});
     const weights = computeCouncilAgentWeights(Array.from({ length: 12 }, (_, i) => mkRec(i)));
     assert.ok((weights.market ?? 0) > (weights.auditor ?? 0));
+  });
+
+  it("Council & GoalMatrix maintain outcome-vs-score coherence and TicketBuilder excludes settled matches", () => {
+    const favFixture: Fixture = {
+      id: "coh-1",
+      home: "Real Madrid",
+      away: "Getafe",
+      league: "La Liga",
+      kickoff: "2027-01-03T18:00:00Z",
+      status: "NS",
+      odds: {
+        home: 1.38,
+        draw: 4.8,
+        away: 8.5,
+        over25: 1.68,
+        under25: 2.15,
+        bttsYes: 1.95,
+        bttsNo: 1.85,
+      },
+      homeAvgFor: 2.4,
+      homeAvgAgainst: 0.7,
+      awayAvgFor: 0.8,
+      awayAvgAgainst: 1.6,
+      homeForm: "WWWWW",
+      awayForm: "LDLLL",
+    };
+    const agents = buildStatisticalCouncil(favFixture);
+    assert.equal(agents.length, 5);
+    for (const ag of agents) {
+      const [h, a] = ag.predictedScore.split(/[–:-]/).map(Number);
+      const res = h! > a! ? "1" : a! > h! ? "2" : "X";
+      assert.equal(
+        res,
+        ag.outcome,
+        `Agent ${ag.agentId} score ${ag.predictedScore} contradicted ${ag.outcome}`,
+      );
+    }
+    const consensus = computeCouncilConsensus(agents, favFixture.home, favFixture.away);
+    const [ch, ca] = consensus.predictedScore.split(/[–:-]/).map(Number);
+    const cRes = ch! > ca! ? "1" : ca! > ch! ? "2" : "X";
+    assert.equal(cRes, consensus.outcome);
+
+    const gm = evaluateGoalMatrix(favFixture);
+    assert.ok(gm.topExactScore.home > gm.topExactScore.away);
+
+    const finishedFixture: Fixture = {
+      ...favFixture,
+      id: "coh-ft",
+      status: "FT",
+      actual: "2-0",
+    };
+    const ticket = buildMasterTicketFromFixtures([finishedFixture, favFixture], "2027-01-03");
+    assert.equal(ticket.legs.length, 1);
+    assert.equal(ticket.legs[0]?.fixture.id, "coh-1");
+    assert.ok(ticket.legs[0]!.probability >= 0.45 && ticket.legs[0]!.probability <= 0.97);
   });
 });

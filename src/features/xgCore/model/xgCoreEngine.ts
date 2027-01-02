@@ -943,17 +943,62 @@ export function detectMatchAnomalies(
   return out;
 }
 
+function leagueXgBaseline(slug: string): { home: number; away: number } {
+  const s = slug.toLowerCase();
+  if (s === "ger.1" || s === "ned.1") return { home: 1.72, away: 1.32 };
+  if (s === "uefa.champions") return { home: 1.66, away: 1.26 };
+  if (s === "eng.1" || s === "ksa.1") return { home: 1.58, away: 1.24 };
+  if (s === "esp.1" || s === "ita.1" || s === "por.1" || s === "cro.1") {
+    return { home: 1.44, away: 1.08 };
+  }
+  return { home: 1.48, away: 1.16 };
+}
+
+function recordSignal(rec: string | null, form: string): { edge: number; wPct: number } {
+  const hasRec = Boolean(rec && rec.includes("-"));
+  const wPct = parseWinPctFromRecord(rec);
+  const chars = form.toUpperCase().slice(0, 5);
+  let formBias = 0;
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    if (ch === "W") formBias += 0.04;
+    else if (ch === "L") formBias -= 0.04;
+  }
+  const recWeight = hasRec ? 1.0 : 0;
+  return {
+    wPct,
+    edge: (wPct - 0.5) * recWeight + clamp(formBias, -0.16, 0.16),
+  };
+}
+
 export function analyzeXgCoreMatch(match: XgCoreRawMatch): XgCoreMatchAnalysis {
   const buckets = categorizeFourBuckets(match);
 
-  // Weighted neural-style blend of home-at-home, away-at-away, H2H, and similar-tier matches
-  const hHome = weightedBucketAverages(buckets.homeAtHome, 1.48, 1.16, 1.8);
-  const aAway = weightedBucketAverages(buckets.awayAtAway, 1.16, 1.48, 1.8);
-  const h2hAvg = weightedBucketAverages(buckets.h2h, 1.48, 1.16, 2.5);
+  const leagueBase = leagueXgBaseline(match.leagueSlug);
+  const hSig = recordSignal(match.homeRecord, match.homeForm);
+  const aSig = recordSignal(match.awayRecord, match.awayForm);
 
-  // Use matched prior denominators so average-vs-average yields (1.48, 1.16) cleanly
-  let baseLh = (hHome.atk * aAway.def) / 1.48;
-  let baseLa = (aAway.atk * hHome.def) / 1.16;
+  const priorHFor = clamp(leagueBase.home * (1 + hSig.edge * 0.65), 0.6, 2.75);
+  const priorHAg = clamp(leagueBase.away * (1 - hSig.edge * 0.55), 0.5, 2.4);
+  const priorAFor = clamp(leagueBase.away * (1 + aSig.edge * 0.65), 0.5, 2.55);
+  const priorAAg = clamp(leagueBase.home * (1 - aSig.edge * 0.55), 0.55, 2.55);
+
+  // Weighted neural-style blend of home-at-home, away-at-away, H2H, and record/form priors
+  const hHome = weightedBucketAverages(buckets.homeAtHome, priorHFor, priorHAg, 2.6);
+  const aAway = weightedBucketAverages(buckets.awayAtAway, priorAFor, priorAAg, 2.6);
+  const h2hAvg = weightedBucketAverages(buckets.h2h, priorHFor, priorHAg, 2.8);
+
+  const strengthGap = hSig.edge - aSig.edge;
+  let baseLh = clamp(
+    (hHome.atk * aAway.def) / Math.max(0.75, leagueBase.home) + strengthGap * 0.3,
+    0.35,
+    3.8,
+  );
+  let baseLa = clamp(
+    (aAway.atk * hHome.def) / Math.max(0.75, leagueBase.away) - strengthGap * 0.28,
+    0.3,
+    3.5,
+  );
 
   if (buckets.h2h.length >= 2 && h2hAvg.wSum > 0.25) {
     const h2hWeight = clamp(h2hAvg.wSum / (h2hAvg.wSum + 10.0), 0.04, 0.12);

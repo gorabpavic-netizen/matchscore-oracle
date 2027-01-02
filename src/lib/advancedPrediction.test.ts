@@ -18,11 +18,17 @@ describe("Advanced prediction rules", () => {
   it("keeps odds-only lambdas when xG is absent", () =>
     expect(adjustedLambdas(1.5, 1.2)).toEqual({ home: 1.5, away: 1.2 }));
   it("blends 65% home xG with 35% market home goals", () =>
-    expect(adjustedLambdas(1.5, 1.2, { stats: { homeXg: 1.85 } }).home).toBeCloseTo(0.65 * 1.85 + 0.35 * 1.5));
+    expect(adjustedLambdas(1.5, 1.2, { stats: { homeXg: 1.85 } }).home).toBeCloseTo(
+      0.65 * 1.85 + 0.35 * 1.5,
+    ));
   it("blends 65% away xG with 35% market away goals", () =>
-    expect(adjustedLambdas(1.5, 1.2, { stats: { awayXg: 1.42 } }).away).toBeCloseTo(0.65 * 1.42 + 0.35 * 1.2));
+    expect(adjustedLambdas(1.5, 1.2, { stats: { awayXg: 1.42 } }).away).toBeCloseTo(
+      0.65 * 1.42 + 0.35 * 1.2,
+    ));
   it("uses xG zero as real data, clamped cleanly above 0", () =>
-    expect(adjustedLambdas(1.5, 1.2, { stats: { homeXg: 0 } }).home).toBeCloseTo(0.65 * 0.1 + 0.35 * 1.5));
+    expect(adjustedLambdas(1.5, 1.2, { stats: { homeXg: 0 } }).home).toBeCloseTo(
+      0.65 * 0.1 + 0.35 * 1.5,
+    ));
   it("parses H2H in current-home-first orientation and averages goals", () =>
     expect(parseH2H("2-1, 1-1, 3-0")).toEqual({ home: 2, away: 2 / 3, count: 3, draws: 1 / 3 }));
   it("scales H2H blend weight gently with sample size", () => {
@@ -45,7 +51,10 @@ describe("Advanced prediction rules", () => {
       away: 0.85,
     }));
   it("keeps derby matches slightly tighter (6% fewer goals)", () =>
-    expect(adjustedLambdas(2, 1, { context: { derby: true } })).toEqual({ home: 1.88, away: 0.94 }));
+    expect(adjustedLambdas(2, 1, { context: { derby: true } })).toEqual({
+      home: 1.88,
+      away: 0.94,
+    }));
   it("reduces total goals 10% for cup final", () =>
     expect(adjustedLambdas(2, 1, { context: { final: true } })).toEqual({ home: 1.8, away: 0.9 }));
   it.each(["homeManager", "awayManager"] as const)(
@@ -84,7 +93,9 @@ describe("Advanced prediction rules", () => {
           homeFatigue: true,
         },
       }).home,
-    ).toBeCloseTo((0.95 * (0.65 * 3 + 0.35 * 2) + 0.05 * 1) * 0.85 * 1.05 * 0.92 * 0.94 * 0.9 * 0.92));
+    ).toBeCloseTo(
+      (0.95 * (0.65 * 3 + 0.35 * 2) + 0.05 * 1) * 0.85 * 1.05 * 0.92 * 0.94 * 0.9 * 0.92,
+    ));
   it("confidence improves as overround approaches 105%", () => {
     const optimal = { ...odds, home: 2 / 1.05, draw: 4 / 1.05, away: 4 / 1.05 };
     expect(confidenceMetrics(optimal, 0.03).score).toBeGreaterThan(

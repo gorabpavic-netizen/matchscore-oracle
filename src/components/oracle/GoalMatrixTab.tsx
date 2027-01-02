@@ -187,10 +187,7 @@ export function GoalMatrixTab({
   }, [fixtures]);
 
   // Evaluate all fixtures in the 7-day window once per fixtures update
-  const allEvals = useMemo(
-    () => fixtures.map((f) => evaluateGoalMatrix(f)),
-    [fixtures],
-  );
+  const allEvals = useMemo(() => fixtures.map((f) => evaluateGoalMatrix(f)), [fixtures]);
 
   const evalById = useMemo(() => {
     const m = new Map<string, GoalMatrixEvaluation>();
@@ -241,10 +238,7 @@ export function GoalMatrixTab({
     return out;
   }, [filteredFixtures, evalById, minProbPct, marketFilter, onlyValue, onlyRealOdds, hideHighVol]);
 
-  const topPicks = useMemo(
-    () => buildGoalMatrixTopPicks(allEvals, 14),
-    [allEvals],
-  );
+  const topPicks = useMemo(() => buildGoalMatrixTopPicks(allEvals, 14), [allEvals]);
 
   const summary = useMemo(() => {
     const withReal = allEvals.filter((e) => e.hasRealBookOdds).length;
@@ -556,7 +550,9 @@ export function GoalMatrixTab({
                 {item.label}
                 <span
                   className={`rounded px-1.5 py-0.5 text-[10px] tabular-nums ${
-                    active ? "bg-black/20 text-primary-foreground" : "bg-background/60 text-muted-foreground"
+                    active
+                      ? "bg-black/20 text-primary-foreground"
+                      : "bg-background/60 text-muted-foreground"
                   }`}
                 >
                   {item.count}
@@ -618,7 +614,9 @@ export function GoalMatrixTab({
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="rounded-xl border border-border bg-secondary/40 p-3">
-              <div className="text-[11px] text-muted-foreground">{t("Overall hit rate", "Ukupna uspješnost")}</div>
+              <div className="text-[11px] text-muted-foreground">
+                {t("Overall hit rate", "Ukupna uspješnost")}
+              </div>
               <div className="mt-1 text-xl font-bold tabular-nums text-primary">
                 {trackStats.settled ? `${trackStats.hitRatePct.toFixed(1)}%` : "—"}
               </div>
@@ -645,11 +643,15 @@ export function GoalMatrixTab({
               </div>
             </div>
             <div className="rounded-xl border border-border bg-secondary/40 p-3">
-              <div className="text-[11px] text-muted-foreground">{t("Brier score", "Brier indeks")}</div>
+              <div className="text-[11px] text-muted-foreground">
+                {t("Brier score", "Brier indeks")}
+              </div>
               <div className="mt-1 text-xl font-bold tabular-nums text-foreground">
                 {trackStats.settled ? trackStats.avgBrier.toFixed(3) : "—"}
               </div>
-              <div className="text-[11px] text-muted-foreground">{t("Lower is better", "Niže je bolje")}</div>
+              <div className="text-[11px] text-muted-foreground">
+                {t("Lower is better", "Niže je bolje")}
+              </div>
             </div>
             <div className="flex flex-col justify-between rounded-xl border border-border bg-secondary/40 p-3">
               <div className="text-[11px] text-muted-foreground">{t("History", "Povijest")}</div>
@@ -707,9 +709,13 @@ export function GoalMatrixTab({
                     {trackStats.byLeague.map((row) => (
                       <tr key={row.league} className="border-b border-border/50 last:border-0">
                         <td className="py-2 pr-3 font-medium text-foreground">{row.league}</td>
-                        <td className="py-2 pr-3 tabular-nums text-muted-foreground">{row.settled}</td>
+                        <td className="py-2 pr-3 tabular-nums text-muted-foreground">
+                          {row.settled}
+                        </td>
                         <td className="py-2 pr-3 tabular-nums text-muted-foreground">{row.won}</td>
-                        <td className="py-2 tabular-nums font-bold text-primary">{row.hitRatePct.toFixed(1)}%</td>
+                        <td className="py-2 tabular-nums font-bold text-primary">
+                          {row.hitRatePct.toFixed(1)}%
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -763,7 +769,9 @@ export function GoalMatrixTab({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-                      <span className="font-semibold text-foreground">{hr ? tip.labelHr : tip.labelEn}</span>
+                      <span className="font-semibold text-foreground">
+                        {hr ? tip.labelHr : tip.labelEn}
+                      </span>
                       <span>{fmtPct(tip.probability)}</span>
                       <span>
                         {t("Fair", "Fer")} {tip.fairOdd.toFixed(2)}
@@ -771,7 +779,9 @@ export function GoalMatrixTab({
                       {tip.bookOdd !== null && (
                         <span>
                           {t("Odd", "Kvota")} {tip.bookOdd.toFixed(2)}
-                          {tip.evPct !== null ? ` (EV ${tip.evPct > 0 ? "+" : ""}${tip.evPct}%)` : ""}
+                          {tip.evPct !== null
+                            ? ` (EV ${tip.evPct > 0 ? "+" : ""}${tip.evPct}%)`
+                            : ""}
                         </span>
                       )}
                     </div>
@@ -823,7 +833,10 @@ export function GoalMatrixTab({
                     <button
                       type="button"
                       onClick={() => handleDeleteTip(tip.id)}
-                      aria-label={t(`Delete tip ${tip.home} vs ${tip.away}`, `Ukloni tip ${tip.home} – ${tip.away}`)}
+                      aria-label={t(
+                        `Delete tip ${tip.home} vs ${tip.away}`,
+                        `Ukloni tip ${tip.home} – ${tip.away}`,
+                      )}
                       className="rounded-md border border-border p-1.5 text-muted-foreground hover:border-destructive/40 hover:text-destructive"
                     >
                       <Trash2 size={13} />
@@ -872,7 +885,10 @@ export function GoalMatrixTab({
               {/* Filter controls grid */}
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="relative flex items-center">
-                  <Search size={14} className="pointer-events-none absolute left-2.5 text-muted-foreground" />
+                  <Search
+                    size={14}
+                    className="pointer-events-none absolute left-2.5 text-muted-foreground"
+                  />
                   <input
                     type="search"
                     value={searchQuery}
@@ -902,7 +918,9 @@ export function GoalMatrixTab({
                   aria-label={t("Filter by goals market", "Filtriraj po tržištu golova")}
                   className="rounded-lg border border-border bg-input-background px-2.5 py-1.5 text-xs text-foreground"
                 >
-                  <option value="all">{t("All markets (best pick)", "Sva tržišta (glavni tip)")}</option>
+                  <option value="all">
+                    {t("All markets (best pick)", "Sva tržišta (glavni tip)")}
+                  </option>
                   <option value="bttsYes">{t("BTTS: Yes", "BTTS: DA (Oba daju)")}</option>
                   <option value="bttsNo">{t("BTTS: No", "BTTS: NE")}</option>
                   <option value="over25">Over 2.5 (3+)</option>
@@ -912,7 +930,8 @@ export function GoalMatrixTab({
 
                 <label className="flex items-center gap-2 rounded-lg border border-border bg-input-background px-2.5 py-1.5 text-xs">
                   <span className="whitespace-nowrap text-muted-foreground">
-                    {t("Min %", "Min. %")}: <strong className="tabular-nums text-foreground">{minProbPct}%</strong>
+                    {t("Min %", "Min. %")}:{" "}
+                    <strong className="tabular-nums text-foreground">{minProbPct}%</strong>
                   </span>
                   <input
                     type="range"
@@ -974,8 +993,14 @@ export function GoalMatrixTab({
               <div className="flex items-center justify-between px-0.5">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   {subTab === "top"
-                    ? t("Highest conviction upcoming goals picks", "Najpouzdaniji nadolazeći tipovi za golove")
-                    : t(`Filtered matches (${filteredEvals.length})`, `Filtrirane utakmice (${filteredEvals.length})`)}
+                    ? t(
+                        "Highest conviction upcoming goals picks",
+                        "Najpouzdaniji nadolazeći tipovi za golove",
+                      )
+                    : t(
+                        `Filtered matches (${filteredEvals.length})`,
+                        `Filtrirane utakmice (${filteredEvals.length})`,
+                      )}
                 </h3>
               </div>
 
@@ -984,8 +1009,14 @@ export function GoalMatrixTab({
                   <BarChart3 size={26} className="mx-auto mb-2 text-muted-foreground" />
                   <p className="text-sm font-semibold text-foreground">
                     {fixtures.length === 0
-                      ? t("No matches in this 7-day window", "Nema utakmica u ovom rasponu od 7 dana")
-                      : t("No matches match your filters", "Nijedna utakmica ne odgovara filterima")}
+                      ? t(
+                          "No matches in this 7-day window",
+                          "Nema utakmica u ovom rasponu od 7 dana",
+                        )
+                      : t(
+                          "No matches match your filters",
+                          "Nijedna utakmica ne odgovara filterima",
+                        )}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {fixtures.length === 0
@@ -1014,12 +1045,11 @@ export function GoalMatrixTab({
                     const selected = activeEval?.fixtureId === ev.fixtureId;
                     const focusedMarket =
                       subTab === "scanner" && marketFilter !== "all"
-                        ? ev.markets.find((m) => m.key === marketFilter) ?? ev.primaryPick
+                        ? (ev.markets.find((m) => m.key === marketFilter) ?? ev.primaryPick)
                         : ev.primaryPick;
-                    const agree =
-                      focusedMarket.key.startsWith("btts")
-                        ? ev.bttsAgreementCount
-                        : ev.ou25AgreementCount;
+                    const agree = focusedMarket.key.startsWith("btts")
+                      ? ev.bttsAgreementCount
+                      : ev.ou25AgreementCount;
                     const activeCount = ev.subModels.filter((m) => m.active).length;
 
                     return (
@@ -1057,13 +1087,20 @@ export function GoalMatrixTab({
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground tabular-nums">
                                 <span>
-                                  λ <strong className="text-foreground">{ev.lambdaHome.toFixed(2)}:{ev.lambdaAway.toFixed(2)}</strong>
+                                  λ{" "}
+                                  <strong className="text-foreground">
+                                    {ev.lambdaHome.toFixed(2)}:{ev.lambdaAway.toFixed(2)}
+                                  </strong>
                                 </span>
                                 <span>
-                                  {t("Agree", "Sloga")} <strong className="text-foreground">{agree}/{activeCount}</strong>
+                                  {t("Agree", "Sloga")}{" "}
+                                  <strong className="text-foreground">
+                                    {agree}/{activeCount}
+                                  </strong>
                                 </span>
                                 <span>
-                                  {t("Conf", "Pouzd.")} <strong className="text-foreground">{ev.confidence}/100</strong>
+                                  {t("Conf", "Pouzd.")}{" "}
+                                  <strong className="text-foreground">{ev.confidence}/100</strong>
                                 </span>
                               </div>
                             </div>
@@ -1077,7 +1114,9 @@ export function GoalMatrixTab({
                               </div>
                               <div className="text-[10px] text-muted-foreground">
                                 {t("Fair", "Fer")} {focusedMarket.fairOdd.toFixed(2)}
-                                {focusedMarket.bookOdd !== null ? ` · ${focusedMarket.bookOdd.toFixed(2)}` : ""}
+                                {focusedMarket.bookOdd !== null
+                                  ? ` · ${focusedMarket.bookOdd.toFixed(2)}`
+                                  : ""}
                                 {focusedMarket.isValue && focusedMarket.evPct !== null ? (
                                   <span className="ml-1 font-bold text-primary">
                                     +{focusedMarket.evPct}% EV
@@ -1115,7 +1154,8 @@ export function GoalMatrixTab({
                         {volBadge(activeEval.volatility)}
                       </div>
                       <h3 className="text-lg font-extrabold text-foreground sm:text-xl">
-                        {activeEval.home} <span className="text-muted-foreground">–</span> {activeEval.away}
+                        {activeEval.home} <span className="text-muted-foreground">–</span>{" "}
+                        {activeEval.away}
                       </h3>
                       {activeEval.actual && (
                         <div className="text-xs font-bold text-primary">
@@ -1164,10 +1204,14 @@ export function GoalMatrixTab({
                         {t("Primary goals pick", "Glavni tip")}
                       </div>
                       <div className="mt-1 text-base font-extrabold leading-tight text-foreground">
-                        {hr ? activeEval.primaryPick.labelHr.split(" (")[0] : activeEval.primaryPick.labelEn}
+                        {hr
+                          ? activeEval.primaryPick.labelHr.split(" (")[0]
+                          : activeEval.primaryPick.labelEn}
                       </div>
                       <div className="mt-1 flex items-center gap-2 text-xs tabular-nums">
-                        <span className="font-bold text-primary">{fmtPct(activeEval.primaryPick.probability)}</span>
+                        <span className="font-bold text-primary">
+                          {fmtPct(activeEval.primaryPick.probability)}
+                        </span>
                         <span className="text-muted-foreground">
                           {t("Fair", "Fer")} {activeEval.primaryPick.fairOdd.toFixed(2)}
                         </span>
@@ -1181,15 +1225,21 @@ export function GoalMatrixTab({
                       <div className="mt-1 space-y-1 text-xs tabular-nums">
                         <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                           <span className="text-muted-foreground">{t("BTTS Yes", "BTTS DA")}</span>
-                          <span className="font-bold text-foreground">{fmtPct(activeEval.bttsYes)}</span>
+                          <span className="font-bold text-foreground">
+                            {fmtPct(activeEval.bttsYes)}
+                          </span>
                         </div>
                         <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                           <span className="text-muted-foreground">Over 2.5</span>
-                          <span className="font-bold text-foreground">{fmtPct(activeEval.over25)}</span>
+                          <span className="font-bold text-foreground">
+                            {fmtPct(activeEval.over25)}
+                          </span>
                         </div>
                         <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                           <span className="text-muted-foreground">Under 2.5</span>
-                          <span className="font-bold text-foreground">{fmtPct(activeEval.under25)}</span>
+                          <span className="font-bold text-foreground">
+                            {fmtPct(activeEval.under25)}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1199,11 +1249,16 @@ export function GoalMatrixTab({
                         {t("Confidence & Consensus", "Pouzdanost i konsenzus")}
                       </div>
                       <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-                        <span className="text-lg font-extrabold text-foreground">{activeEval.confidence}</span>
+                        <span className="text-lg font-extrabold text-foreground">
+                          {activeEval.confidence}
+                        </span>
                         <span className="text-xs text-muted-foreground">/ 100</span>
                       </div>
                       <div className="text-[11px] text-muted-foreground tabular-nums">
-                        BTTS: {activeEval.bttsAgreementCount}/{activeEval.subModels.filter((m) => m.active).length} · O/U 2.5: {activeEval.ou25AgreementCount}/{activeEval.subModels.filter((m) => m.active).length}
+                        BTTS: {activeEval.bttsAgreementCount}/
+                        {activeEval.subModels.filter((m) => m.active).length} · O/U 2.5:{" "}
+                        {activeEval.ou25AgreementCount}/
+                        {activeEval.subModels.filter((m) => m.active).length}
                       </div>
                     </div>
                   </div>
@@ -1212,35 +1267,51 @@ export function GoalMatrixTab({
                   <div className="space-y-2 rounded-xl border border-border bg-secondary/25 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                        {t("Step A · Expected Goals (λ) & Team Strength", "Korak A · Očekivani golovi (λ) i snaga momčadi")}
+                        {t(
+                          "Step A · Expected Goals (λ) & Team Strength",
+                          "Korak A · Očekivani golovi (λ) i snaga momčadi",
+                        )}
                       </h4>
                       <span className="text-xs font-bold tabular-nums text-primary">
-                        λ {activeEval.lambdaHome.toFixed(2)} : {activeEval.lambdaAway.toFixed(2)} (Σ {activeEval.expectedTotal.toFixed(2)})
+                        λ {activeEval.lambdaHome.toFixed(2)} : {activeEval.lambdaAway.toFixed(2)} (Σ{" "}
+                        {activeEval.expectedTotal.toFixed(2)})
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
                       <div className="rounded-lg border border-border/70 bg-card px-2.5 py-2">
-                        <div className="text-[10px] text-muted-foreground">{activeEval.home} {t("Att / Def", "Nap / Obr")}</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {activeEval.home} {t("Att / Def", "Nap / Obr")}
+                        </div>
                         <div className="mt-0.5 font-bold tabular-nums text-foreground">
-                          {activeEval.homeAttackIndex.toFixed(2)}× / {activeEval.homeDefenseIndex.toFixed(2)}×
+                          {activeEval.homeAttackIndex.toFixed(2)}× /{" "}
+                          {activeEval.homeDefenseIndex.toFixed(2)}×
                         </div>
                       </div>
                       <div className="rounded-lg border border-border/70 bg-card px-2.5 py-2">
-                        <div className="text-[10px] text-muted-foreground">{activeEval.away} {t("Att / Def", "Nap / Obr")}</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {activeEval.away} {t("Att / Def", "Nap / Obr")}
+                        </div>
                         <div className="mt-0.5 font-bold tabular-nums text-foreground">
-                          {activeEval.awayAttackIndex.toFixed(2)}× / {activeEval.awayDefenseIndex.toFixed(2)}×
+                          {activeEval.awayAttackIndex.toFixed(2)}× /{" "}
+                          {activeEval.awayDefenseIndex.toFixed(2)}×
                         </div>
                       </div>
                       <div className="rounded-lg border border-border/70 bg-card px-2.5 py-2">
-                        <div className="text-[10px] text-muted-foreground">{t("Clean Sheet % (model)", "Čista mreža % (model)")}</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {t("Clean Sheet % (model)", "Čista mreža % (model)")}
+                        </div>
                         <div className="mt-0.5 font-bold tabular-nums text-foreground">
-                          {activeEval.homeCleanSheetPct.toFixed(1)}% / {activeEval.awayCleanSheetPct.toFixed(1)}%
+                          {activeEval.homeCleanSheetPct.toFixed(1)}% /{" "}
+                          {activeEval.awayCleanSheetPct.toFixed(1)}%
                         </div>
                       </div>
                       <div className="rounded-lg border border-border/70 bg-card px-2.5 py-2">
-                        <div className="text-[10px] text-muted-foreground">{t("Failed to Score % (model)", "Bez gola % (model)")}</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {t("Failed to Score % (model)", "Bez gola % (model)")}
+                        </div>
                         <div className="mt-0.5 font-bold tabular-nums text-foreground">
-                          {activeEval.homeFailedToScorePct.toFixed(1)}% / {activeEval.awayFailedToScorePct.toFixed(1)}%
+                          {activeEval.homeFailedToScorePct.toFixed(1)}% /{" "}
+                          {activeEval.awayFailedToScorePct.toFixed(1)}%
                         </div>
                       </div>
                     </div>
@@ -1251,14 +1322,19 @@ export function GoalMatrixTab({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground">
                         <Grid3X3 size={14} className="text-primary" />
-                        {t("Step B & C · Poisson / Dixon–Coles Matrix (6×6)", "Korak B i C · Matrica točnih rezultata (6×6)")}
+                        {t(
+                          "Step B & C · Poisson / Dixon–Coles Matrix (6×6)",
+                          "Korak B i C · Matrica točnih rezultata (6×6)",
+                        )}
                       </h4>
                       <div className="flex rounded-lg border border-border bg-card p-0.5 text-[11px]">
                         <button
                           type="button"
                           onClick={() => setHeatmapMode("btts")}
                           className={`rounded-md px-2.5 py-1 font-semibold ${
-                            heatmapMode === "btts" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                            heatmapMode === "btts"
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground"
                           }`}
                         >
                           {t("BTTS cells", "BTTS ćelije")}
@@ -1267,7 +1343,9 @@ export function GoalMatrixTab({
                           type="button"
                           onClick={() => setHeatmapMode("ou25")}
                           className={`rounded-md px-2.5 py-1 font-semibold ${
-                            heatmapMode === "ou25" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                            heatmapMode === "ou25"
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground"
                           }`}
                         >
                           {t("O/U 2.5 cells", "O/U 2.5 ćelije")}
@@ -1329,10 +1407,15 @@ export function GoalMatrixTab({
                       <span>
                         {heatmapMode === "btts"
                           ? t("Green = BTTS Yes (both ≥ 1 goal)", "Zeleno = BTTS DA (oba ≥ 1 gol)")
-                          : t("Green = Over 2.5 (3+ goals) · Gold/Neutral = Under 2.5", "Zeleno = Over 2.5 (3+ golova) · Neutralno/Zlatno = Under 2.5")}
+                          : t(
+                              "Green = Over 2.5 (3+ goals) · Gold/Neutral = Under 2.5",
+                              "Zeleno = Over 2.5 (3+ golova) · Neutralno/Zlatno = Under 2.5",
+                            )}
                       </span>
                       <span className="font-semibold text-foreground tabular-nums">
-                        {t("Top exact", "Najvjerojatniji")}: {activeEval.topExactScore.home}:{activeEval.topExactScore.away} ({fmtPct(activeEval.topExactScore.probability)})
+                        {t("Top exact", "Najvjerojatniji")}: {activeEval.topExactScore.home}:
+                        {activeEval.topExactScore.away} (
+                        {fmtPct(activeEval.topExactScore.probability)})
                       </span>
                     </div>
 
@@ -1362,7 +1445,10 @@ export function GoalMatrixTab({
                   {/* Step D: 4-Model Consensus Table */}
                   <div className="space-y-2 rounded-xl border border-border bg-secondary/25 p-3.5">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                      {t("Step D · 4-Model Consensus (Deterministic)", "Korak D · Konsenzus 4 matematička modela")}
+                      {t(
+                        "Step D · 4-Model Consensus (Deterministic)",
+                        "Korak D · Konsenzus 4 matematička modela",
+                      )}
                     </h4>
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[400px] text-left text-xs tabular-nums">
@@ -1396,14 +1482,20 @@ export function GoalMatrixTab({
                                 {m.lambdaHome.toFixed(2)} : {m.lambdaAway.toFixed(2)}
                               </td>
                               <td className="py-2 pr-2">
-                                <span className="font-bold text-foreground">{fmtPct(m.bttsYes)}</span>{" "}
+                                <span className="font-bold text-foreground">
+                                  {fmtPct(m.bttsYes)}
+                                </span>{" "}
                                 <span className="text-[10px] text-muted-foreground">
                                   ({hr ? m.bttsPick : m.bttsPick === "DA" ? "YES" : "NO"})
                                 </span>
                               </td>
                               <td className="py-2">
-                                <span className="font-bold text-foreground">{fmtPct(m.over25)}</span>{" "}
-                                <span className="text-[10px] text-muted-foreground">({m.ou25Pick})</span>
+                                <span className="font-bold text-foreground">
+                                  {fmtPct(m.over25)}
+                                </span>{" "}
+                                <span className="text-[10px] text-muted-foreground">
+                                  ({m.ou25Pick})
+                                </span>
                               </td>
                             </tr>
                           ))}
@@ -1417,7 +1509,10 @@ export function GoalMatrixTab({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground">
                         <TrendingUp size={14} className="text-primary" />
-                        {t("Step E · Value Scanner & Custom Odd EV%", "Korak E · Skener vrijednosti i provjera vlastite kvote")}
+                        {t(
+                          "Step E · Value Scanner & Custom Odd EV%",
+                          "Korak E · Skener vrijednosti i provjera vlastite kvote",
+                        )}
                       </h4>
                       <span className="text-[11px] text-muted-foreground">
                         {t("Fair odd = 100 / probability %", "Fer tečaj = 100 / postotak")}
@@ -1432,7 +1527,9 @@ export function GoalMatrixTab({
                             <th className="pb-1.5 pr-2 font-medium">%</th>
                             <th className="pb-1.5 pr-2 font-medium">{t("Fair", "Fer")}</th>
                             <th className="pb-1.5 pr-2 font-medium">{t("Book", "Tržište")}</th>
-                            <th className="pb-1.5 pr-2 font-medium">{t("Your odd", "Tvoja kvota")}</th>
+                            <th className="pb-1.5 pr-2 font-medium">
+                              {t("Your odd", "Tvoja kvota")}
+                            </th>
                             <th className="pb-1.5 pr-2 font-medium">EV% / Kelly</th>
                             <th className="pb-1.5 text-right font-medium">{t("Track", "Prati")}</th>
                           </tr>
@@ -1450,8 +1547,12 @@ export function GoalMatrixTab({
                                 <td className="py-2 pr-2 font-medium text-foreground">
                                   {hr ? m.labelHr.split(" (")[0] : m.labelEn}
                                 </td>
-                                <td className="py-2 pr-2 font-bold text-foreground">{fmtPct(m.probability)}</td>
-                                <td className="py-2 pr-2 text-muted-foreground">{m.fairOdd.toFixed(2)}</td>
+                                <td className="py-2 pr-2 font-bold text-foreground">
+                                  {fmtPct(m.probability)}
+                                </td>
+                                <td className="py-2 pr-2 text-muted-foreground">
+                                  {m.fairOdd.toFixed(2)}
+                                </td>
                                 <td className="py-2 pr-2 text-foreground">
                                   {m.bookOdd !== null ? (
                                     fmtOdd(m.bookOdd)
@@ -1473,7 +1574,10 @@ export function GoalMatrixTab({
                                       }))
                                     }
                                     placeholder={m.fairOdd.toFixed(2)}
-                                    aria-label={t(`Custom odd for ${m.labelEn}`, `Vlastita kvota za ${m.labelHr}`)}
+                                    aria-label={t(
+                                      `Custom odd for ${m.labelEn}`,
+                                      `Vlastita kvota za ${m.labelHr}`,
+                                    )}
                                     className="w-16 rounded border border-border bg-input-background px-1.5 py-0.5 text-xs text-foreground"
                                   />
                                 </td>
@@ -1481,7 +1585,13 @@ export function GoalMatrixTab({
                                   {val.evPct === null ? (
                                     <span className="text-muted-foreground">—</span>
                                   ) : (
-                                    <span className={val.isValue ? "font-bold text-primary" : "text-muted-foreground"}>
+                                    <span
+                                      className={
+                                        val.isValue
+                                          ? "font-bold text-primary"
+                                          : "text-muted-foreground"
+                                      }
+                                    >
                                       {val.evPct > 0 ? "+" : ""}
                                       {val.evPct}%
                                       {val.quarterKellyPct > 0 ? ` · ${val.quarterKellyPct}%` : ""}
@@ -1500,7 +1610,11 @@ export function GoalMatrixTab({
                                         : "border-border bg-card text-foreground hover:border-primary/50 hover:text-primary"
                                     }`}
                                   >
-                                    {tracked ? <CheckCircle2 size={12} /> : <BookmarkPlus size={12} />}
+                                    {tracked ? (
+                                      <CheckCircle2 size={12} />
+                                    ) : (
+                                      <BookmarkPlus size={12} />
+                                    )}
                                     {tracked ? t("Saved", "Spremljeno") : t("Save", "Spremi")}
                                   </button>
                                 </td>

@@ -1,13 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import {
-  fetchGgBasketballBoard,
-  runGgAiConsensus,
-  scanBetSlipImage,
-} from "./ggPredict.server";
+import { fetchGgBasketballBoard, runGgAiConsensus, scanBetSlipImage } from "./ggPredict.server";
 
 const ggLangSchema = z.enum(["hr", "en", "de", "es", "fr", "it"]);
-const aiKeySchema = z.string().trim().regex(/^[\w.-]{20,300}$/);
+const aiKeySchema = z
+  .string()
+  .trim()
+  .regex(/^[\w.-]{20,300}$/);
 
 export const runGgConsensus = createServerFn({ method: "POST" })
   .inputValidator(
@@ -54,5 +53,6 @@ export const scanGgBetSlip = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => scanBetSlipImage(data));
 
-export const getGgBasketballLive = createServerFn({ method: "POST" })
-  .handler(async () => fetchGgBasketballBoard());
+export const getGgBasketballLive = createServerFn({ method: "POST" }).handler(async () =>
+  fetchGgBasketballBoard(),
+);

@@ -53,7 +53,9 @@ export function BookmakerTable({ books, base, lang, onUse }: Props) {
       : []),
     ...books.map((b) => {
       const m = rowMargin(b.odds);
-      return m !== undefined ? { name: b.name, odds: b.odds, margin: m } : { name: b.name, odds: b.odds };
+      return m !== undefined
+        ? { name: b.name, odds: b.odds, margin: m }
+        : { name: b.name, odds: b.odds };
     }),
   ];
 
@@ -80,10 +82,7 @@ export function BookmakerTable({ books, base, lang, onUse }: Props) {
             {rows.map((r) => {
               const odds = oddsForCalculator(base, r.odds);
               return (
-                <tr
-                  key={r.name}
-                  className={r.best || r.consensus ? "font-semibold" : ""}
-                >
+                <tr key={r.name} className={r.best || r.consensus ? "font-semibold" : ""}>
                   <td className="py-1 pr-2 whitespace-nowrap">
                     {r.name}
                     {r.consensus && consensus && (
@@ -129,4 +128,3 @@ export function BookmakerTable({ books, base, lang, onUse }: Props) {
     </details>
   );
 }
-

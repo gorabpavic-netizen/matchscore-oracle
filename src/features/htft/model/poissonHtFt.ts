@@ -207,7 +207,14 @@ export function buildHistoryFeatureIndex(
   const teamStats = new Map<string, TeamHalfStats>();
   const leagueAccum = new Map<
     string,
-    { games: number; w: number; s1H: number; s1A: number; s2H: number; s2A: number }
+    {
+      games: number;
+      w: number;
+      s1H: number;
+      s1A: number;
+      s2H: number;
+      s2A: number;
+    }
   >();
   const globalAccum = { games: 0, w: 0, s1H: 0, s1A: 0, s2H: 0, s2A: 0 };
   const condAccumByLeague = new Map<string, CondAccum>();

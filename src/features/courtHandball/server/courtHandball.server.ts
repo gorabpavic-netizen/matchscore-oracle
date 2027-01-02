@@ -34,6 +34,16 @@ const APISPORTS_ODDS_CACHE = new Map<
     provider: string | null;
   }>
 >();
+const BB_SUMMARY_ODDS_CACHE = new Map<
+  string,
+  CacheEntry<{
+    line: number | null;
+    openLine: number | null;
+    overOdd: number | null;
+    underOdd: number | null;
+    provider: string | null;
+  } | null>
+>();
 
 const BASKET_LEAGUES: Array<{ slug: string; name: string; regPeriods: number }> = [
   { slug: "nba", name: "NBA", regPeriods: 4 },
@@ -167,6 +177,8 @@ interface EspnCompetitor {
 
 interface EspnOdds {
   overUnder?: number;
+  overOdds?: number | string;
+  underOdds?: number | string;
   provider?: { name?: string };
   total?: {
     over?: {
@@ -269,6 +281,81 @@ async function fetchEspnTeamRecent(
   return chosen;
 }
 
+function extractEspnBbOdds(list: Array<EspnOdds | null | undefined> | undefined): {
+  line: number | null;
+  openLine: number | null;
+  overOdd: number | null;
+  underOdd: number | null;
+  oddsProvider: string | null;
+} {
+  if (!Array.isArray(list)) {
+    return { line: null, openLine: null, overOdd: null, underOdd: null, oddsProvider: null };
+  }
+  for (const o of list) {
+    if (!o) continue;
+    const line =
+      parseOptionalNumber(o.overUnder) ?? parseOptionalNumber(o.total?.over?.close?.line);
+    const openLine = parseOptionalNumber(o.total?.over?.open?.line);
+    const overOdd =
+      americanToDecimal(o.total?.over?.close?.odds) ??
+      americanToDecimal(o.total?.over?.open?.odds) ??
+      americanToDecimal(o.overOdds);
+    const underOdd =
+      americanToDecimal(o.total?.under?.close?.odds) ??
+      americanToDecimal(o.total?.under?.open?.odds) ??
+      americanToDecimal(o.underOdds);
+    if (line !== null || overOdd !== null || underOdd !== null) {
+      return {
+        line,
+        openLine,
+        overOdd,
+        underOdd,
+        oddsProvider: o.provider?.name ?? "ESPN Odds",
+      };
+    }
+  }
+  return { line: null, openLine: null, overOdd: null, underOdd: null, oddsProvider: null };
+}
+
+async function fetchBasketballSummaryOdds(
+  leagueSlug: string,
+  eventId: string,
+  isFinished: boolean,
+): Promise<{
+  line: number | null;
+  openLine: number | null;
+  overOdd: number | null;
+  underOdd: number | null;
+  provider: string | null;
+} | null> {
+  const key = `${leagueSlug}:${eventId}`;
+  const cached = getCached(BB_SUMMARY_ODDS_CACHE, key);
+  if (cached !== null) return cached;
+
+  const res = await fetchJsonWithTimeout<{ pickcenter?: EspnOdds[] }>(
+    `https://site.api.espn.com/apis/site/v2/sports/basketball/${leagueSlug}/summary?event=${eventId}`,
+    {},
+    5000,
+  );
+  if (!res.ok) {
+    setCached(BB_SUMMARY_ODDS_CACHE, key, null, 5 * 60 * 1000);
+    return null;
+  }
+  const p = extractEspnBbOdds(res.data.pickcenter);
+  const out =
+    p.line !== null || p.overOdd !== null
+      ? {
+          line: p.line,
+          openLine: p.openLine,
+          overOdd: p.overOdd,
+          underOdd: p.underOdd,
+          provider: p.oddsProvider,
+        }
+      : null;
+  setCached(BB_SUMMARY_ODDS_CACHE, key, out, isFinished ? 24 * 60 * 60 * 1000 : 10 * 60 * 1000);
+  return out;
+}
+
 async function fetchBasketballGamesForZagrebDate(
   targetDateZagreb: string,
 ): Promise<{ games: RawTotalGame[]; leaguesActive: string[] }> {
@@ -279,7 +366,7 @@ async function fetchBasketballGamesForZagrebDate(
   ];
 
   const seenIds = new Set<string>();
-  const collected: Array<{ game: RawTotalGame; regPeriods: number }> = [];
+  const collected: Array<{ eventId: string; game: RawTotalGame; regPeriods: number }> = [];
   const activeLeagues = new Set<string>();
 
   const tasks: Array<{ league: (typeof BASKET_LEAGUES)[number]; dateYmd: string }> = [];
@@ -320,15 +407,17 @@ async function fetchBasketballGamesForZagrebDate(
       if (!homeName || !awayName) continue;
 
       const statusKind = parseEspnStatus(comp?.status?.type?.state, comp?.status?.type?.name);
-      const odds0 = comp?.odds?.[0];
-      const line = parseOptionalNumber(odds0?.overUnder);
-      const openLine = parseOptionalNumber(odds0?.total?.over?.open?.line);
-      const overOdd = americanToDecimal(odds0?.total?.over?.close?.odds);
-      const underOdd = americanToDecimal(odds0?.total?.under?.close?.odds);
-      const oddsProvider = odds0?.provider?.name ?? null;
+      const oddsParsed = extractEspnBbOdds(comp?.odds);
 
-      const homeAvgStat = home.statistics?.find((s) => s.name === "avgPoints")?.displayValue;
-      const awayAvgStat = away.statistics?.find((s) => s.name === "avgPoints")?.displayValue;
+      // Zero leakage: ESPN scoreboard competitor.statistics reports final-game scores on finished/live matches!
+      const homeAvgStat =
+        statusKind === "scheduled"
+          ? home.statistics?.find((s) => s.name === "avgPoints")?.displayValue
+          : undefined;
+      const awayAvgStat =
+        statusKind === "scheduled"
+          ? away.statistics?.find((s) => s.name === "avgPoints")?.displayValue
+          : undefined;
 
       const homeScoreRaw =
         statusKind === "finished" || statusKind === "live" ? parseOptionalNumber(home.score) : null;
@@ -338,6 +427,7 @@ async function fetchBasketballGamesForZagrebDate(
       seenIds.add(gameKey);
       activeLeagues.add(league.name);
       collected.push({
+        eventId,
         regPeriods: league.regPeriods,
         game: {
           id: `espn-${league.slug}-${eventId}`,
@@ -356,11 +446,11 @@ async function fetchBasketballGamesForZagrebDate(
           homeScore: homeScoreRaw,
           awayScore: awayScoreRaw,
           periodsCount: comp?.status?.period ?? null,
-          line,
-          openLine,
-          overOdd,
-          underOdd,
-          oddsProvider,
+          line: oddsParsed.line,
+          openLine: oddsParsed.openLine,
+          overOdd: oddsParsed.overOdd,
+          underOdd: oddsParsed.underOdd,
+          oddsProvider: oddsParsed.oddsProvider,
           homeAvgPts: parseOptionalNumber(homeAvgStat),
           awayAvgPts: parseOptionalNumber(awayAvgStat),
           homeRecord: home.records?.[0]?.summary ?? null,
@@ -372,7 +462,42 @@ async function fetchBasketballGamesForZagrebDate(
     }
   }
 
-  // Hydrate team schedules for top 12 candidate games (prioritizing market lines & NBA/NCAA)
+  // Hydrate missing pickcenter odds via /summary?event= for up to 24 prioritized games
+  const leagueRank = (slug: string) =>
+    slug === "nba"
+      ? 4
+      : slug === "mens-college-basketball"
+        ? 3
+        : slug === "womens-college-basketball"
+          ? 2
+          : 1;
+
+  const missingOdds = [...collected]
+    .filter(
+      (x) =>
+        x.game.statusKind !== "canceled" &&
+        x.game.statusKind !== "postponed" &&
+        (x.game.line === null || x.game.overOdd === null),
+    )
+    .sort((a, b) => leagueRank(b.game.leagueSlug) - leagueRank(a.game.leagueSlug))
+    .slice(0, 24);
+
+  await mapLimit(missingOdds, 8, async (item) => {
+    const fb = await fetchBasketballSummaryOdds(
+      item.game.leagueSlug,
+      item.eventId,
+      item.game.statusKind === "finished",
+    );
+    if (!fb) return;
+    if (item.game.line === null && fb.line !== null) item.game.line = fb.line;
+    if (item.game.openLine === null && fb.openLine !== null) item.game.openLine = fb.openLine;
+    if (item.game.overOdd === null && fb.overOdd !== null) item.game.overOdd = fb.overOdd;
+    if (item.game.underOdd === null && fb.underOdd !== null) item.game.underOdd = fb.underOdd;
+    if (item.game.oddsProvider === null && fb.provider !== null)
+      item.game.oddsProvider = fb.provider;
+  });
+
+  // Hydrate team schedules for top 32 games (prioritizing market lines & NBA/NCAA)
   const prioritized = [...collected]
     .filter((x) => x.game.statusKind !== "canceled" && x.game.statusKind !== "postponed")
     .sort((a, b) => {
@@ -382,17 +507,9 @@ async function fetchBasketballGamesForZagrebDate(
       const aMkt = a.game.line !== null ? 1 : 0;
       const bMkt = b.game.line !== null ? 1 : 0;
       if (aMkt !== bMkt) return bMkt - aMkt;
-      const leagueRank = (slug: string) =>
-        slug === "nba"
-          ? 4
-          : slug === "mens-college-basketball"
-            ? 3
-            : slug === "womens-college-basketball"
-              ? 2
-              : 1;
       return leagueRank(b.game.leagueSlug) - leagueRank(a.game.leagueSlug);
     })
-    .slice(0, 12);
+    .slice(0, 32);
 
   const uniqueTeams = new Map<string, { leagueSlug: string; teamId: string; regPeriods: number }>();
   for (const item of prioritized) {
@@ -414,7 +531,7 @@ async function fetchBasketballGamesForZagrebDate(
 
   const teamResults = new Map<string, TeamGameScore[]>();
   const teamEntries = Array.from(uniqueTeams.entries());
-  await mapLimit(teamEntries, 4, async ([key, meta]) => {
+  await mapLimit(teamEntries, 8, async ([key, meta]) => {
     const rec = await fetchEspnTeamRecent(
       meta.leagueSlug,
       meta.teamId,

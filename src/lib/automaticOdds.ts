@@ -1,4 +1,9 @@
- import { calculatePrediction, oddsFromAverages, type Odds, type ModelOptions } from "./calculationEngine";
+import {
+  calculatePrediction,
+  oddsFromAverages,
+  type Odds,
+  type ModelOptions,
+} from "./calculationEngine";
 import { fairHints, OPTIONAL_MARKETS } from "./marketHints";
 import type { Fixture } from "./appData";
 
@@ -9,8 +14,14 @@ export function canLoadMatchOdds(f: Fixture): boolean {
 
 /** Low-information prior, not a bookmaker quote or team-specific statistic. */
 export function baselineOdds(): Odds {
-  return oddsFromAverages({ homeFor: 1.52, homeAgainst: 1.23, awayFor: 1.23,
-    awayAgainst: 1.52, homePlayed: 0, awayPlayed: 0 });
+  return oddsFromAverages({
+    homeFor: 1.52,
+    homeAgainst: 1.23,
+    awayFor: 1.23,
+    awayAgainst: 1.52,
+    homePlayed: 0,
+    awayPlayed: 0,
+  });
 }
 
 /** Display every market, but never recycle model output as independent market evidence. */
@@ -33,7 +44,12 @@ export function completeMatchOdds(f: Fixture): Fixture {
       generated.add(key);
     }
   }
-  return { ...f, odds, estimated, estimatedMarkets: [...generated],
+  return {
+    ...f,
+    odds,
+    estimated,
+    estimatedMarkets: [...generated],
     oddsSource: f.oddsSource ?? (estimated ? "estimated" : undefined),
-    estimateBasis: f.estimateBasis ?? (f.odds ? (estimated ? "season" : undefined) : "baseline") };
+    estimateBasis: f.estimateBasis ?? (f.odds ? (estimated ? "season" : undefined) : "baseline"),
+  };
 }
